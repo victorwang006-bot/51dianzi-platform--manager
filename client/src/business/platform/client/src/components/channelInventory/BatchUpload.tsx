@@ -67,6 +67,8 @@ type Props = {
   /** Exact canonical server entries after prepare, not another importer. */
   preparedEntries?: () => ManagedBatchEntry[] | undefined;
   reconcileQueue?: (entries: ManagedBatchEntry[]) => Promise<ManagedBatchEntry[]>;
+  /** Abort the transport owned by this upload session, without discarding UUIDs. */
+  cancelPendingRequests?: () => void;
   onComplete: () => void;
   isCurrent: () => boolean;
   sourceLabel?: string;
@@ -316,12 +318,57 @@ function BatchUploadSession(props: Props) {
   const latest = useRef(props);
   latest.current = props;
   const current = () => mounted.current && latest.current.isCurrent();
+  const [activity, setActivity] = useState<{ label: string; elapsedMs: number } | null>(null);
+  const needsReconcile = useRef(Boolean(initial.saved));
+  const [reconcilePending, setReconcilePending] = useState(false);
+  // Keep helpers inside native T6. Deadlines settle even if a transport ignores abort.
+  const bounded = <T,>(label: string, action: () => Promise<T>, timeoutMs = 60_000): Promise<T> => new Promise<T>((resolve, reject) => {
+    const started = Date.now();
+    let settled = false;
+    const finish = (ok: boolean, value: unknown) => {
+      if (settled) return;
+      settled = true; clearTimeout(deadline); clearInterval(watch);
+      if (current()) setActivity(null);
+      if (ok) resolve(value as T); else reject(value);
+    };
+    const cancel = (message: string) => { finish(false, new Error(message)); latest.current.cancelPendingRequests?.(); };
+    const deadline = setTimeout(() => cancel(`${label}超时，原批次与UUID已保留；请继续核验原批次，勿重新导入。`), timeoutMs);
+    const watch = setInterval(() => {
+      if (!current()) { cancel("当前企业或账号已变化，结果待原身份核实。"); return; }
+      if (stop.current) { cancel("上传已暂停，已保存记录不会撤回；可继续原批次核验结果。"); return; }
+      setActivity({ label, elapsedMs: Date.now() - started });
+    }, 100);
+    if (current()) setActivity({ label, elapsedMs: 0 });
+    if (!current() || stop.current) { cancel("上传已暂停，原批次已保留。"); return; }
+    try { Promise.resolve(action()).then(value => finish(true, value), error => finish(false, error)); }
+    catch (error) { finish(false, error); }
+  });
+  const reconcile = async (original: BatchEntry[]): Promise<BatchEntry[]> => {
+    if (!latest.current.reconcileQueue) return original;
+    const checked = await bounded("核验原批次结果", () => latest.current.reconcileQueue!(original as ManagedBatchEntry[]), 45_000);
+    if (!current()) throw new Error("结果待原身份核实。");
+    if (checked.length !== original.length || checked.some((entry, index) => {
+      const previous = original[index];
+      const before = previous.payload as unknown as Record<string, unknown>;
+      const after = entry.payload as unknown as Record<string, unknown>;
+      return entry.requestId !== previous.requestId || entry.row !== previous.row
+        || (entry as ManagedBatchEntry).uploadBatchId !== (previous as ManagedBatchEntry).uploadBatchId
+        || Object.keys({ ...before, ...after }).some(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+        || (previous.status === "success" && entry.status !== "success");
+    })) throw new Error("原批次核验UUID、冻结payload/CAS或成功回执不一致，已阻止重建和后续上传。");
+    return checked;
+  };
+  const pause = () => {
+    stop.current = true;
+    setError("正在暂停并中止当前请求；原UUID保留，继续前核验原批次。");
+  };
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       serial.current += 1;
       stop.current = true;
+      latest.current.cancelPendingRequests?.();
     };
   }, [key]);
   useEffect(() => {
@@ -787,8 +834,9 @@ function BatchUploadSession(props: Props) {
     try {
       if (preparation) {
         if (!latest.current.onCreateCustomerBatch) throw new Error("当前入口无法核验原客户批次。");
-        const created = await latest.current.onCreateCustomerBatch({ fileName: preparation.name,
-          totalRows: preparation.rows.length, requestId: preparation.requestId }, preparation.confirmation);
+        const frozenPreparation = preparation;
+        const created = await bounded("确认原客户批次", () => latest.current.onCreateCustomerBatch!({ fileName: frozenPreparation.name,
+          totalRows: frozenPreparation.rows.length, requestId: frozenPreparation.requestId }, frozenPreparation.confirmation));
         if (!current()) return;
         if (!Number.isSafeInteger(created.channelId) || created.channelId <= 0 || !Number.isSafeInteger(created.id) || created.id <= 0
           || (target && created.channelId !== target.id)) throw new Error("客户批次回执渠道或批次无效，请按原请求重试。");
@@ -809,7 +857,7 @@ function BatchUploadSession(props: Props) {
       const batch = uploadBatch.current;
       if (batch && batch.id === undefined) {
         if (!latest.current.onCreateBatch) throw new Error("当前入口无法继续原上传批次，请返回原入口重试。");
-        const created = await latest.current.onCreateBatch({ channelId: target.id, fileName: name, totalRows: next.length, requestId: batch.requestId });
+        const created = await bounded("准备原上传批次", () => latest.current.onCreateBatch!({ channelId: target!.id, fileName: name, totalRows: next.length, requestId: batch.requestId }));
         if (!current()) return;
         if (!Number.isSafeInteger(created.id) || created.id <= 0) throw new Error("上传批次回执无效，请按原请求重试。");
         uploadBatch.current = { ...batch, id: created.id, batchCode: created.batchCode };
@@ -817,24 +865,50 @@ function BatchUploadSession(props: Props) {
         setEntries(next);
         if (!persist(next, target.id)) return;
       }
+      if (latest.current.reconcileQueue && (needsReconcile.current || next.some(entry => entry.status === "unknown"))) {
+        // Never retry an uncertain write before checking the original formal batch.
+        setReconcilePending(true);
+        next = await reconcile(next);
+        if (!current() || !persist(next, target.id)) return;
+        setEntries(next); needsReconcile.current = false; setReconcilePending(false);
+      }
       let result = await runBatch(next, {
-        submit: (payload, requestId) => uploadBatch.current?.id === undefined
-          ? latest.current.onCreate(payload, requestId)
-          : latest.current.onCreate(payload, requestId, uploadBatch.current.id),
+        submit: async (payload, requestId, signal) => {
+          const cancel = () => latest.current.cancelPendingRequests?.();
+          signal?.addEventListener("abort", cancel, { once: true });
+          // Persist uncertainty before dispatch, including if the actor changes mid-request.
+          const dispatched = next.map(entry => entry.requestId === requestId ? { ...entry, status: "unknown" as const } : entry);
+          if (!persist(dispatched, target!.id) || !current() || stop.current || signal?.aborted) {
+            signal?.removeEventListener("abort", cancel);
+            throw new Error("上传已停止，原请求已保留。");
+          }
+          if (current()) setEntries(dispatched);
+          try {
+            return await (uploadBatch.current?.id === undefined
+              ? latest.current.onCreate(payload, requestId)
+              : latest.current.onCreate(payload, requestId, uploadBatch.current.id));
+          } finally { signal?.removeEventListener("abort", cancel); }
+        },
         isCurrent: current,
         shouldStop: () => stop.current,
+        onActivity: value => { if (current()) setActivity(value ? { label: `正在处理原表第${value.row}行`, elapsedMs: value.elapsedMs } : null); },
         receiptFromResult: latest.current.receiptFromResult,
         onProgress: progress => {
+          next = progress;
           persist(progress, target!.id);
           if (current()) setEntries(progress);
         },
       });
       if (!current()) return;
-      if (latest.current.reconcileQueue && importSession.current && entryMode === "table") {
-        const reconciled = await latest.current.reconcileQueue(result.entries as ManagedBatchEntry[]);
+      needsReconcile.current = !result.complete;
+      setEntries(result.entries);
+      if (!stop.current && latest.current.reconcileQueue && importSession.current && entryMode === "table") {
+        setReconcilePending(true);
+        const reconciled = await reconcile(result.entries);
         if (!current()) return;
-        result = { entries: reconciled, complete: reconciled.length > 0 && reconciled.every(entry => entry.status === "success"), reason: reconciled.every(entry => entry.status === "success") ? undefined : "error" };
+        result = { entries: reconciled, complete: reconciled.length > 0 && reconciled.every(entry => entry.status === "success"), reason: reconciled.every(entry => entry.status === "success") ? undefined : result.reason ?? "error" };
         if (!persist(reconciled, target.id)) return;
+        setReconcilePending(false);
       }
       setEntries(result.entries);
       props.onComplete();
@@ -859,6 +933,8 @@ function BatchUploadSession(props: Props) {
       props.onBusyChange(false);
       latest.current.onFinish?.(result);
     } catch (e) {
+      needsReconcile.current = true;
+      if (current() && next.length && latest.current.reconcileQueue) setReconcilePending(true);
       if (current())
         setError(
           e instanceof Error ? e.message : "上传已中断，请保持当前批次并重试。"
@@ -866,6 +942,7 @@ function BatchUploadSession(props: Props) {
     } finally {
       running.current = false;
       if (current()) {
+        setActivity(null);
         setBusy(false);
         props.onBusyChange(false);
       }
@@ -875,8 +952,7 @@ function BatchUploadSession(props: Props) {
     if (parseBusy) { setError("原文件提交结果待确认，请等待或按同一请求重试。"); return; }
     if (parseDirty && !window.confirm("解析上传尚未提交，是否关闭草稿？")) return;
     if (running.current) {
-      stop.current = true;
-      setError("正在停止：当前请求完成后不再提交下一行，请稍候。");
+      pause();
       return;
     }
     if (preparing && !window.confirm("客户渠道/批次结果可能待确认，关闭后请恢复原请求，勿重复上传。是否关闭？")) return;
@@ -897,7 +973,8 @@ function BatchUploadSession(props: Props) {
     props.onDirtyChange(false);
     props.onClose();
   };
-  const restore = () => {
+  const restore = async () => {
+    if (running.current || !current()) return;
     if (savedPreparation) {
       uploadSkippedRows.current = savedPreparation.skippedRows ?? savedPreparation.confirmation?.excludedRows.length ?? 0; setSkippedRows(uploadSkippedRows.current);
       failureExport.current = savedPreparation.failureExport;
@@ -915,15 +992,38 @@ function BatchUploadSession(props: Props) {
     failureExport.current = saved.failureExport;
     uploadBatch.current = saved.uploadBatch;
     setEntryMode(saved.entryMode === "single" && latest.current.renderSingleEntry ? "single" : "table");
+    needsReconcile.current = true;
+    setReconcilePending(Boolean(latest.current.reconcileQueue));
     setSaved(null);
     setStep(4);
     props.onDirtyChange(true);
     setError(
       "已恢复原批次。继续上传将使用原请求号确认未知结果，不会重复创建已保存记录。"
     );
+    if (latest.current.reconcileQueue) {
+      // Recovery itself is receipt verification only: never call runBatch/create here.
+      stop.current = false; running.current = true;
+      setBusy(true); latest.current.onBusyChange(true);
+      try {
+        const checked = await reconcile(saved.entries);
+        if (!current() || !persist(checked, saved.channelId)) return;
+        setEntries(checked); setReconcilePending(false); needsReconcile.current = false;
+        if (checked.every(entry => entry.status === "success")) {
+          sessionStorage.removeItem(key);
+          latest.current.onDirtyChange(false); latest.current.onComplete();
+          setError("原批次全部保存结果已核验，无需重新上传。");
+        } else setError("已核验原批次；已保存行不会重建。未完成结果请明确继续，沿用原UUID与冻结内容。");
+      } catch (error) {
+        needsReconcile.current = true;
+        if (current()) setError(error instanceof Error ? error.message : "原批次核验未完成；请保留原队列后继续核验。");
+      } finally {
+        running.current = false;
+        if (current()) { setBusy(false); setActivity(null); latest.current.onBusyChange(false); }
+      }
+    }
   };
   const onEscapeKeyDown = (event: KeyboardEvent) => {
-    if (running.current) { event.preventDefault(); stop.current = true; }
+    if (running.current) { event.preventDefault(); pause(); }
   };
   useImperativeHandle(props.dialogControlsRef, () => ({ close, onEscapeKeyDown }));
   // Keep the initial problem-first order stable while typing; repaired rows must
@@ -1457,8 +1557,10 @@ function BatchUploadSession(props: Props) {
               {skipIssues && (busy || preparing || completed < entries.length) ? <p>跳过{skippedRows}条</p> : null}
               {uploadBatch.current?.id ? <small>上传批次：{uploadBatch.current.batchCode || `#${uploadBatch.current.id}`}</small> : null}
               <progress value={completed} max={entries.length || 1} />
+              {busy && activity ? <p role="status">{activity.label} · 请求等待 {Math.floor(activity.elapsedMs / 1000)} 秒；可暂停，超时不会另建UUID。</p> : null}
+              {!busy && reconcilePending ? <p role="status">原批次结束核验尚未完成；保存回执保留，继续只会先核验原批次。</p> : null}
               <small>
-                每行独立保存；暂停不会撤回已保存行。继续时沿用原请求号，未知结果会安全重试确认。
+                每行独立保存；暂停不会撤回已保存行。继续时先核验原批次，再沿用原请求号处理未知结果。
               </small>
             </div>
             {preparing && !busy ? <p className="ci-batch-preview-note">客户批次结果待确认，请沿用原请求重试。</p> : null}
@@ -1574,7 +1676,7 @@ function BatchUploadSession(props: Props) {
             {skipIssues ? <span className="ci-dialog-note" role="status">跳过{pendingSkipCount}条</span> : null}
             </>
           )}
-          {step === 4 && (preparing || completed < entries.length) && (
+          {step === 4 && !busy && (preparing || reconcilePending || completed < entries.length) && (
             <Button
               type="button"
               size="sm"
@@ -1582,11 +1684,11 @@ function BatchUploadSession(props: Props) {
               disabled={busy || !sourceReady}
               onClick={() => void start()}
             >
-              {customerMode ? "继续处理未完成（沿用原请求）" : "按原批次继续 / 重试"}
+              {reconcilePending && completed === entries.length ? "继续核验原批次" : customerMode ? "继续处理未完成（沿用原请求）" : "按原批次继续 / 重试"}
             </Button>
           )}
-          {step === 4 && completed > 0 && props.onViewResults && (
-            <Button type="button" variant="outline" size="sm" className="ci-button" disabled={busy || (customerMode && (Boolean(preparing) || completed !== entries.length))}
+          {step === 4 && !busy && !reconcilePending && completed > 0 && props.onViewResults && (
+            <Button type="button" variant="outline" size="sm" className="ci-button" disabled={customerMode && (Boolean(preparing) || completed !== entries.length)}
               onClick={() => props.onViewResults?.(entries)}>
               {customerMode ? "查看物料" : "查看已上传结果 / 完成"}
             </Button>
@@ -1597,10 +1699,7 @@ function BatchUploadSession(props: Props) {
               variant="outline"
               size="sm"
               className="ci-button"
-              onClick={() => {
-                stop.current = true;
-                setError("将在当前请求结束后暂停。");
-              }}
+              onClick={pause}
             >
               暂停上传
             </Button>

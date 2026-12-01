@@ -380,7 +380,101 @@ function checkedXlsx(bytes: Buffer): { sheets: RawSheet[]; parsingBytes: Buffer 
   const EXTERNAL_LINK_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml";
   const EXTERNAL_PART = /^xl\/externalLinks\/externalLink[1-9]\d*\.xml$/;
   const EXTERNAL_RELS = /^xl\/externalLinks\/_rels\/externalLink[1-9]\d*\.xml\.rels$/;
+  const PRINTER_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings";
+  const DRAWING_TYPE = "application/vnd.openxmlformats-officedocument.drawing+xml";
+  const RELS_TYPE = "application/vnd.openxmlformats-package.relationships+xml";
+  const VML_TYPE = "application/vnd.openxmlformats-officedocument.vmlDrawing";
+  const VML_PART = /^xl\/drawings\/vmlDrawing[1-9]\d*\.vml$/;
+  const OFFICE_NS = "urn:schemas-microsoft-com:office:office";
+  const PRINTER_PART = /^xl\/printerSettings\/printerSettings[1-9]\d*\.bin$/;
+  const IMAGE_TYPES: Record<string, string[]> = {
+    "image/png": ["png"], "image/jpeg": ["jpg", "jpeg"],
+    "image/gif": ["gif"], "image/bmp": ["bmp"],
+  };
+  function inPart<T>(part: string, run: () => T): T {
+    try { return run(); } catch (error) {
+      if (error instanceof CustomerUploadFileValidationError && !error.message.startsWith("xlsx 部件 "))
+        reject(`xlsx 部件 ${part}: ${error.message}`);
+      throw error;
+    }
+  }
+  function fail(part: string, reason: string): never { return reject(`xlsx 部件 ${part}: ${reason}`); }
   type MetadataTag = { name: string; attributes: Record<string, string>; namespaces: Record<string, string> };
+  /** Structural reader only: entities/DTD/PI are rejected by xml(); never resolves anything.
+   * Validate every XML part, including text-bearing cells, without keyword-scanning its text.
+   */
+  function readXml(value: string, visit: (tag: MetadataTag, parent: MetadataTag | undefined, text: string) => void,
+    textVisit: (text: string, parent: MetadataTag | undefined) => void = () => {},
+    inherited: Record<string, string> = {}): void {
+    const source = value.replace(/^\uFEFF?<\?xml[^?]*\?>/, "");
+    const stack: Array<MetadataTag & { qualified: string }> = [];
+    let roots = 0;
+    for (const token of source.matchAll(/<!--[\s\S]*?-->|<[^>]*>|[^<]+|</g)) {
+      const text = token[0];
+      if (text.startsWith("<!--")) {
+        if (text.slice(4, -3).includes("--")) reject("XML 注释结构无效");
+        continue;
+      }
+      if (!text.startsWith("<")) {
+        if (!stack.length && text.trim()) reject("XML 根节点外存在文本");
+        if (/\]\]>|[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text)) reject("XML 文本无效");
+        textVisit(unescapeXml(text), stack.at(-1)); continue;
+      }
+      const closing = /^<\/([A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?)\s*>$/.exec(text);
+      if (closing) {
+        if (stack.pop()?.qualified !== closing[1]) reject("XML 闭合结构无效");
+        continue;
+      }
+      const opening = /^<([A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?)(\s[\s\S]*?)?\s*(\/?)>$/.exec(text);
+      if (!opening || (opening[2] ?? "").replace(/\s+[\w:.-]+\s*=\s*(["'])[^<>]*?\1/g, "").trim())
+        reject("XML 标签或属性结构无效");
+      const attributes = attrs(text), parent = stack.at(-1);
+      const namespaces: Record<string, string> = { xml: "http://www.w3.org/XML/1998/namespace", ...(parent?.namespaces ?? inherited) };
+      for (const [key, val] of Object.entries(attributes)) {
+        if (key === "xmlns") namespaces[""] = val;
+        else if (key.startsWith("xmlns:")) namespaces[key.slice(6)] = val;
+      }
+      const qualified = opening[1], prefix = qualified.includes(":") ? qualified.split(":")[0] : "";
+      if ((prefix && !namespaces[prefix]) || Object.keys(attributes).some(key =>
+        key.includes(":") && !key.startsWith("xmlns:") && !namespaces[key.split(":")[0]])) reject("XML 命名空间无效");
+      if ((!parent && ++roots !== 1) || stack.length >= 128) reject("XML 结构或深度资源超限");
+      const tag = { name: qualified.split(":").at(-1)!, attributes, namespaces, qualified };
+      visit(tag, parent, text);
+      if (!opening[3]) stack.push(tag);
+    }
+    if (stack.length || roots !== 1) reject("XML 根节点或闭合结构无效");
+  }
+  /** Only inert, recognizable document locations. Validation is string-only; URL is
+   * used for syntax checking, never fetch/read/refresh. Decode only to detect disguises.
+   */
+  function inertTarget(target: string, workbookOnly: boolean): boolean {
+    if (!target || target.length > MAX_TEXT) return false;
+    let decoded = target;
+    try {
+      for (let n = 0; n < 3; n++) {
+        if (/[\x00-\x1f\x7f]/.test(decoded) || /^\s|\s$/.test(decoded)) return false;
+        const next = decodeURIComponent(decoded);
+        if (next === decoded) break;
+        decoded = next;
+      }
+    } catch { return false; }
+    if (/[\x00-\x1f\x7f]/.test(decoded) || /^\s|\s$/.test(decoded) || /%[0-9a-f]{2}/i.test(decoded)) return false;
+    const executable = /\.(?:exe|dll|com|scr|msi|msp|cpl|hta|js|jse|vbs|vbe|wsf|wsh|bat|cmd|ps1|sh|jar|lnk|url|xlsm|xlsb|xlam|xla)(?:[?#]|$)/i;
+    if (executable.test(decoded)) return false;
+    if (/^https?:\/\//i.test(decoded)) {
+      try {
+        const u = new URL(decoded);
+        return !!u.hostname && !u.username && !u.password && !decoded.includes("\\") &&
+          (!workbookOnly || /\.(?:xlsx|xls)$/i.test(u.pathname));
+      } catch { return false; }
+    }
+    if (!workbookOnly && /^mailto:[^\s?#]+@[^\s?#]+(?:\?[^#]*)?$/i.test(decoded)) return true;
+    let location = decoded;
+    if (/^file:\/\//i.test(location)) location = location.slice(7);
+    else if (/^[a-z][a-z0-9+.-]*:/i.test(location) && !/^[a-z]:[\\/]/i.test(location)) return false;
+    if (/[?#<>"|]/.test(location) || !location || location.endsWith("/")) return false;
+    return workbookOnly ? /\.(?:xlsx|xls)$/i.test(location) : /\.(?:xlsx|xls|docx|pptx|pdf|txt|csv|png|jpe?g|gif|bmp)$/i.test(location);
+  }
   /** Small, non-resolving XML reader for the narrowly allowed metadata grammar.
    * No DOM/entity loader, network, local path reads, or formula evaluator is involved.
    */
@@ -391,48 +485,17 @@ function checkedXlsx(bytes: Buffer): { sheets: RawSheet[]; parsingBytes: Buffer 
     visit: (tag: MetadataTag) => void,
     inherited: Record<string, string> = {}
   ): void {
-    const source = value.replace(/^\uFEFF?<\?xml[^?]*\?>/, "");
-    const stack: MetadataTag[] = [];
-    let roots = 0;
-    for (const token of source.matchAll(/<!--[\s\S]*?-->|<[^>]*>|[^<]+|</g)) {
-      const text = token[0];
-      if (text.startsWith("<!--")) {
-        if (text.slice(4, -3).includes("--")) reject("外部工作簿 XML 结构无效");
-        continue;
-      }
-      if (!text.startsWith("<")) {
-        if (text.trim() && !["v", "definedName"].includes(stack.at(-1)?.name ?? ""))
-          reject("外部工作簿 XML 结构无效");
-        unescapeXml(text);
-        continue;
-      }
-      const closing = /^<\/([A-Za-z][\w.-]*)\s*>$/.exec(text);
-      if (closing) {
-        if (stack.pop()?.name !== closing[1]) reject("外部工作簿 XML 结构无效");
-        continue;
-      }
-      const opening = /^<([A-Za-z][\w.-]*)(\s[\s\S]*?)?\s*(\/?)>$/.exec(text);
-      if (!opening) reject("外部工作簿 XML 结构无效");
-      const attributeText = opening[2] ?? "";
-      if (attributeText.replace(/\s+[\w:.-]+\s*=\s*(["'])[^<>]*?\1/g, "").trim())
-        reject("外部工作簿 XML 属性无效");
-      const attributes = attrs(text), parent = stack.at(-1);
-      const namespaces = { ...(parent?.namespaces ?? inherited) };
-      for (const [key, val] of Object.entries(attributes)) {
-        if (key === "xmlns") namespaces[""] = val;
-        else if (key.startsWith("xmlns:")) namespaces[key.slice(6)] = val;
-      }
+    readXml(value, (tag, parent, text) => {
+      const prefix = /^<([\w.-]+):/.exec(text)?.[1] ?? "";
       if (
-        !Object.hasOwn(parents, opening[1]) ||
-        parents[opening[1]] !== (parent?.name ?? null) ||
-        namespaces[""] !== namespace ||
-        (!parent && ++roots !== 1) || stack.length >= 16
+        !Object.hasOwn(parents, tag.name) ||
+        parents[tag.name] !== (parent?.name ?? null) ||
+        tag.namespaces[prefix] !== namespace
       ) reject("外部工作簿 XML 结构或命名空间无效");
-      const tag = { name: opening[1], attributes, namespaces };
       visit(tag);
-      if (!opening[3]) stack.push(tag);
-    }
-    if (stack.length || roots !== 1) reject("外部工作簿 XML 结构无效");
+    }, (text, parent) => {
+      if (text.trim() && !["v", "definedName"].includes(parent?.name ?? "")) reject("元数据 XML 文本结构无效");
+    }, inherited);
   }
   function metadataRelationships(value: string): Record<string, string>[] {
     const relationships: Record<string, string>[] = [], ids = new Set<string>();
@@ -440,9 +503,163 @@ function checkedXlsx(bytes: Buffer): { sheets: RawSheet[]; parsingBytes: Buffer 
       if (tag.name !== "Relationship") return;
       const a = tag.attributes;
       if (!a.Id || !a.Target || !a.Type || ids.has(a.Id)) reject("工作簿关系无效");
+      if (Object.keys(a).some(key => !["Id", "Target", "Type", "TargetMode", "xmlns"].includes(key) && !key.startsWith("xmlns:")) ||
+        (a.TargetMode && !["Internal", "External"].includes(a.TargetMode))) reject("工作簿关系属性或 TargetMode 无效");
       ids.add(a.Id); relationships.push(a);
     });
     return relationships;
+  }
+  function executableMagic(content: Buffer): boolean {
+    return content.subarray(0, 2).toString("ascii") === "MZ" ||
+      content.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46])) ||
+      content.subarray(0, 8).equals(CFB_MAGIC) ||
+      content.subarray(0, 4).equals(Buffer.from("504b0304", "hex")) ||
+      /^\s*(?:#!|<script\b|<\?php|@echo\s+off\b)/i.test(content.subarray(0, 256).toString("ascii"));
+  }
+  function printerSettings(content: Buffer): void {
+    // DEVMODEW (188/220 bytes) or DEVMODEA (124/148/156 bytes). The driver
+    // private tail is bounded opaque data, never loaded into a printer/driver/API.
+    let headerSize = 0;
+    for (const [offset, sizes, wide] of [[64, [188, 220], true], [32, [124, 148, 156], false]] as const) {
+      if (content.length < offset + 12) continue;
+      const size = content.readUInt16LE(offset + 4), extra = content.readUInt16LE(offset + 6);
+      if (!sizes.includes(size as never) || size + extra !== content.length ||
+        ![0x0400, 0x0401].includes(content.readUInt16LE(offset)) ||
+        (content.readUInt32LE(offset + 8) & 0xc0000000)) continue;
+      const name = content.subarray(0, offset).toString(wide ? "utf16le" : "latin1");
+      if (!name.includes("\0") || !name.split("\0")[0] || /[\x01-\x1f\x7f]/.test(name)) continue;
+      headerSize = size; break;
+    }
+    if (!headerSize || content.length > 65535 + 220) reject("打印设置不是受支持且长度一致的 DEVMODE 结构");
+    const tail = content.subarray(headerSize);
+    if (executableMagic(tail)) reject("打印设置私有数据包含伪装可执行/容器载荷");
+    for (const signature of [CFB_MAGIC, Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.from("504b0304", "hex")])
+      if (tail.includes(signature)) reject("打印设置私有数据包含嵌入二进制容器");
+    // Detect a real nested PE, not the letters MZ occurring in a printer string.
+    for (let p = tail.indexOf("MZ"); p !== -1; p = tail.indexOf("MZ", p + 2)) {
+      if (p + 64 <= tail.length) {
+        const pe = p + tail.readUInt32LE(p + 60);
+        if (pe >= p + 64 && pe + 4 <= tail.length && tail.subarray(pe, pe + 4).equals(Buffer.from("PE\0\0")))
+          reject("打印设置私有数据包含嵌入可执行 PE");
+      }
+    }
+  }
+  function dimensions(width: number, height: number): void {
+    if (!width || !height || width > 32768 || height > 32768 || width * height > 64000000)
+      reject("静态图片尺寸资源超限");
+  }
+  function staticImage(content: Buffer, type: string): void {
+    if (type === "image/png") {
+      if (!content.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) reject("PNG 内容签名不匹配（伪装二进制）");
+      let p = 8, chunks = 0, data = false, end = false;
+      const allowed = new Set(["IHDR", "PLTE", "IDAT", "IEND", "cHRM", "gAMA", "sRGB", "pHYs", "sBIT", "bKGD", "tRNS", "tIME", "tEXt", "iTXt", "zTXt", "iCCP", "hIST"]);
+      while (p + 12 <= content.length) {
+        const size = content.readUInt32BE(p), name = content.subarray(p + 4, p + 8).toString("ascii");
+        if (++chunks > 4096 || size > content.length - p - 12 || !allowed.has(name) ||
+          crc32(content.subarray(p + 4, p + 8 + size)) !== content.readUInt32BE(p + 8 + size)) reject("PNG 分块结构、CRC 或静态类型无效");
+        if (chunks === 1) {
+          if (name !== "IHDR" || size !== 13) reject("PNG 头结构无效");
+          dimensions(content.readUInt32BE(p + 8), content.readUInt32BE(p + 12));
+          const depth = content[p + 16], color = content[p + 17];
+          if (!({ 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] } as Record<number, number[]>)[color]?.includes(depth) ||
+            content[p + 18] || content[p + 19] || content[p + 20] > 1) reject("PNG 图像头参数无效");
+        } else if (name === "IHDR") reject("PNG 重复图像头");
+        if (name === "IDAT") data = true;
+        p += size + 12;
+        if (name === "IEND") { if (size || !data || p !== content.length) reject("PNG 尾部或附加二进制无效"); end = true; break; }
+      }
+      if (!end) reject("PNG 缺少完整结束标记");
+    } else if (type === "image/jpeg") {
+      if (content.length < 4 || content.readUInt16BE(0) !== 0xffd8) reject("JPEG 内容签名不匹配（伪装二进制）");
+      let p = 2, frame = false, scan = false, end = false, segments = 0;
+      while (p < content.length) {
+        if (content[p++] !== 0xff) reject("JPEG 标记结构无效");
+        while (content[p] === 0xff) p++;
+        const marker = content[p++];
+        if (++segments > 4096) reject("JPEG 结构资源超限");
+        if (marker === 0xd9) { if (!frame || !scan || p !== content.length) reject("JPEG 尾部或附加二进制无效"); end = true; break; }
+        if (![0xc0, 0xc1, 0xc2, 0xc4, 0xdb, 0xdd, 0xda, 0xfe].includes(marker) && !(marker >= 0xe0 && marker <= 0xef)) reject("JPEG 包含不支持的标记");
+        if (p + 2 > content.length) reject("JPEG 长度无效");
+        const size = content.readUInt16BE(p);
+        if (size < 2 || p + size > content.length) reject("JPEG 分段长度无效");
+        if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+          if (frame || size < 8) reject("JPEG 图像头无效");
+          dimensions(content.readUInt16BE(p + 5), content.readUInt16BE(p + 3)); frame = true;
+        }
+        p += size;
+        if (marker === 0xda) {
+          if (!frame) reject("JPEG 扫描头无效"); scan = true;
+          while (p < content.length) {
+            if (content[p] !== 0xff) { p++; continue; }
+            if (content[p + 1] === 0 || (content[p + 1] >= 0xd0 && content[p + 1] <= 0xd7)) { p += 2; continue; }
+            break;
+          }
+        }
+      }
+      if (!end) reject("JPEG 缺少完整结束标记");
+    } else if (type === "image/gif") {
+      if (content.length < 14 || !/^GIF8[79]a$/.test(content.subarray(0, 6).toString())) reject("GIF 内容签名不匹配（伪装二进制）");
+      dimensions(content.readUInt16LE(6), content.readUInt16LE(8));
+      let p = 13 + (content[10] & 0x80 ? 3 * (1 << ((content[10] & 7) + 1)) : 0), images = 0, blocks = 0, end = false;
+      const subBlocks = () => {
+        while (p < content.length) { const size = content[p++]; if (!size) return; p += size; if (++blocks > 65536 || p > content.length) reject("GIF 分块结构无效"); }
+        reject("GIF 分块未结束");
+      };
+      while (p < content.length) {
+        const marker = content[p++];
+        if (marker === 0x3b) { if (images !== 1 || p !== content.length) reject("GIF 动画或附加二进制不支持"); end = true; break; }
+        if (marker === 0x21) {
+          if (![0xf9, 0xfe].includes(content[p++])) reject("GIF 非静态扩展不支持"); subBlocks();
+        } else if (marker === 0x2c) {
+          if (++images !== 1 || p + 9 > content.length) reject("GIF 图像结构无效或包含动画");
+          dimensions(content.readUInt16LE(p + 4), content.readUInt16LE(p + 6));
+          const flags = content[p + 8]; p += 9 + (flags & 0x80 ? 3 * (1 << ((flags & 7) + 1)) : 0);
+          if (p >= content.length || content[p] < 2 || content[p] > 8) reject("GIF 图像编码无效"); p++; subBlocks();
+        } else reject("GIF 未知二进制分块");
+      }
+      if (!end) reject("GIF 缺少完整结束标记");
+    } else if (type === "image/bmp") {
+      if (content.length < 54 || content.subarray(0, 2).toString() !== "BM" || content.readUInt32LE(2) !== content.length || content.readUInt32LE(6)) reject("BMP 内容签名或文件长度不匹配（伪装二进制）");
+      const header = content.readUInt32LE(14), offset = content.readUInt32LE(10), bits = content.readUInt16LE(28), compression = content.readUInt32LE(30);
+      const width = content.readInt32LE(18), height = Math.abs(content.readInt32LE(22));
+      dimensions(width, height);
+      if (![40, 108, 124].includes(header) || offset < 14 + header || offset > content.length || content.readUInt16LE(26) !== 1 ||
+        ![1, 4, 8, 16, 24, 32].includes(bits) || ![0, 3, 6].includes(compression) ||
+        (compression !== 0 && ![16, 32].includes(bits)) ||
+        offset + Math.ceil(width * bits / 32) * 4 * height !== content.length) reject("BMP 静态像素结构或长度无效");
+      if (header === 124 && (content.readUInt32LE(126) || content.readUInt32LE(130))) reject("BMP 外部/嵌入配置文件不支持");
+    } else reject("不支持的静态图片类型");
+  }
+  function staticVml(value: string): void {
+    // Legacy header/footer picture markup only. Not a VML renderer, CSS engine,
+    // formula evaluator or control loader. Reject every unknown element/attribute.
+    const parents: Record<string, string[]> = {
+      xml: [""], shapelayout: ["xml"], idmap: ["shapelayout"], shapetype: ["xml"], stroke: ["shapetype"],
+      formulas: ["shapetype"], f: ["formulas"], path: ["shapetype"], lock: ["shapetype", "shape"], shape: ["xml"], imagedata: ["shape"],
+    };
+    const attributes: Record<string, string[]> = {
+      xml: [], shapelayout: ["ext"], idmap: ["ext", "data"],
+      shapetype: ["id", "coordsize", "spt", "preferrelative", "path", "filled", "stroked"], stroke: ["joinstyle"],
+      formulas: [], f: ["eqn"], path: ["extrusionok", "gradientshapeok", "connecttype"],
+      lock: ["ext", "aspectratio", "rotation"], shape: ["id", "spid", "type", "alt", "style"], imagedata: ["relid", "id", "title"],
+    };
+    let shapes = 0, images = 0;
+    readXml(value, (tag, parent, text) => {
+      const prefix = /^<([\w.-]+):/.exec(text)?.[1] ?? "";
+      const expected = tag.name === "xml" ? undefined : ["shapelayout", "idmap", "lock"].includes(tag.name) ? OFFICE_NS : "urn:schemas-microsoft-com:vml";
+      if (!parents[tag.name]?.includes(parent?.name ?? "") || tag.namespaces[prefix] !== expected ||
+        Object.keys(tag.attributes).some(key => key !== "xmlns" && !key.startsWith("xmlns:") &&
+          (!attributes[tag.name].includes(key.split(":").at(-1)!) ||
+            (key.includes(":") && ![OFFICE_NS, "urn:schemas-microsoft-com:vml", DOCUMENT_RELS].includes(tag.namespaces[key.split(":")[0]])))))
+        reject(`VML 静态图片不支持 ${tag.name} 的结构、命名空间或属性`);
+      if (tag.name === "shapetype" && Object.entries(tag.attributes).find(([key]) => key.split(":").at(-1) === "spt")?.[1] !== "75") reject("VML 仅支持静态图片形状类型 75");
+      if (tag.name === "shape") {
+        shapes++; if (tag.attributes.type !== "#_x0000_t75" || /url\s*\(|expression\s*\(|javascript:|behavior\s*:/i.test(tag.attributes.style ?? "")) reject("VML 仅支持惰性静态图片形状");
+      }
+      if (tag.name === "imagedata") images++;
+      if (tag.name === "f" && !/^(?:if|sum|prod|mid|abs|min|max|sqrt|mod|ellipse|atan2|sin|cos|cosatan2|sinatan2|sumangle|tan)\s+(?:[@#]?\d+|lineDrawn|pixelLineWidth|pixelWidth|pixelHeight|width|height)(?:\s+(?:[@#]?-?\d+|lineDrawn|pixelLineWidth|pixelWidth|pixelHeight|width|height))*$/.test(tag.attributes.eqn ?? "")) reject("VML 包含未知或执行型几何表达式");
+    }, text => { if (text.trim()) reject("VML 静态图片不能含脚本或未知文本载荷"); });
+    if (!shapes || images !== shapes) reject("VML 静态图片形状与图像引用数量无效");
   }
   function externalPartTarget(a: Record<string, string>): string {
     const target = a.Target.startsWith("/") ? a.Target.slice(1) : `xl/${a.Target}`;
@@ -468,16 +685,28 @@ function checkedXlsx(bytes: Buffer): { sheets: RawSheet[]; parsingBytes: Buffer 
         (overrides.get(`/${relPart}`) ?? defaults.get("rels")) !== "application/vnd.openxmlformats-package.relationships+xml")
         reject("外部工作簿文件链关系或内容类型无效");
       let bookId: string | undefined;
-      checkedMetadataXml(docs.get(part)!, SPREADSHEET_NS, {
+      inPart(part, () => checkedMetadataXml(docs.get(part)!, SPREADSHEET_NS, {
         externalLink: null, externalBook: "externalLink", sheetNames: "externalBook",
         sheetName: "sheetNames", definedNames: "externalBook", definedName: "definedNames",
         sheetDataSet: "externalBook", sheetData: "sheetDataSet", row: "sheetData", cell: "row", v: "cell",
       }, tag => {
+        const allowed: Record<string, string[]> = {
+          externalLink: [], externalBook: ["r:id"], sheetNames: [], sheetName: ["val"], definedNames: [],
+          definedName: ["name", "refersTo", "sheetId"], sheetDataSet: [], sheetData: ["sheetId", "refreshError"], row: ["r"], cell: ["r", "t"], v: [],
+        };
+        if (Object.keys(tag.attributes).some(key => {
+          if (key === "xmlns" || key.startsWith("xmlns:") || allowed[tag.name].includes(key)) return false;
+          const [prefix, local] = key.split(":");
+          return !(local === "Ignorable" && tag.namespaces[prefix] === "http://schemas.openxmlformats.org/markup-compatibility/2006" &&
+            tag.attributes[key].trim().split(/\s+/).every(p => !!tag.namespaces[p]));
+        }))
+          fail(part, `外部工作簿 ${tag.name} 包含不支持的属性`);
+        if (tag.attributes.refersTo && /\b(?:EXEC|CALL|REGISTER|RUN)\s*\(|\|[^!]*!/.test(tag.attributes.refersTo)) fail(part, "外部工作簿名称包含 DDE/执行引用");
         if (tag.name !== "externalBook") return;
         if (bookId || !tag.attributes["r:id"] || tag.namespaces.r !== DOCUMENT_RELS)
           reject("外部工作簿 externalBook 关系无效");
         bookId = tag.attributes["r:id"];
-      });
+      }));
       if (!bookId || links[0].Id !== bookId) reject("外部工作簿文件链关系无效");
     }
     const workbook = docs.get("xl/workbook.xml")!;
@@ -530,66 +759,55 @@ function checkedXlsx(bytes: Buffer): { sheets: RawSheet[]; parsingBytes: Buffer 
   const zip = checkedZip(bytes),
     docs = new Map<string, string>(),
     relationships = new Map<string, Record<string, string>[]>();
+  const binaryParts = new Set<string>(), inertParts = new Set<string>();
+  const relationshipUses = new Map<string, Map<string, Set<string>>>();
+  const vmlParts = new Set<string>();
   let xmlTags = 0;
   for (let __cuhIterator3 = (zip)[Symbol.iterator](), __cuhStep3 = __cuhIterator3.next(); !__cuhStep3.done; __cuhStep3 = __cuhIterator3.next()) {
       const [name, content] = __cuhStep3.value;
-    if (
-      /(?:vba|activex|embeddings|macrosheet|dialogsheet|encrypted|encryption)/i.test(
-        name
-      ) ||
-      (/externallinks/i.test(name) && !EXTERNAL_PART.test(name) && !EXTERNAL_RELS.test(name) &&
-        !["xl/externalLinks/", "xl/externalLinks/_rels/"].includes(name)) ||
-      /\.(?:bin|exe|dll|com|scr|js|vbs|bat|ps1)$/i.test(name)
-    )
-      reject("拒绝宏、非法外链、加密或嵌入可执行内容");
-    if (
-      content.subarray(0, 2).toString("ascii") === "MZ" ||
-      content.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46])) ||
-      content.subarray(0, 8).equals(CFB_MAGIC)
-    )
-      reject("拒绝伪装的二进制或可执行内容");
-    if (/\.(?:xml|rels)$/i.test(name)) {
-      const value = xml(content);
-      for (let __cuhIterator4 = (value.matchAll(/<[A-Za-z_:][^>]*>/g))[Symbol.iterator](), __cuhStep4 = __cuhIterator4.next(); !__cuhStep4.done; __cuhStep4 = __cuhIterator4.next()) { const _tag = __cuhStep4.value; if (++xmlTags > 1000000) reject("XML 结构资源超限"); }
-      // SheetJS emits an unused macro-enabled .bin Default even for ordinary xlsx.
-      // No .bin parts are accepted; an actual macro Override is rejected independently.
-      const securityContent =
-        name === "[Content_Types].xml"
-          ? value.replace(/<Default\b[^>]*\/?\s*>/g, "")
-          : value;
-      if (
-        /(?:macroEnabled|vbaProject|activeX|oleObject|oleLink|ddeLink)/i.test(
-          securityContent
-        )
-      )
-        reject("拒绝宏、DDE、OLE 或嵌入内容");
-      if (/<(?:[\w.-]+:)?externalLink\b/.test(value) && !EXTERNAL_PART.test(name))
-        reject("外部工作簿部件路径无效");
-      if (name.endsWith(".rels")) {
-        const entries = metadataRelationships(value);
-        relationships.set(name, entries);
-        for (const a of entries) {
-          if (a.Type === `${DOCUMENT_RELS}/externalLinkPath`) {
-            // Only inert file-workbook metadata is supported. Do not resolve/decode/follow this target.
-            if (!EXTERNAL_RELS.test(name) || a.TargetMode !== "External" ||
-              a.Target.length > MAX_TEXT || !/^file:\/\/\/[^\x00-\x1f\x7f?#]+\.xlsx$/i.test(a.Target))
-              reject("外部工作簿仅支持不可跟随的 file:/// xlsx 文件链");
-            continue;
-          }
-          if (a.Type === `${DOCUMENT_RELS}/externalLink`) {
-            if (name !== "xl/_rels/workbook.xml.rels" || (a.TargetMode && a.TargetMode !== "Internal"))
-              reject("外部工作簿部件关系无效");
-            externalPartTarget(a);
-            continue;
-          }
-          if (
-            EXTERNAL_RELS.test(name) ||
-            (a.TargetMode && a.TargetMode.toLowerCase() !== "internal") ||
-            /(?:externalLink|vba|activeX|oleObject|oleLink|ddeLink)/i.test(a.Type) ||
-            /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(a.Target)
-          )
-            reject("拒绝外链或不支持的关系");
+    if (name.endsWith("/")) continue;
+    const forbiddenPath = /(?:^|\/)(vbaProject[^/]*|activeX|embeddings|macrosheets?|dialogsheets?|EncryptedPackage|EncryptionInfo)(?:\/|\.|$)/i.exec(name)?.[1];
+    if (forbiddenPath) {
+      const reason = /^vba|^macrosheet/i.test(forbiddenPath) ? "宏部件" : /^activeX/i.test(forbiddenPath) ? "ActiveX 控件" :
+        /^embeddings/i.test(forbiddenPath) ? "OLE 或未知嵌入部件" : /^dialogsheet/i.test(forbiddenPath) ? "对话工作表部件" : "加密部件";
+      fail(name, `禁止${reason}`);
+    }
+    if (/externallinks/i.test(name) && !EXTERNAL_PART.test(name) && !EXTERNAL_RELS.test(name)) fail(name, "外部工作簿部件路径不受支持");
+    if (/\.(?:exe|dll|com|scr|js|vbs|bat|cmd|ps1|hta|msi|jar)$/i.test(name)) fail(name, "禁止可执行文件扩展名");
+    if (executableMagic(content)) fail(name, "拒绝伪装的二进制或可执行/嵌入容器内容");
+    if (/\.(?:xml|rels)$/i.test(name) || VML_PART.test(name)) {
+      const value = inPart(name, () => xml(content));
+      if (VML_PART.test(name)) { inPart(name, () => staticVml(value)); vmlParts.add(name); inertParts.add(name); }
+      inPart(name, () => readXml(value, tag => {
+        if (++xmlTags > 1000000) reject("XML 结构资源超限");
+        if (/^(?:vbaProject|activeX|ocx|oleObjects?|oleLink|ddeLink|ddeItems?|controls?|macroSheet|dialogSheet|script|object|embed|customUI)$/i.test(tag.name))
+          reject(`禁止 ${tag.name} 执行/嵌入元素`);
+        if (tag.name === "externalLink" && !EXTERNAL_PART.test(name)) reject("外部工作簿部件路径无效");
+        if (tag.name === "definedName" && /^_xlnm\.(?:Auto_Open|Auto_Close)$/i.test(tag.attributes.name ?? "")) reject("禁止自动执行名称");
+        const uses = relationshipUses.get(name) ?? new Map<string, Set<string>>();
+        for (const [key, id] of Object.entries(tag.attributes)) {
+          const [prefix, local] = key.split(":");
+          if (!((tag.namespaces[prefix] === DOCUMENT_RELS && ["id", "embed", "link"].includes(local)) ||
+            (VML_PART.test(name) && tag.namespaces[prefix] === OFFICE_NS && local === "relid"))) continue;
+          const kinds = uses.get(id) ?? new Set<string>(); kinds.add(tag.name); uses.set(id, kinds);
         }
+        relationshipUses.set(name, uses);
+      }));
+      // Examine only actual formula/defined-name content, never inventory text,
+      // descriptions, comments or harmless names containing words such as DDE/OLE.
+      for (const m of value.matchAll(/<(?:[\w.-]+:)?(f|definedName)\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?\1\s*>/g)) {
+        const formula = inPart(name, () => unescapeXml(m[2].replace(/<!--[\s\S]*?-->/g, "")));
+        const noStrings = formula.replace(/"(?:[^"]|"")*"/g, text => " ".repeat(text.length));
+        const functionTokens = noStrings.replace(/'(?:[^']|'')*'/g, text => " ".repeat(text.length));
+        if (/\b(?:EXEC(?:UTE)?|CALL|REGISTER(?:\.ID)?|RUN|EVALUATE|FORMULA(?:\.FILL)?|SET\.NAME|ON\.(?:TIME|ENTRY|KEY|SHEET))\s*\(/i.test(functionTokens) || /(?:^|[=(,+\-])\s*[^!|]*\|[^!]*!/.test(noStrings.replace(/'[^']*\[[^\]]+\][^']*'/g, "")))
+          fail(name, "禁止 DDE 或执行型公式");
+        const hyperlink = /\bHYPERLINK\s*\(\s*"((?:[^"]|"")*)"/i.exec(formula);
+        if (hyperlink && noStrings.slice(hyperlink.index, hyperlink.index + 9).toUpperCase() === "HYPERLINK" &&
+          !inertTarget(hyperlink[1].replace(/""/g, '"'), false) && !hyperlink[1].startsWith("#")) fail(name, "公式包含不支持或危险的超链接目标");
+      }
+      if (name.endsWith(".rels")) {
+        const entries = inPart(name, () => metadataRelationships(value));
+        relationships.set(name, entries);
       }
       docs.set(name, value);
     }
@@ -607,39 +825,133 @@ function checkedXlsx(bytes: Buffer): { sheets: RawSheet[]; parsingBytes: Buffer 
     reject("不是受支持的 xlsx 工作簿");
   const overrides = new Map<string, string>(),
     defaults = new Map<string, string>();
-  for (let __cuhIterator6 = (types.matchAll(/<(Override|Default)\b[^>]*>/g))[Symbol.iterator](), __cuhStep6 = __cuhIterator6.next(); !__cuhStep6.done; __cuhStep6 = __cuhIterator6.next()) {
-      const m = __cuhStep6.value;
-    const a = attrs(m[0]),
-      key = m[1] === "Override" ? a.PartName : a.Extension,
-      destination = m[1] === "Override" ? overrides : defaults;
-    if (!key || !a.ContentType || destination.has(key))
+  inPart("[Content_Types].xml", () => checkedMetadataXml(types!, "http://schemas.openxmlformats.org/package/2006/content-types",
+    { Types: null, Override: "Types", Default: "Types" }, tag => {
+    if (tag.name === "Types") return;
+    const a = tag.attributes,
+      key = tag.name === "Override" ? a.PartName : a.Extension,
+      destination = tag.name === "Override" ? overrides : defaults;
+    if (!key || !a.ContentType || destination.has(tag.name === "Default" ? key.toLowerCase() : key))
       reject("工作簿内容类型无效");
+    if ((tag.name === "Override" && (!key.startsWith("/") || !zip.has(key.slice(1)))) ||
+      (tag.name === "Default" && !/^[a-z0-9]+$/i.test(key))) reject("内容类型路径或扩展名无效");
+    if (tag.name === "Override" && /(?:macroEnabled|vbaProject|activeX|oleObject|oleLink|ddeLink)/i.test(a.ContentType)) reject(`禁止 ${key} 的执行/嵌入内容类型`);
     if (/externalLink/i.test(a.ContentType) &&
-      (m[1] !== "Override" || a.ContentType !== EXTERNAL_LINK_TYPE ||
+      (tag.name !== "Override" || a.ContentType !== EXTERNAL_LINK_TYPE ||
         !key.startsWith("/") || !EXTERNAL_PART.test(key.slice(1)) || !docs.has(key.slice(1))))
       reject("外部工作簿内容类型或路径无效");
-    if (m[1] === "Override" && EXTERNAL_PART.test(key.slice(1)) && a.ContentType !== EXTERNAL_LINK_TYPE)
+    if (tag.name === "Override" && EXTERNAL_PART.test(key.slice(1)) && a.ContentType !== EXTERNAL_LINK_TYPE)
       reject("外部工作簿内容类型无效");
-    destination.set(key, a.ContentType);
-  }
+    destination.set(tag.name === "Default" ? key.toLowerCase() : key, a.ContentType);
+  }));
+  const contentTypeOf = (name: string) => overrides.get(`/${name}`) ?? defaults.get(name.split(".").at(-1)!.toLowerCase());
   for (let __cuhIterator7 = (zip.keys())[Symbol.iterator](), __cuhStep7 = __cuhIterator7.next(); !__cuhStep7.done; __cuhStep7 = __cuhIterator7.next()) {
       const name = __cuhStep7.value;
-    const contentType =
-      overrides.get(`/${name}`) ?? defaults.get(name.split(".").at(-1)!);
+    if (name.endsWith("/") || name === "[Content_Types].xml") continue;
+    const contentType = contentTypeOf(name);
+    if (!contentType) fail(name, "缺少实际内容类型声明");
     if (
-      contentType && !(EXTERNAL_PART.test(name) && contentType === EXTERNAL_LINK_TYPE) &&
+      !(EXTERNAL_PART.test(name) && contentType === EXTERNAL_LINK_TYPE) &&
       /(?:macroEnabled|vbaProject|activeX|externalLink|oleObject|oleLink|ddeLink)/i.test(
         contentType
       )
     )
-      reject("拒绝宏、外链或嵌入内容");
+      fail(name, `禁止内容类型 ${contentType}`);
+    if (docs.has(name)) {
+      if ((name.endsWith(".rels") && contentType !== RELS_TYPE) ||
+        (VML_PART.test(name) && contentType !== VML_TYPE) ||
+        (!name.endsWith(".rels") && !VML_PART.test(name) && contentType !== "application/xml" && !contentType.endsWith("+xml")))
+        fail(name, `XML 部件与内容类型 ${contentType} 不匹配`);
+    } else {
+      inPart(name, () => {
+        if (PRINTER_PART.test(name) && contentType === PRINTER_TYPE) printerSettings(zip.get(name)!);
+        else if (/^xl\/media\/[^/]+$/.test(name) && IMAGE_TYPES[contentType]?.includes(name.split(".").at(-1)!.toLowerCase())) staticImage(zip.get(name)!, contentType);
+        else reject(`不支持的二进制部件/内容类型 ${contentType}；仅允许已验证静态光栅图片或打印设置`);
+      });
+      binaryParts.add(name); inertParts.add(name);
+    }
   }
   if (
     overrides.get("/xl/workbook.xml") !==
     MIME.xlsx.replace(".sheet", ".sheet.main+xml")
   )
     reject("不是标准 xlsx 工作簿内容类型");
-  const externalParts = checkedExternalBooks(docs, overrides, defaults, relationships);
+  const referencedBinary = new Set<string>();
+  const referencedVml = new Set<string>();
+  function ownerOf(name: string): string {
+    if (name === "_rels/.rels") return "";
+    const match = /^(.*\/)?_rels\/([^/]+)\.rels$/.exec(name);
+    if (!match || !docs.has(`${match[1] ?? ""}${match[2]}`)) return fail(name, "关系来源部件不存在或路径无效");
+    return `${match[1] ?? ""}${match[2]}`;
+  }
+  function internalTarget(owner: string, target: string, relPart: string): string {
+    if (!target || target.length > 512 || /[\\:%?#\x00-\x1f\x7f]/.test(target) || target.startsWith("//"))
+      return fail(relPart, "内部关系目标无效或伪装为外部地址");
+    const resolved = target.startsWith("/") ? target.slice(1) : path.posix.normalize(`${owner ? path.posix.dirname(owner) + "/" : ""}${target}`);
+    if (resolved.startsWith("../") || !zip.has(resolved) || resolved.endsWith("/")) return fail(relPart, `内部关系目标部件不存在或越界: ${target}`);
+    return resolved;
+  }
+  const byOwner = new Map<string, Map<string, Record<string, string>>>();
+  for (const [name, entries] of relationships) byOwner.set(ownerOf(name), new Map(entries.map(a => [a.Id, a])));
+  const requiredType: Record<string, string> = {
+    pageSetup: "printerSettings", blip: "image", picture: "image", imagedata: "image", drawing: "drawing",
+    legacyDrawing: "vmlDrawing", legacyDrawingHF: "vmlDrawing", hyperlink: "hyperlink", hlinkClick: "hyperlink", hlinkHover: "hyperlink",
+    externalBook: "externalLinkPath", externalReference: "externalLink",
+  };
+  for (const [source, ids] of relationshipUses) for (const [id, kinds] of ids) {
+    const relation = byOwner.get(source)?.get(id);
+    if (!relation) fail(source, `XML 引用 ${id} 缺少来源部件的对应关系`);
+    for (const kind of kinds) if (requiredType[kind] && relation.Type !== `${DOCUMENT_RELS}/${requiredType[kind]}`)
+      fail(source, `${kind} 引用 ${id} 的关系类型不匹配`);
+  }
+  for (const [name, entries] of relationships) {
+    const owner = ownerOf(name), uses = relationshipUses.get(owner);
+    for (const a of entries) {
+      if (/(?:vba|activeX|oleObject|oleLink|ddeLink|macrosheet|dialogsheet|attachedToolbars|control)/i.test(a.Type)) fail(name, `禁止执行/嵌入关系 ${a.Id}: ${a.Type}`);
+      if (a.Type === `${DOCUMENT_RELS}/externalLinkPath`) {
+        if (!EXTERNAL_RELS.test(name) || a.TargetMode !== "External" || !inertTarget(a.Target, true)) fail(name, `外部工作簿文件链 ${a.Id} 不是受支持的惰性 xlsx/xls 目标`);
+        continue;
+      }
+      if (a.Type === `${DOCUMENT_RELS}/hyperlink` && a.TargetMode === "External") {
+        if (!/^xl\/(?:worksheets|drawings)\/[^/]+\.xml$/.test(owner) ||
+          ![...(uses?.get(a.Id) ?? [])].some(kind => ["hyperlink", "hlinkClick", "hlinkHover"].includes(kind)) || !inertTarget(a.Target, false))
+          fail(name, `超链接 ${a.Id} 来源/引用无效或目标协议及内容不安全`);
+        continue;
+      }
+      if (a.TargetMode === "External" || EXTERNAL_RELS.test(name)) fail(name, `不支持的外部关系 ${a.Id}: ${a.Type}`);
+      if (a.Type === `${DOCUMENT_RELS}/externalLink`) {
+        if (name !== "xl/_rels/workbook.xml.rels") fail(name, "外部工作簿部件关系来源无效");
+        inPart(name, () => externalPartTarget(a));
+      } else if (/externalLink/i.test(a.Type)) fail(name, `不支持的外部工作簿关系类型 ${a.Type}`);
+      const target = internalTarget(owner, a.Target, name), type = contentTypeOf(target);
+      if (a.Type === `${DOCUMENT_RELS}/printerSettings`) {
+        if (!/^xl\/worksheets\/[^/]+\.xml$/.test(owner) || !uses?.get(a.Id)?.has("pageSetup") ||
+          !PRINTER_PART.test(target) || type !== PRINTER_TYPE) fail(name, `打印设置关系 ${a.Id} 的来源、pageSetup 引用或目标内容类型无效`);
+        referencedBinary.add(target);
+      } else if (a.Type === `${DOCUMENT_RELS}/image`) {
+        if ((!/^xl\/(?:drawings|worksheets)\/[^/]+\.xml$/.test(owner) && !vmlParts.has(owner)) ||
+          ![...(uses?.get(a.Id) ?? [])].some(kind => ["blip", "picture", "imagedata"].includes(kind)) || !IMAGE_TYPES[type ?? ""] || !binaryParts.has(target))
+          fail(name, `图片关系 ${a.Id} 的来源、引用或目标内容类型无效`);
+        referencedBinary.add(target);
+      } else if (binaryParts.has(target)) fail(name, `二进制 ${target} 不能通过 ${a.Type} 关系伪装`);
+      if (a.Type === `${DOCUMENT_RELS}/vmlDrawing`) {
+        if (!/^xl\/worksheets\/[^/]+\.xml$/.test(owner) ||
+          ![...(uses?.get(a.Id) ?? [])].some(kind => ["legacyDrawing", "legacyDrawingHF"].includes(kind)) || !vmlParts.has(target) || type !== VML_TYPE)
+          fail(name, `VML 页眉静态图片关系 ${a.Id} 的来源、引用或类型无效`);
+        referencedVml.add(target);
+      } else if (vmlParts.has(target)) fail(name, "VML 静态图片不能通过未知关系引用");
+      if (a.Type === `${DOCUMENT_RELS}/drawing`) {
+        if (!/^xl\/worksheets\/[^/]+\.xml$/.test(owner) || !uses?.get(a.Id)?.has("drawing") ||
+          !/^xl\/drawings\/[^/]+\.xml$/.test(target) || type !== DRAWING_TYPE) fail(name, `drawing 关系 ${a.Id} 来源、引用或类型无效`);
+        inertParts.add(target);
+      }
+    }
+  }
+  for (const part of binaryParts) if (!referencedBinary.has(part)) fail(part, "静态二进制缺少合法来源关系与引用，不能接受未知嵌入");
+  for (const part of vmlParts) if (!referencedVml.has(part)) fail(part, "VML 静态图片缺少合法工作表来源引用");
+  const externalParts = inPart("xl/workbook.xml", () => checkedExternalBooks(docs, overrides, defaults, relationships));
+  for (const part of externalParts) inertParts.add(part);
+  for (const name of relationships.keys()) if (inertParts.has(ownerOf(name))) inertParts.add(name);
   const targets = new Map<string, string>();
   for (let __cuhIterator8 = (rels.matchAll(/<Relationship\b[^>]*\/?\s*>/g))[Symbol.iterator](), __cuhStep8 = __cuhIterator8.next(); !__cuhStep8.done; __cuhStep8 = __cuhIterator8.next()) {
       const m = __cuhStep8.value;
@@ -747,22 +1059,31 @@ function checkedXlsx(bytes: Buffer): { sheets: RawSheet[]; parsingBytes: Buffer 
     if (count !== [...Array.from(sst.matchAll(/<si\b/g))].length)
       reject("共享字符串无法完整提取");
   }
-  if (!externalParts.size) return { sheets, parsingBytes: bytes };
-  // Parsing-only archive: strip all external-workbook entry points AFTER validating
-  // the ORIGINAL package. Worksheet bytes (formula/cache/rawXml) are untouched.
-  // Never use this derivative for hashing or private storage; original bytes are retained.
+  const isolatedTypes = new Set(["externalLink", "printerSettings", "image", "drawing", "vmlDrawing", "hyperlink"].map(kind => `${DOCUMENT_RELS}/${kind}`));
+  if (!inertParts.size && ![...relationships.values()].some(entries => entries.some(a => isolatedTypes.has(a.Type))))
+    return { sheets, parsingBytes: bytes };
+  // Parsing-only archive AFTER validating the entire ORIGINAL package. No static
+  // binary, driver data, hyperlink or externalBook entry point reaches SheetJS.
+  // Formula/cache/cell rawXml are unchanged; the original bytes are hashed/stored.
   const parsingEntries: Record<string, Uint8Array> = Object.create(null);
   for (const [name, content] of zip) {
-    if (name.startsWith("xl/externalLinks/")) continue;
+    if (inertParts.has(name) || name.startsWith("xl/externalLinks/")) continue;
     let value = docs.get(name);
     if (name === "xl/workbook.xml")
       value = value!.replace(/<externalReferences\b[^>]*(?:\/>|>[\s\S]*?<\/externalReferences\s*>)/g, "");
-    else if (name === "xl/_rels/workbook.xml.rels")
-      value = value!.replace(/<Relationship\b[^>]*\/?\s*>/g, tag =>
-        attrs(tag).Type === `${DOCUMENT_RELS}/externalLink` ? "" : tag);
+    else if (name.endsWith(".rels"))
+      value = value!.replace(/<(?:[\w.-]+:)?Relationship\b[^>]*\/?\s*>/g, tag =>
+        isolatedTypes.has(attrs(tag).Type) ? "" : tag);
     else if (name === "[Content_Types].xml")
-      value = value!.replace(/<Override\b[^>]*\/?\s*>/g, tag =>
-        externalParts.has((attrs(tag).PartName ?? "").slice(1)) ? "" : tag);
+      value = value!.replace(/<(?:[\w.-]+:)?Override\b[^>]*\/?\s*>/g, tag =>
+        inertParts.has((attrs(tag).PartName ?? "").slice(1)) ? "" : tag)
+        .replace(/<(?:[\w.-]+:)?Default\b[^>]*\/?\s*>/g, tag => {
+          const a = attrs(tag); return a.Extension?.toLowerCase() === "bin" || !!IMAGE_TYPES[a.ContentType] ? "" : tag;
+        });
+    else if (value && /^xl\/worksheets\/[^/]+\.xml$/.test(name)) {
+      value = value.replace(/<(?:[\w.-]+:)?(?:hyperlinks|drawing|picture|legacyDrawing|legacyDrawingHF)\b[^>]*(?:\/>|>[\s\S]*?<\/(?:[\w.-]+:)?(?:hyperlinks|drawing|picture|legacyDrawing|legacyDrawingHF)\s*>)/g, "")
+        .replace(/<(?:[\w.-]+:)?pageSetup\b[^>]*>/g, tag => tag.replace(/\s+[\w.-]+:id\s*=\s*(["'])[^"']*\1/g, ""));
+    }
     parsingEntries[name] = value !== docs.get(name) ? Buffer.from(value!) : content;
   }
   return { sheets, parsingBytes: parsingZip(parsingEntries) };

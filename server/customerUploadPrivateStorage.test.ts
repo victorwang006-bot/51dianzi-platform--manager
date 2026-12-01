@@ -66,7 +66,70 @@ function externalWorkbook(change: (entries: Record<string, Uint8Array>) => void 
     replace("[Content_Types].xml", "</Types>", `<Override PartName="/${EXTERNAL_PART}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/></Types>`);
     replace("xl/worksheets/sheet1.xml", '<c r="B4"><f>40+2</f><v>42</v></c>', '<c r="B4" t="str"><f>VLOOKUP(A4,[1]Sheet1!$A:$B,2,0)</f><v>TI</v></c>');
     entries[EXTERNAL_PART] = Buffer.from(`<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><externalBook xmlns:r="${DOCUMENT_RELS}" r:id="rId1"><sheetNames><sheetName val="Sheet1"/></sheetNames><sheetDataSet><sheetData sheetId="0"><row r="1"><cell r="A1" t="str"><v>DO NOT USE EXTERNAL BOOK CACHE</v></cell></row></sheetData></sheetDataSet></externalBook></externalLink>`);
-    entries[EXTERNAL_RELS] = Buffer.from(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${DOCUMENT_RELS}/externalLinkPath" Target="${target}" TargetMode="External"/></Relationships>`);
+    entries[EXTERNAL_RELS] = Buffer.from(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${DOCUMENT_RELS}/externalLinkPath" Target="${xmlAttribute(target)}" TargetMode="External"/></Relationships>`);
+    change(entries);
+  });
+}
+function xmlAttribute(value: string): string { return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function replaceEntry(entries: Record<string, Uint8Array>, name: string, from: string | RegExp, to: string): void {
+  entries[name] = Buffer.from(Buffer.from(entries[name]).toString().replace(from, to));
+}
+const SHEET_RELS = "xl/worksheets/_rels/sheet1.xml.rels";
+const PRINTER_PART = "xl/printerSettings/printerSettings1.bin";
+const PRINTER_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings";
+function devmode(wide = true, extra = Buffer.from([1, 2, 3, 4])): Buffer {
+  const offset = wide ? 64 : 32, size = wide ? 220 : 156, bytes = Buffer.alloc(size + extra.length);
+  Buffer.from("Office printer\0", wide ? "utf16le" : "latin1").copy(bytes);
+  bytes.writeUInt16LE(0x0401, offset); bytes.writeUInt16LE(0x0603, offset + 2);
+  bytes.writeUInt16LE(size, offset + 4); bytes.writeUInt16LE(extra.length, offset + 6); extra.copy(bytes, size);
+  return bytes;
+}
+function printerWorkbook(change: (entries: Record<string, Uint8Array>) => void = () => {}, wide = true): Buffer {
+  return alteredZip(entries => {
+    entries[PRINTER_PART] = devmode(wide);
+    replaceEntry(entries, "[Content_Types].xml", /<Default Extension="bin"[^>]*\/>/, `<Default Extension="bin" ContentType="${PRINTER_TYPE}"/>`);
+    replaceEntry(entries, "xl/worksheets/sheet1.xml", "</worksheet>", '<pageSetup paperSize="9" r:id="printer1"/></worksheet>');
+    entries[SHEET_RELS] = Buffer.from(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="printer1" Type="${DOCUMENT_RELS}/printerSettings" Target="../printerSettings/printerSettings1.bin"/></Relationships>`);
+    change(entries);
+  });
+}
+function hyperlinkWorkbook(target: string, change: (entries: Record<string, Uint8Array>) => void = () => {}): Buffer {
+  return alteredZip(entries => {
+    replaceEntry(entries, "xl/worksheets/sheet1.xml", "</worksheet>", '<hyperlinks><hyperlink ref="A2" r:id="hyperlink1" display="品牌信息"/></hyperlinks></worksheet>');
+    entries[SHEET_RELS] = Buffer.from(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="hyperlink1" Type="${DOCUMENT_RELS}/hyperlink" Target="${xmlAttribute(target)}" TargetMode="External"/></Relationships>`);
+    change(entries);
+  });
+}
+// Small actual raster containers generated offline; no customer/image fixture files.
+const RASTERS = {
+  png: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQUDAAAACkAGE0Zn1yAAAAAElFTkSuQmCC",
+  jpg: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDxyiiiuo5z/9k=",
+  gif: "R0lGODdhAQABAIEAABAgMAAAAAAAAAAAACwAAAAAAQABAAAIBAABBAQAOw==",
+  bmp: "Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAADEDgAAxA4AAAAAAAAAAAAAMCAQAA==",
+};
+function imageWorkbook(ext: keyof typeof RASTERS, change: (entries: Record<string, Uint8Array>) => void = () => {}): Buffer {
+  return alteredZip(entries => {
+    const type = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+    entries[`xl/media/image1.${ext}`] = Buffer.from(RASTERS[ext], "base64");
+    replaceEntry(entries, "[Content_Types].xml", new RegExp(`<Default Extension="${ext}"[^>]*\\/>`), "");
+    replaceEntry(entries, "[Content_Types].xml", "</Types>", `<Default Extension="${ext}" ContentType="${type}"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>`);
+    replaceEntry(entries, "xl/worksheets/sheet1.xml", "</worksheet>", '<drawing r:id="drawing1"/></worksheet>');
+    entries[SHEET_RELS] = Buffer.from(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="drawing1" Type="${DOCUMENT_RELS}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`);
+    entries["xl/drawings/drawing1.xml"] = Buffer.from(`<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${DOCUMENT_RELS}"><xdr:twoCellAnchor><xdr:pic><xdr:blipFill><a:blip r:embed="image1"/></xdr:blipFill></xdr:pic><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>`);
+    entries["xl/drawings/_rels/drawing1.xml.rels"] = Buffer.from(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="image1" Type="${DOCUMENT_RELS}/image" Target="../media/image1.${ext}"/></Relationships>`);
+    change(entries);
+  });
+}
+const VML_PART = "xl/drawings/vmlDrawing1.vml";
+function vmlWorkbook(change: (entries: Record<string, Uint8Array>) => void = () => {}): Buffer {
+  return imageWorkbook("png", entries => {
+    entries["xl/drawings/_rels/vmlDrawing1.vml.rels"] = entries["xl/drawings/_rels/drawing1.xml.rels"];
+    delete entries["xl/drawings/drawing1.xml"]; delete entries["xl/drawings/_rels/drawing1.xml.rels"];
+    entries[VML_PART] = Buffer.from('<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><v:shapetype id="_x0000_t75" o:spt="75"/><v:shape id="LH" type="#_x0000_t75" style="position:absolute;width:20pt;height:20pt"><v:imagedata o:relid="image1" o:title="logo"/></v:shape></xml>');
+    replaceEntry(entries, "[Content_Types].xml", '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>', '<Override PartName="/xl/drawings/vmlDrawing1.vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>');
+    replaceEntry(entries, SHEET_RELS, "relationships/drawing", "relationships/vmlDrawing");
+    replaceEntry(entries, SHEET_RELS, "../drawings/drawing1.xml", "../drawings/vmlDrawing1.vml");
+    replaceEntry(entries, "xl/worksheets/sheet1.xml", '<drawing r:id="drawing1"/>', '<legacyDrawingHF r:id="drawing1"/>');
     change(entries);
   });
 }
@@ -145,6 +208,152 @@ describe("strict customer workbook inspection", () => {
     for (const sheet of result.manifest!.sheets) for (const row of sheet.rows) expect(row.originalRowHash).toBe(crypto.createHash("sha256").update(row.originalContent).digest("hex"));
     expect(inspectCustomerUploadFile(file(bytes, "xlsx")).manifest).toEqual(result.manifest);
   });
+  it.each([true, false])("accepts inert DEVMODE printer settings (wide=%s), stripping parser-only binary and pageSetup relationship", wide => {
+    const bytes = printerWorkbook(() => {}, wide);
+    vi.mocked(XLSX.read).mockClear();
+    const result = withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")));
+    expect(result.bytes.equals(bytes)).toBe(true);
+    expect(result.sha256).toBe(crypto.createHash("sha256").update(bytes).digest("hex"));
+    expect(result.manifest).toEqual(inspectCustomerUploadFile(file(workbook(), "xlsx")).manifest);
+    const parsed = unzipSync(vi.mocked(XLSX.read).mock.calls[0][0] as Buffer);
+    expect(parsed[PRINTER_PART]).toBeUndefined();
+    expect(Buffer.from(parsed[SHEET_RELS]).toString()).not.toContain("printerSettings");
+    expect(Buffer.from(parsed["xl/worksheets/sheet1.xml"]).toString()).toContain('<pageSetup paperSize="9"/>');
+  });
+  it("accepts a printerSettings Override even with SheetJS's unused macro-enabled bin Default", () => {
+    const bytes = printerWorkbook(entries => {
+      replaceEntry(entries, "[Content_Types].xml", `<Default Extension="bin" ContentType="${PRINTER_TYPE}"/>`, '<Default Extension="bin" ContentType="application/vnd.ms-excel.sheet.binary.macroEnabled.main"/>');
+      replaceEntry(entries, "[Content_Types].xml", "</Types>", `<Override PartName="/${PRINTER_PART}" ContentType="${PRINTER_TYPE}"/></Types>`);
+    });
+    expect(withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx"))).bytes.equals(bytes)).toBe(true);
+  });
+  it.each(Object.keys(RASTERS) as Array<keyof typeof RASTERS>)("accepts only structurally valid static %s images linked through a drawing and isolates them from parsing", ext => {
+    const bytes = imageWorkbook(ext);
+    vi.mocked(XLSX.read).mockClear();
+    const result = withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")));
+    expect(result.bytes.equals(bytes)).toBe(true);
+    expect(result.sha256).toBe(crypto.createHash("sha256").update(bytes).digest("hex"));
+    const parsed = unzipSync(vi.mocked(XLSX.read).mock.calls[0][0] as Buffer);
+    expect(Object.keys(parsed).some(name => /\/media\/|\/drawings\//.test(name))).toBe(false);
+    expect(Buffer.from(parsed["xl/worksheets/sheet1.xml"]).toString()).not.toContain('<drawing');
+    expect(result.manifest).toEqual(inspectCustomerUploadFile(file(workbook(), "xlsx")).manifest);
+  });
+  it("accepts WPS-style image content type Override, not merely its filename", () => {
+    const bytes = imageWorkbook("png", entries => {
+      replaceEntry(entries, "[Content_Types].xml", '<Default Extension="png" ContentType="image/png"/>', '<Override PartName="/xl/media/image1.png" ContentType="image/png"/>');
+    });
+    expect(withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx"))).bytes.equals(bytes)).toBe(true);
+  });
+  it("validates and isolates legacy VML header/footer static pictures as XML, never as arbitrary binary", () => {
+    const bytes = vmlWorkbook(); vi.mocked(XLSX.read).mockClear();
+    const result = withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")));
+    expect(result.bytes.equals(bytes)).toBe(true);
+    const parsed = unzipSync(vi.mocked(XLSX.read).mock.calls[0][0] as Buffer);
+    expect(Object.keys(parsed).some(name => /\/media\/|\/drawings\//.test(name))).toBe(false);
+    expect(Buffer.from(parsed["xl/worksheets/sheet1.xml"]).toString()).not.toContain("legacyDrawingHF");
+    expect(result.manifest).toEqual(inspectCustomerUploadFile(file(workbook(), "xlsx")).manifest);
+  });
+  it.each([
+    ["VML form control", (e: Record<string, Uint8Array>) => { replaceEntry(e, VML_PART, "</v:shape>", '<x:ClientData ObjectType="Button"><x:FmlaMacro>EXEC(&quot;calc&quot;)</x:FmlaMacro></x:ClientData></v:shape>'); }],
+    ["VML OLE embedding", (e: Record<string, Uint8Array>) => { replaceEntry(e, VML_PART, "</xml>", '<o:OLEObject/></xml>'); }],
+    ["VML script element", (e: Record<string, Uint8Array>) => { replaceEntry(e, VML_PART, "</xml>", '<script>execute()</script></xml>'); }],
+    ["VML script CSS", (e: Record<string, Uint8Array>) => { replaceEntry(e, VML_PART, 'style="position:absolute;', 'style="behavior:url(javascript:calc);position:absolute;'); }],
+    ["VML external image URL", (e: Record<string, Uint8Array>) => { replaceEntry(e, VML_PART, 'o:relid="image1"', 'o:relid="image1" src="https://example.invalid/never-fetch.png"'); }],
+    ["VML unknown attribute", (e: Record<string, Uint8Array>) => { replaceEntry(e, VML_PART, 'o:title="logo"', 'o:title="logo" onload="exec()"'); }],
+    ["VML malformed XML", (e: Record<string, Uint8Array>) => { replaceEntry(e, VML_PART, "</xml>", "</wrong>"); }],
+    ["VML wrong content type", (e: Record<string, Uint8Array>) => { replaceEntry(e, "[Content_Types].xml", '<Override PartName="/xl/drawings/vmlDrawing1.vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>', '<Override PartName="/xl/drawings/vmlDrawing1.vml" ContentType="application/octet-stream"/>'); }],
+    ["VML orphan source", (e: Record<string, Uint8Array>) => { delete e[SHEET_RELS]; }],
+  ] as const)("rejects unsafe legacy VML metadata: %s with part/reason before SheetJS", (_name, change) => {
+    const bytes = vmlWorkbook(change); vi.mocked(XLSX.read).mockClear();
+    expect(() => withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")))).toThrow(/xlsx 部件 xl\/(?:drawings\/vmlDrawing1.vml|worksheets\/sheet1.xml):/);
+    expect(XLSX.read).not.toHaveBeenCalled();
+  });
+  it.each(["xl/media/unknown.data", "xl/media/unknown.pdf"])("does not blanket-allow unknown non-XML %s even with a content type", part => {
+    const bytes = alteredZip(entries => { entries[part] = Buffer.from("unknown executable or arbitrary data without a recognizable signature"); });
+    vi.mocked(XLSX.read).mockClear();
+    expect(() => inspectCustomerUploadFile(file(bytes, "xlsx"))).toThrow(/不支持的二进制部件\/内容类型/);
+    expect(XLSX.read).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["malformed DEVMODE", (e: Record<string, Uint8Array>) => { e[PRINTER_PART] = Buffer.from("ordinary unknown binary"); }],
+    ["truncated private tail", (e: Record<string, Uint8Array>) => { e[PRINTER_PART] = Buffer.from(e[PRINTER_PART]).subarray(0, 220); }],
+    ["wrong content type", (e: Record<string, Uint8Array>) => { replaceEntry(e, "[Content_Types].xml", PRINTER_TYPE, "application/octet-stream"); }],
+    ["orphan binary", (e: Record<string, Uint8Array>) => { delete e[SHEET_RELS]; }],
+    ["missing pageSetup reference", (e: Record<string, Uint8Array>) => { replaceEntry(e, "xl/worksheets/sheet1.xml", ' r:id="printer1"', ""); }],
+    ["wrong relationship", (e: Record<string, Uint8Array>) => { replaceEntry(e, SHEET_RELS, "relationships/printerSettings", "relationships/worksheet"); }],
+    ["external printer relationship", (e: Record<string, Uint8Array>) => { replaceEntry(e, SHEET_RELS, 'Id="printer1"', 'TargetMode="External" Id="printer1"'); }],
+    ["embedded PE", (e: Record<string, Uint8Array>) => { const pe = Buffer.alloc(100); pe.write("MZ", 0); pe.writeUInt32LE(64, 60); pe.write("PE\0\0", 64); e[PRINTER_PART] = devmode(true, pe); }],
+    ["embedded OLE", (e: Record<string, Uint8Array>) => { e[PRINTER_PART] = devmode(true, Buffer.from("d0cf11e0a1b11ae1", "hex")); }],
+    ["embedded executable script", (e: Record<string, Uint8Array>) => { e[PRINTER_PART] = devmode(true, Buffer.from("#! /bin/sh\nexec id")); }],
+    ["unknown .bin masquerade", (e: Record<string, Uint8Array>) => { e["xl/printerSettings/unknown.bin"] = devmode(); }],
+  ] as const)("rejects unsafe printer settings: %s with a concrete part/reason before SheetJS", (_name, change) => {
+    const bytes = printerWorkbook(change); vi.mocked(XLSX.read).mockClear();
+    expect(() => withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")))).toThrow(/xlsx 部件 .*?(?:printerSettings|sheet1\.xml)/);
+    expect(XLSX.read).not.toHaveBeenCalled();
+  });
+  it.each(Object.keys(RASTERS) as Array<keyof typeof RASTERS>)("rejects %s raster containers with appended executable bytes", ext => {
+    const bytes = imageWorkbook(ext, entries => { const part = `xl/media/image1.${ext}`; entries[part] = Buffer.concat([entries[part], Buffer.from("MZ executable")]); });
+    vi.mocked(XLSX.read).mockClear();
+    expect(() => withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")))).toThrow(new RegExp(`xlsx 部件 xl/media/image1\\.${ext}:`));
+    expect(XLSX.read).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["image without relationship", (e: Record<string, Uint8Array>) => { delete e["xl/drawings/_rels/drawing1.xml.rels"]; }],
+    ["image missing embed reference", (e: Record<string, Uint8Array>) => { replaceEntry(e, "xl/drawings/drawing1.xml", ' r:embed="image1"', ""); }],
+    ["image wrong content type", (e: Record<string, Uint8Array>) => { replaceEntry(e, "[Content_Types].xml", 'ContentType="image/png"', 'ContentType="image/jpeg"'); }],
+    ["image signature only", (e: Record<string, Uint8Array>) => { e["xl/media/image1.png"] = Buffer.from("89504e470d0a1a0a", "hex"); }],
+    ["image CRC mismatch", (e: Record<string, Uint8Array>) => { const b = Buffer.from(e["xl/media/image1.png"]); b[29] ^= 1; e["xl/media/image1.png"] = b; }],
+    ["external image fetch", (e: Record<string, Uint8Array>) => { replaceEntry(e, "xl/drawings/_rels/drawing1.xml.rels", 'Target="../media/image1.png"', 'TargetMode="External" Target="https://example.invalid/image.png"'); }],
+    ["unknown binary typed as image", (e: Record<string, Uint8Array>) => { e["xl/media/image1.png"] = Buffer.from("not a png and not an executable signature"); }],
+    ["unknown SVG binary", (e: Record<string, Uint8Array>) => { e["xl/media/unknown.svg"] = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>exec()</script></svg>'); replaceEntry(e, "[Content_Types].xml", "</Types>", '<Default Extension="svg" ContentType="image/svg+xml"/></Types>'); }],
+  ] as const)("rejects unsafe/static-image impostors: %s before SheetJS", (_name, change) => {
+    const bytes = imageWorkbook("png", change); vi.mocked(XLSX.read).mockClear();
+    expect(() => withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")))).toThrow(/xlsx 部件/);
+    expect(XLSX.read).not.toHaveBeenCalled();
+  });
+  it.each(["https://example.invalid/brands?view=1&name=原件", "http://127.0.0.1/never-read", "mailto:info@example.invalid?subject=库存", "file:///C:/库存/清单.xlsx", "../参考文件.pdf"])("accepts ordinary inert hyperlink %s, strips metadata, and does not read its target", target => {
+    const bytes = hyperlinkWorkbook(target); vi.mocked(XLSX.read).mockClear();
+    const result = withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")));
+    expect(result.bytes.equals(bytes)).toBe(true);
+    const parsed = unzipSync(vi.mocked(XLSX.read).mock.calls[0][0] as Buffer);
+    expect(Buffer.from(parsed[SHEET_RELS]).toString()).not.toContain("hyperlink");
+    expect(Buffer.from(parsed["xl/worksheets/sheet1.xml"]).toString()).not.toContain("<hyperlinks");
+    expect(result.manifest).toEqual(inspectCustomerUploadFile(file(workbook(), "xlsx")).manifest);
+  });
+  it.each(["javascript:alert(1)", "data:text/html,<script>exec()</script>", "file:///C:/payload.exe", "../payload.ps1", "https://user:password@example.invalid/file.xlsx", "https://example.invalid/payload%2eexe", "https://example.invalid/%0d%0aevil", "javascript%253Aalert(1)", "javascript%2525253Aevil.xlsx", "shell:calc", "ms-excel:ofe|u|https://example.invalid/book.xlsx"])("rejects dangerous hyperlink %s with relationship-specific reason before SheetJS", target => {
+    const bytes = hyperlinkWorkbook(target); vi.mocked(XLSX.read).mockClear();
+    expect(() => withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")))).toThrow(/xlsx 部件 xl\/worksheets\/_rels\/sheet1.xml.rels: 超链接/);
+    expect(XLSX.read).not.toHaveBeenCalled();
+  });
+  it("does not keyword-reject ordinary inventory text, sheet names or style names containing macro/OLE/DDE words", () => {
+    const words = "macroEnabled vbaProject ActiveX oleObject oleLink ddeLink";
+    const bytes = alteredZip(entries => {
+      replaceEntry(entries, "xl/worksheets/sheet1.xml", "formula", words);
+      replaceEntry(entries, "xl/workbook.xml", "第二张", "OLE_DDE库存");
+      replaceEntry(entries, "xl/styles.xml", 'name="Normal"', `name="${words}"`);
+    });
+    const result = withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")));
+    expect(result.manifest!.sheets[0].rows[3].cells[0]).toBe(words);
+    expect(result.manifest!.sheets[1].sheetName).toBe("OLE_DDE库存");
+  });
+  it.each(["EXEC(\"cmd /c calc\")", "CALL(\"kernel32\",\"WinExec\",\"JC\",\"calc\")", 'EVALUATE("EXEC(""calc"")")', 'ON.TIME(0,"launch")', "cmd|' /c calc'!A1", "HYPERLINK(\"javascript:alert(1)\",\"click\")"])("rejects actual executing/DDE formula %s while preserving non-executing cached formulas", formula => {
+    const bytes = alteredZip(entries => { replaceEntry(entries, "xl/worksheets/sheet1.xml", "<f>40+2</f>", `<f>${formula.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</f>`); });
+    vi.mocked(XLSX.read).mockClear();
+    expect(() => withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")))).toThrow(/xlsx 部件 xl\/worksheets\/sheet1.xml:.*(?:公式|超链接)/);
+    expect(XLSX.read).not.toHaveBeenCalled();
+  });
+  it.each(['IF(A1="EXEC(",1,0)', 'IF(A1="cmd|calc!A1",1,0)', 'HYPERLINK("https://example.invalid/info","查看")'])("keeps safe formula %s inert and never evaluates the supplied cache", formula => {
+    const bytes = alteredZip(entries => { replaceEntry(entries, "xl/worksheets/sheet1.xml", "<f>40+2</f>", `<f>${formula}</f>`); });
+    const row = withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx"))).manifest!.sheets[0].rows[3];
+    expect(row.cells[1]).toBeNull();
+    expect(JSON.parse(row.originalContent).evidence[1]).toMatchObject({ formulaPresent: true, formula, value: 42 });
+  });
+  it("rejects malformed non-metadata XML structure without feeding it to SheetJS", () => {
+    const bytes = alteredZip(entries => { replaceEntry(entries, "xl/workbook.xml", "</workbook>", "</wrong>"); });
+    vi.mocked(XLSX.read).mockClear();
+    expect(() => inspectCustomerUploadFile(file(bytes, "xlsx"))).toThrow(/xlsx 部件 .*XML/);
+    expect(XLSX.read).not.toHaveBeenCalled();
+  });
   it("retains numeric/text evidence without reconstructing >15-digit models; formula caches are not model values", () => {
     const rows = inspectCustomerUploadFile(file(workbook(), "xlsx")).manifest!.sheets[0].rows;
     expect(rows[1].cells[0]).toBe("12345678901234567");
@@ -203,7 +412,7 @@ describe("strict customer workbook inspection", () => {
       entries[EXTERNAL_PART] = Buffer.from(Buffer.from(entries[EXTERNAL_PART]).toString().replace("</externalLink>", `<${payload} ddeService="cmd" ddeTopic="/c calc"/></externalLink>`));
     });
     vi.mocked(XLSX.read).mockClear();
-    expect(() => withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")))).toThrow(/拒绝|外部工作簿/);
+    expect(() => withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")))).toThrow(new RegExp(`xlsx 部件 xl/externalLinks/externalLink1.xml: 禁止 ${payload}`));
     expect(XLSX.read).not.toHaveBeenCalled();
   });
   it.each([
@@ -220,6 +429,7 @@ describe("strict customer workbook inspection", () => {
     ["malformed XML", (e: Record<string, Uint8Array>) => { e[EXTERNAL_PART] = Buffer.from(Buffer.from(e[EXTERNAL_PART]).toString().replace('</externalBook>', '</sheetNames>')); }],
     ["duplicate externalBook", (e: Record<string, Uint8Array>) => { e[EXTERNAL_PART] = Buffer.from(Buffer.from(e[EXTERNAL_PART]).toString().replace('</externalLink>', `<externalBook xmlns:r="${DOCUMENT_RELS}" r:id="rId1"/></externalLink>`)); }],
     ["unexpected executable extension", (e: Record<string, Uint8Array>) => { e[EXTERNAL_PART] = Buffer.from(Buffer.from(e[EXTERNAL_PART]).toString().replace('</externalBook>', '<extLst><payload/></extLst></externalBook>')); }],
+    ["DDE via defined-name reference", (e: Record<string, Uint8Array>) => { replaceEntry(e, EXTERNAL_PART, "</externalBook>", '<definedNames><definedName name="launch" refersTo="cmd|calc!A1"/></definedNames></externalBook>'); }],
     ["macro alongside valid externalBook", (e: Record<string, Uint8Array>) => { e["xl/vbaProject.bin"] = Buffer.from("macro"); }],
     ["ActiveX alongside valid externalBook", (e: Record<string, Uint8Array>) => { e["xl/activeX/activeX1.xml"] = Buffer.from("<activeX/>"); }],
     ["OLE alongside valid externalBook", (e: Record<string, Uint8Array>) => { e["xl/embeddings/oleObject1.bin"] = Buffer.from("ole"); }],
@@ -229,11 +439,50 @@ describe("strict customer workbook inspection", () => {
     expect(() => inspectCustomerUploadFile(file(bytes, "xlsx"))).toThrow();
     expect(XLSX.read).not.toHaveBeenCalled();
   });
-  it.each(["https://example.invalid/brands.xlsx", "http://127.0.0.1/brands.xlsx", "file:///tmp/payload.xlsm", "file:///tmp/payload.exe", "file:///tmp/brands.xlsx?refresh=1"])("rejects unsupported external link target %s without following it", target => {
+  it.each(["https://example.invalid/brands.xlsx", "https://example.invalid/brands.xlsx?download=1&view=static", "http://127.0.0.1/brands.xlsx", "file://server/share/原件.xlsx", "\\\\server\\share\\原件.xls", "C:\\Users\\owner\\品牌.xlsx", "../品牌.xlsx", "参考品牌.xls"])("accepts common externalBook location %s only as stripped inert metadata", target => {
+    const bytes = externalWorkbook(() => {}, target); vi.mocked(XLSX.read).mockClear();
+    const result = withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")));
+    expect(result.bytes.equals(bytes)).toBe(true);
+    expect(result.sha256).toBe(crypto.createHash("sha256").update(bytes).digest("hex"));
+    expect(JSON.parse(result.manifest!.sheets[0].rows[3].originalContent).evidence[1]).toMatchObject({ formulaPresent: true, value: "TI" });
+    const parsed = unzipSync(vi.mocked(XLSX.read).mock.calls[0][0] as Buffer);
+    expect(Object.keys(parsed).some(name => name.startsWith("xl/externalLinks/"))).toBe(false);
+  });
+  it.each(["file:///tmp/payload.xlsm", "file:///tmp/payload.exe", "file:///tmp/brands.xlsx?refresh=1", "javascript:evil.xlsx", "data:evil.xlsx", "https://user:pass@example.invalid/brands.xlsx", "https://example.invalid/evil%2eexe", "file:///tmp/brands%00.xlsx"])("rejects unsupported external link target %s without following it", target => {
     const bytes = externalWorkbook(() => {}, target);
     vi.mocked(XLSX.read).mockClear();
     expect(() => withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")))).toThrow(/文件链/);
     expect(XLSX.read).not.toHaveBeenCalled();
+  });
+  it.skipIf(!process.env.CUSTOMER_UPLOAD_PRINTER_WORKBOOK_FILE)("inspects the user's original 磐鸿 printer-settings workbook offline and retains exact original bytes/sourceXml", async () => {
+    // Opt-in absolute local path; customer workbooks are never checked into fixtures.
+    const fixture = process.env.CUSTOMER_UPLOAD_PRINTER_WORKBOOK_FILE!;
+    const bytes = await fs.readFile(fixture), original = unzipSync(bytes);
+    expect(bytes.length).toBe(18632);
+    const sha = "f9d39f68962d40dd2004370e1b7e4d12dd8f0e834c97edec4393013c41965fec";
+    expect(crypto.createHash("sha256").update(bytes).digest("hex")).toBe(sha);
+    expect(original[PRINTER_PART].length).toBe(11400);
+    expect(Buffer.from(original[PRINTER_PART]).readUInt16LE(68)).toBe(220);
+    expect(Buffer.from(original[PRINTER_PART]).readUInt16LE(70)).toBe(11180);
+    vi.mocked(XLSX.read).mockClear();
+    const input = { ...file(bytes, "xlsx"), fileName: "磐鸿科技（深圳）有限公司.xlsx" };
+    const result = withoutExternalAccess(() => inspectCustomerUploadFile(input));
+    expect(result.bytes.equals(bytes)).toBe(true); expect(result.sha256).toBe(sha);
+    expect(result.manifest!.sheets.map(s => [s.sheetName, s.rows.length])).toEqual([["转卖明细", 78]]);
+    const sheetXml = Buffer.from(original["xl/worksheets/sheet1.xml"]).toString();
+    for (const row of result.manifest!.sheets[0].rows) {
+      expect(row.originalRowHash).toBe(crypto.createHash("sha256").update(row.originalContent).digest("hex"));
+      for (const evidence of JSON.parse(row.originalContent).evidence) expect(sheetXml).toContain(evidence.rawXml);
+    }
+    const parsed = unzipSync(vi.mocked(XLSX.read).mock.calls[0][0] as Buffer);
+    expect(parsed[PRINTER_PART]).toBeUndefined();
+    expect(Buffer.from(parsed[SHEET_RELS]).toString()).not.toContain("printerSettings");
+    expect(Buffer.from(parsed["xl/worksheets/sheet1.xml"]).toString()).not.toMatch(/pageSetup[^>]*r:id/);
+    const r = await root(), storage = createCustomerUploadPrivateStorage({ root: r });
+    const saved = await storage.put(input);
+    expect(saved.sha256).toBe(sha); expect(saved.manifest).toEqual(result.manifest);
+    expect((await storage.read(saved.locator)).equals(bytes)).toBe(true);
+    expect((await fs.readFile(fixture)).equals(bytes)).toBe(true);
   });
   it.skipIf(!process.env.CUSTOMER_UPLOAD_EXTERNAL_WORKBOOK_FILE)("inspects the user's original externalBook workbook offline with all 954 brand caches retained only as evidence", async () => {
     // Opt-in path only: customer data is never included in Git or any fixture/package.

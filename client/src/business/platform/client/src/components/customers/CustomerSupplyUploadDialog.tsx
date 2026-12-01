@@ -73,6 +73,40 @@ function CustomerSupplyUploadSession(props: Props) {
   const requests = useRef(new Set<AbortController>());
   const contextRef = useRef(context); contextRef.current = context;
   const current = () => mounted.current && currentRef.current && props.isCurrent();
+  const [requestActivity, setRequestActivity] = useState<{ stage: string; started: number; token: object } | null>(null);
+  const [requestClock, setRequestClock] = useState(0);
+  useEffect(() => {
+    if (!requestActivity) return;
+    const timer = setInterval(() => setRequestClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [requestActivity]);
+  // Native B3 leaf: no new module dependency for the live incremental transform.
+  const request = <T,>(stage: string, abort: AbortController, action: () => Promise<T>, timeoutMs = 20_000): Promise<T> => {
+    requests.current.add(abort);
+    const activity = { stage, started: Date.now(), token: {} };
+    if (current()) { setRequestClock(activity.started); setRequestActivity(activity); }
+    return new Promise<T>((resolve, reject) => {
+      let settled = false;
+      const finish = (ok: boolean, value: unknown) => {
+        if (settled) return;
+        settled = true; clearTimeout(deadline); clearInterval(watch);
+        abort.signal.removeEventListener("abort", cancelled);
+        requests.current.delete(abort);
+        if (current()) setRequestActivity(previous => previous?.token === activity.token ? null : previous);
+        if (ok) resolve(value as T); else reject(value);
+      };
+      const cancelled = () => finish(false, new Error(`${stage}已停止，结果待原请求核实。`));
+      const deadline = setTimeout(() => {
+        finish(false, new Error(`${stage}等待超过${Math.ceil(timeoutMs / 1000)}秒，已停止等待；保留原UUID，请核验后继续原批次。`));
+        abort.abort();
+      }, timeoutMs);
+      const watch = setInterval(() => { if (!current()) abort.abort(); }, 100);
+      abort.signal.addEventListener("abort", cancelled, { once: true });
+      if (!current() || abort.signal.aborted) { cancelled(); abort.abort(); return; }
+      try { Promise.resolve(action()).then(value => finish(true, value), error => finish(false, error)); }
+      catch (error) { finish(false, error); }
+    });
+  };
   const expected = { expectedEnterpriseId: props.identity.enterpriseId, expectedActorUserId: props.identity.actorUserId };
   const invalidate = () => {
     currentRef.current = false;
@@ -84,7 +118,7 @@ function CustomerSupplyUploadSession(props: Props) {
   const readContext = async () => {
     const abort = controller();
     try {
-      return await utils.client.channelInventory.customerSupplyContext.query({ ...expected, customerId: props.customerId }, { signal: abort.signal });
+      return await request("核验上传权限", abort, () => utils.client.channelInventory.customerSupplyContext.query({ ...expected, customerId: props.customerId }, { signal: abort.signal }), 20_000);
     } finally { requests.current.delete(abort); }
   };
   const contextAllowed = (fresh: SupplyContext, checkReceipt = true) => fresh.customer.id === props.customerId
@@ -143,7 +177,7 @@ function CustomerSupplyUploadSession(props: Props) {
     if (!current() || loadingOptions || sourceLocked) return;
     const abort = controller(); setLoadingOptions(true); setMessage("");
     try {
-      const result = await utils.client.channelInventory.listChannels.query({ ...expected, active: true, page: optionPage + 1, pageSize: 100 }, { signal: abort.signal });
+      const result = await request("读取可用渠道", abort, () => utils.client.channelInventory.listChannels.query({ ...expected, active: true, page: optionPage + 1, pageSize: 100 }, { signal: abort.signal }), 20_000);
       if (!current()) return;
       if (!result.canWrite) { invalidate(); return; }
       setOptions(previous => Array.from(new Map([...previous, ...result.items].filter(channel => channel.active && channel.canEdit && !channel.readOnly).map(channel => [channel.id, channel])).values()));
@@ -155,7 +189,7 @@ function CustomerSupplyUploadSession(props: Props) {
   const verifyExisting = async (id: number) => {
     const abort = controller();
     try {
-      const result = await utils.client.channelInventory.getChannel.query({ ...expected, id }, { signal: abort.signal });
+      const result = await request("核验渠道", abort, () => utils.client.channelInventory.getChannel.query({ ...expected, id }, { signal: abort.signal }), 20_000);
       if (result.id !== id || result.enterpriseId !== props.identity.enterpriseId || !result.active || !result.canEdit || result.readOnly)
         throw new Error("人工选择的渠道不可写或已停用，请刷新后核实。");
       return result;
@@ -225,7 +259,7 @@ function CustomerSupplyUploadSession(props: Props) {
         try {
           let history: History;
           try {
-            const result = await utils.client.channelInventory.customerUploadOriginal.mutate({ ...expected, customerId: props.customerId, expectedCustomerVersion: data.customerVersion, mode, file: encoded, requestId }, { signal: abort.signal });
+            const result = await request("保存原文件", abort, () => utils.client.channelInventory.customerUploadOriginal.mutate({ ...expected, customerId: props.customerId, expectedCustomerVersion: data.customerVersion, mode, file: encoded, requestId }, { signal: abort.signal }), 45_000);
             history = result.history;
           } catch (error) {
             const response = error as { data?: { code?: unknown }; message?: unknown } | null;
@@ -262,25 +296,27 @@ function CustomerSupplyUploadSession(props: Props) {
   };
   const reconcileQueue = async (entries: ManagedBatchEntry[]): Promise<ManagedBatchEntry[]> => {
     const data = frozen.current;
-    if (!data?.history?.confirmationId) return entries;
+    const history = data?.history;
+    const confirmationId = history?.confirmationId;
+    if (!history || !confirmationId) return entries;
     if (!current()) throw new Error("上传会话已变化。");
     const abort = controller();
     try {
-      const detail = await utils.client.channelInventory.customerUploadHistoryGet.query({ ...expected, historyId: data.history.historyId }, { signal: abort.signal });
-      if (!current() || detail.confirmation?.confirmationId !== data.history.confirmationId) throw new Error("服务端原确认映射不匹配。");
+      const detail = await request("读取原批次记录", abort, () => utils.client.channelInventory.customerUploadHistoryGet.query({ ...expected, historyId: history.historyId }, { signal: abort.signal }), 20_000);
+      if (!current() || detail.confirmation?.confirmationId !== confirmationId) throw new Error("服务端原确认映射不匹配。");
       canonicalEntries.current = new Map(detail.confirmation.entries.map(entry => [entry.rowRequestId, entry]));
-      const result = await utils.client.channelInventory.customerUploadReconcileBatch.mutate({ ...expected, historyId: data.history.historyId, confirmationId: data.history.confirmationId, requestId: uuid() }, { signal: abort.signal });
+      const result = await request("核验原批次结果", abort, () => utils.client.channelInventory.customerUploadReconcileBatch.mutate({ ...expected, historyId: history.historyId, confirmationId: confirmationId, requestId: uuid() }, { signal: abort.signal }), 30_000);
       if (!current()) throw new Error("结果待原身份核实。");
-      if (result.history.historyId !== data.history.historyId || result.batch.id !== uploadBatch.current?.id) throw new Error("核实结果与原批次不一致。");
+      if (result.history.historyId !== history.historyId || result.batch.id !== uploadBatch.current?.id) throw new Error("核实结果与原批次不一致。");
       if (result.batch.batchCode !== detail.confirmation.batch.batchCode || result.batch.channelId !== detail.confirmation.batch.channelId) throw new Error("核实结果批次身份与原持久确认不一致。");
-      const confirmed = recoveryEntries({ confirmationId: data.history.confirmationId, batchRequestId: detail.confirmation.batchRequestId, batch: result.batch, entries: entries.map((entry, i) => {
+      const confirmed = recoveryEntries({ confirmationId: confirmationId, batchRequestId: detail.confirmation.batchRequestId, batch: result.batch, entries: entries.map((entry, i) => {
         const actual = result.entries.find(row => row.rowRequestId === entry.requestId);
         if (!actual) throw new Error("服务端缺少原UUID核实结果，不能自报成功。");
         const canonical = canonicalEntries.current.get(entry.requestId);
         if (!canonical || canonical.logicalRowId !== actual.logicalRowId || canonical.payload.channelId !== entry.payload.channelId) throw new Error("缺少完整原服务payload映射，不能补造CAS。");
         return { ...canonical, ...actual };
       }) });
-      data.history.revision = result.history.revision;
+      history.revision = result.history.revision;
       return confirmed.map((entry, i) => ({ ...entry, row: entries[i].row, ...(entry.status !== "success" && entries[i].error ? { error: entries[i].error } : {}) }));
     } finally { requests.current.delete(abort); }
   };
@@ -356,7 +392,7 @@ function CustomerSupplyUploadSession(props: Props) {
       if (!attachment || attachment.history.historyId !== history.historyId) standardAttachment.current = { history, sessionData: frozen.current!, file };
       const abort = controller();
       try {
-        const detail = await utils.client.channelInventory.customerUploadHistoryGet.query({ ...expected, historyId: history.historyId }, { signal: abort.signal });
+        const detail = await request("读取原批次记录", abort, () => utils.client.channelInventory.customerUploadHistoryGet.query({ ...expected, historyId: history.historyId }, { signal: abort.signal }), 20_000);
         if (!current()) throw new Error("上传会话已变化。");
         const data = frozen.current!;
         if (!data.history || data.history.historyId !== history.historyId || detail.history.historyId !== history.historyId) throw new Error("原文件留档任务不匹配，不能猜测工作表来源。");
@@ -377,7 +413,7 @@ function CustomerSupplyUploadSession(props: Props) {
         || attachment.sessionData.customerVersion !== data.customerVersion) throw new Error("原文件会话已变化，不能复用其他文件的工作表范围。");
       const abort = controller();
       try {
-        const detail = await utils.client.channelInventory.customerUploadHistoryGet.query({ ...expected, historyId: attachment.history.historyId }, { signal: abort.signal });
+        const detail = await request("读取原批次记录", abort, () => utils.client.channelInventory.customerUploadHistoryGet.query({ ...expected, historyId: attachment.history.historyId }, { signal: abort.signal }), 20_000);
         if (!current() || frozen.current !== data || standardAttachment.current !== attachment
           || detail.history.historyId !== data.history.historyId) throw new Error("原文件范围核验期间会话已变化。");
         const selected = new Set(scope.sheets.map(sheet => sheet.sheetIndex));
@@ -406,14 +442,16 @@ function CustomerSupplyUploadSession(props: Props) {
     initialRecovery={initialRecovery}
     preparedEntries={() => prepared.current}
     reconcileQueue={reconcileQueue}
+    cancelPendingRequests={() => requests.current.forEach(abort => abort.abort())}
     renderSingleEntry={controls => <CustomerSupplySingleEntry {...controls} isCurrent={current} />}
     renderConfirmationDetails={() => <>
       {sessionData.history?.sourceExclusions?.length && sessionData.history.versionId ? <details className="ci-dialog-note"><summary>已排除 {sessionData.history.sourceExclusions.length} 条</summary>{sessionData.history.sourceExclusions.map(row => <p key={row.logicalRowId}>{row.sourceRefs.map(ref => `${ref.sheetName} #${ref.rowNumber}`).join("；")}：{row.reason}</p>)}</details> : null}
       {props.initialHistory?.selectedVersion?.issues.filter(issue => issue.rowId === null).map(issue => <label className="ci-field" key={issue.issueId}><span>全局问题：{issue.message}</span><input aria-label={`核对全局问题${issue.issueId}`} maxLength={1000} disabled={sourceLocked || issue.resolved} value={issue.resolved ? issue.resolution ?? "" : globalResolutions[issue.issueId] ?? ""} placeholder="须明确填写人工解决说明；排除行不能代替" onChange={e => { const values = { ...globalResolutions, [issue.issueId]: e.target.value }; const data = { ...frozen.current!, history: { ...frozen.current!.history!, globalResolutions: Object.entries(values).filter(([, resolution]) => resolution.trim()).map(([issueId, resolution]) => ({ issueId, resolution })) } }; frozen.current = data; setSessionData(data); setGlobalResolutions(values); }} /></label>)}
       {sessionData.history?.sourceScopeConfirmed && !sessionData.history.versionId ? <p className="ci-dialog-note">已按明确选择的工作表范围核对；未选工作表及表头仅排除本次导入，完整原件仍保留。</p> : null}
     </>}
-    sourceDetails={message ? <div className="customer-supply-details">
+    sourceDetails={message || requestActivity ? <div className="customer-supply-details">
       {message ? <p className="ci-error" role="alert">{message}</p> : null}
+      {requestActivity ? <p role="status">{requestActivity.stage} · 请求等待 {Math.max(0, Math.floor((requestClock - requestActivity.started) / 1000))} 秒</p> : null}
     </div> : null}
     storageKeySuffix={customerSupplySessionSuffix(props.identity, props.customerId)} sessionData={sessionData}
     validateSavedSession={(data, entries) => validSession(data, props.customerId, context.customer.version)
@@ -467,10 +505,11 @@ function CustomerSupplyUploadSession(props: Props) {
         const abort = controller();
         try {
           let batch;
-          if (data.history && confirmation) {
-            if (data.history.otherSheetCount && !data.history.sourceScopeConfirmed) throw new Error("请先明确选择本次导入的工作表范围，不能隐藏其他工作表。");
+          const history = data.history;
+          if (history && confirmation) {
+            if (history.otherSheetCount && !history.sourceScopeConfirmed) throw new Error("请先明确选择本次导入的工作表范围，不能隐藏其他工作表。");
             if (confirmation.batchRequestId !== input.requestId) throw new Error("确认批次必须沿用原UUID。");
-            const detail = await utils.client.channelInventory.customerUploadHistoryGet.query({ ...expected, historyId: data.history.historyId }, { signal: abort.signal });
+            const detail = await request("读取原批次记录", abort, () => utils.client.channelInventory.customerUploadHistoryGet.query({ ...expected, historyId: history.historyId }, { signal: abort.signal }), 20_000);
             if (!current() || !detail.history.capabilities.canConfirm) throw new Error("当前账号不能确认此任务，管理权限不代表可冒充上传者。");
             const toConfirmed = (row: CustomerConfirmRows["confirmedDrafts"][number]) => {
               const metadata = row.metadata as ReviewRow | undefined;
@@ -483,30 +522,30 @@ function CustomerSupplyUploadSession(props: Props) {
             const profile = data.sourceProfile;
             if (profile && !SOURCE_TYPES.includes(profile.type)) throw new Error("客户来源真实类型无效。");
             // These reasons are operation facts, not invented human issue verification.
-            const excludedRows = [...(data.history.sourceExclusions ?? []), ...confirmation.excludedRows.map(row => {
+            const excludedRows = [...(history.sourceExclusions ?? []), ...confirmation.excludedRows.map(row => {
               const metadata = row.metadata as ReviewRow;
               if (!isUUID(metadata?.logicalRowId) || !metadata.sourceRefs?.length || !row.reason.trim() || row.reason.length > 1000)
                 throw new Error("排除行缺少真实来源证据或操作记录。");
               return { logicalRowId: metadata.logicalRowId, reason: row.reason, sourceRefs: metadata.sourceRefs };
             })];
-            const resolvedIssues = confirmationIssueResolutions(detail.selectedVersion, [...confirmation.confirmedDrafts, ...confirmation.excludedRows].map(row => row.metadata as ReviewRow), excludedRows, data.history.globalResolutions);
-            const result = await utils.client.channelInventory.customerUploadPrepareConfirmation.mutate({ ...expected, historyId: data.history.historyId, ...(data.history.versionId ? { versionId: data.history.versionId } : {}), expectedRevision: data.history.revision,
-              requestId: data.history.prepareRequestId, batchRequestId: confirmation.batchRequestId, expectedCustomerVersion: data.customerVersion,
+            const resolvedIssues = confirmationIssueResolutions(detail.selectedVersion, [...confirmation.confirmedDrafts, ...confirmation.excludedRows].map(row => row.metadata as ReviewRow), excludedRows, history.globalResolutions);
+            const result = await request("确认原批次", abort, () => utils.client.channelInventory.customerUploadPrepareConfirmation.mutate({ ...expected, historyId: history.historyId, ...(history.versionId ? { versionId: history.versionId } : {}), expectedRevision: history.revision,
+              requestId: history.prepareRequestId, batchRequestId: confirmation.batchRequestId, expectedCustomerVersion: data.customerVersion,
               ...(data.initialChannelId ? { expectedChannelId: data.initialChannelId } : {}), ...((data.initialChannelRevision ?? data.verifiedChannelRevision) ? { expectedChannelRevision: data.initialChannelRevision ?? data.verifiedChannelRevision } : {}), ...(profile ? { sourceProfile: profile } : {}),
-              resolvedIssues, confirmedRows: confirmation.confirmedDrafts.map(toConfirmed), excludedRows }, { signal: abort.signal });
+              resolvedIssues, confirmedRows: confirmation.confirmedDrafts.map(toConfirmed), excludedRows }, { signal: abort.signal }), 45_000);
             if (!current()) throw new Error("确认结果待原身份核实，不会更换UUID。");
             // Display code is generated by the old batch service independently from its idempotency UUID.
-            if (result.historyId !== data.history.historyId || !isUUID(result.batch.batchCode)) throw new Error("服务端批次任务身份或展示码无效。");
+            if (result.historyId !== history.historyId || !isUUID(result.batch.batchCode)) throw new Error("服务端批次任务身份或展示码无效。");
             canonicalEntries.current = new Map(result.entries.map(entry => [entry.rowRequestId, entry]));
             prepared.current = recoveryEntries({ confirmationId: result.confirmationId, batchRequestId: confirmation.batchRequestId, batch: result.batch, entries: result.entries });
-            data.history.confirmationId = result.confirmationId; data.history.revision = result.revision;
+            history.confirmationId = result.confirmationId; history.revision = result.revision;
             frozen.current = data; setSessionData({ ...data }); batch = result.batch;
           } else if (data.history && confirmation === undefined && input.fileName !== "单条手工录入") throw new Error("历史确认缺少冻结原UUID和候选行，不能另建正式批次。");
-          else batch = await utils.client.channelInventory.createCustomerUploadBatch.mutate({ ...expected,
+          else batch = await request("准备原批次", abort, () => utils.client.channelInventory.createCustomerUploadBatch.mutate({ ...expected,
             customerId: props.customerId, expectedCustomerVersion: data.customerVersion,
             ...(data.initialChannelId ? { expectedChannelId: data.initialChannelId } : {}),
             ...((data.initialChannelRevision ?? data.verifiedChannelRevision) === undefined ? {} : { expectedChannelRevision: data.initialChannelRevision ?? data.verifiedChannelRevision }),
-            ...(data.sourceProfile ? { sourceProfile: data.sourceProfile } : {}), ...input }, { signal: abort.signal });
+            ...(data.sourceProfile ? { sourceProfile: data.sourceProfile } : {}), ...input }, { signal: abort.signal }), 45_000);
           if (!current()) throw new Error("上传会话已变化，批次待原请求确认。");
           if (batch.customerId !== props.customerId || !Number.isSafeInteger(batch.channelId) || batch.channelId <= 0
             || !Number.isSafeInteger(batch.id) || batch.id <= 0
@@ -539,7 +578,7 @@ function CustomerSupplyUploadSession(props: Props) {
         if (!current()) throw new Error("上传会话已变化。");
         const abort = controller();
         try {
-          const receipt = await utils.client.channelInventory.createCustomerMaterial.mutate(
+          const receipt = await request("保存当前物料", abort, () => utils.client.channelInventory.createCustomerMaterial.mutate(
             (() => {
               if (!data.history?.confirmationId) return customerMaterialInput(payload, requestId, props.identity, props.customerId, data.customerVersion, data.sourceProfile, uploadBatchId);
               const entry = canonicalEntries.current.get(requestId);
@@ -550,7 +589,7 @@ function CustomerSupplyUploadSession(props: Props) {
               if (keys.some(key => canonical[key] !== payload[key])) throw new Error("队列字段与原服务payload不同，不允许unknown改写。");
               const { channelId, ...originalPayload } = canonical;
               return originalPayload;
-            })(), { signal: abort.signal });
+            })(), { signal: abort.signal }), 45_000);
           if (!current()) throw new Error("上传会话已变化，结果待原请求确认。");
           const checked = supplyReceipt(receipt, props.customerId, uploadBatch.current.channelId, uploadBatchId);
           if (receiptsChannel.current && receiptsChannel.current !== checked.channelId) throw new Error("回执渠道身份不一致，请核实原请求。");
@@ -578,7 +617,7 @@ function CustomerSupplyUploadSession(props: Props) {
       <DialogHeader style={{ flex: "0 0 auto", display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingRight: 28 }}><DialogTitle>上传客户物料</DialogTitle><button type="button" className="ci-inline-link" onClick={() => setFullscreen(value => !value)}>{fullscreen ? "退出全屏" : "全屏"}</button></DialogHeader>
       {upload ?? <>
         <div className="customer-supply-loading-body">
-          {!context && !message ? <p role="status">正在核验上传权限…</p> : null}
+          {!context && !message ? <p role="status">正在核验上传权限…{requestActivity ? ` 请求等待 ${Math.max(0, Math.floor((requestClock - requestActivity.started) / 1000))} 秒` : ""}</p> : null}
           {context ? <p className="customer-supply-profile">{context.customer.name} · {getBusinessIndustryLabel(context.customer.industryCode)}</p> : null}
           {disabledReason ? <p className="ci-error" role="alert">{disabledReason}{missingIndustry ? <button type="button" className="ci-inline-link" onClick={() => { props.onClose(); navigate(`/customers/${props.customerId}`); }}>补全客户档案</button> : null}</p> : null}
           {message ? <p className="ci-error" role="alert">{message}</p> : null}
