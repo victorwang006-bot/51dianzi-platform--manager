@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 import { randomUUID } from "node:crypto";
-import { candidateDraft, canonicalConfirmationPayload, confirmationIssueResolutions, downloadedFile, fileInput, originalReview, parseResult, recoveryEntries, resultSubmission, validateFile, type HistoryIssue, type OriginalSheets, type Version } from "./customerUploadHistory";
+import { candidateDraft, canonicalConfirmationPayload, confirmationIssueResolutions, downloadedFile, fileInput, formulaCacheCandidate, originalReview, originalRowPreview, parseResult, recoveryEntries, resultSubmission, validateFile, type HistoryIssue, type OriginalSheets, type Version } from "./customerUploadHistory";
 const ids = () => randomUUID();
 const manifest: OriginalSheets = [{ sheetIndex: 0, sheetName: "原库存", rows: [{ rowNumber: 1, originalRowHash: "a".repeat(64), originalContent: "表头证据", cells: ["型号"] }, { rowNumber: 8, originalRowHash: "b".repeat(64), originalContent: "完整原文1", cells: ["ONE", "TI"] }] }, { sheetIndex: 1, sheetName: "第二原表", rows: [{ rowNumber: 3, originalRowHash: "c".repeat(64), originalContent: "完整原文2", cells: ["TWO"] }] }];
 function workbook(rows: (string | number)[][], second = false) { const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), "整理结果"); if (second) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), "第二结果"); return new File([XLSX.write(book, { type: "array", bookType: "xlsx" })], "整理.xlsx"); }
@@ -20,6 +20,53 @@ describe("customer history immutable source and explicit candidates", () => {
   it("retains long numeric model precision source issue", async () => { const line = row(); line[0] = 1234567890123456; const result = await parseResult(workbook([headers, line]), manifest); expect(result.rows[0].issues.some(issue => issue.field === "source")).toBe(true); });
   it("bounds invalid long candidate without discarding raw evidence or entire result", async () => { const line = row(); line[0] = "X".repeat(129); line[1] = "B".repeat(65); const result = await parseResult(workbook([headers, line]), manifest); expect(result.rows[0].candidate.partNumber).toBeNull(); expect(result.rows[0].candidate.brand).toBeNull(); expect(result.rows[0].sourceRefs[0].originalRowHash).toBe("b".repeat(64)); expect(result.issues.length).toBeGreaterThan(0); });
   it("preserves true original row number after sparse rows", () => { const rows = originalReview(manifest); expect(rows[0].row).toBe(8); expect(rows[0].sourceRefs[0].rowNumber).toBe(8); });
+});
+describe("formula cache preview is not immutable source data", () => {
+  function source(evidence: unknown[], cells: (string | number | null)[] = ["PART", null]) {
+    return { rowNumber: 8, originalRowHash: "e".repeat(64), cells, originalContent: JSON.stringify({ sheetIndex: 0, sheetName: "原库存", rowNumber: 8, cells, evidence }) };
+  }
+  it("recovers a cached external VLOOKUP value from evidence.value, never from null manifest cells", () => {
+    const row = source([{ cell: "B8", type: "str", value: "YAGEO", formulaPresent: true, formula: "VLOOKUP(A8,[1]Sheet1!A:F,6,0)", rawXml: '<c r="B8" t="str"><f>VLOOKUP(...)</f><v>YAGEO</v></c>' }]);
+    const before = structuredClone(row);
+    const preview = originalRowPreview(row);
+    expect(preview.cells).toEqual(["PART", "YAGEO"]);
+    expect(preview.formulaCandidates).toEqual([{ column: 1, cell: "B8", value: "YAGEO", status: "cached" }]);
+    const reviews = originalReview([{ sheetIndex: 0, sheetName: "原库存", rows: [{ rowNumber: 1, originalRowHash: "a".repeat(64), originalContent: "header", cells: ["型号", "品牌"] }, row] }]);
+    expect(reviews[0].draft.brand).toBe("YAGEO"); expect(reviews[0].draft.currency).toBe("");
+    expect(reviews[0].sourceRefs[0]).toMatchObject({ rowNumber: 8, originalRowHash: row.originalRowHash });
+    expect(reviews[0].issues).toEqual([]); expect(row).toEqual(before);
+  });
+  it.each([
+    { type: "str", value: null, rawXml: '<c r="B8"><f>VLOOKUP(...)</f></c>', status: "missing" },
+    { type: "n", value: 0, rawXml: '<c r="B8"><f>VLOOKUP(...)</f><v/></c>', status: "missing" },
+    { type: "e", value: 42, rawXml: '<c r="B8" t="e"><f>VLOOKUP(...)</f><v>#N/A</v></c>', status: "error" },
+    { type: "str", value: "#REF!", status: "error" },
+  ])("marks $status formula caches explicitly instead of using an error or synthesized zero as brand", entry => {
+    const preview = originalRowPreview(source([{ cell: "B8", formulaPresent: true, ...entry }]));
+    expect(preview.cells[1]).toBeNull(); expect(preview.formulaCandidates[0].status).toBe(entry.status);
+  });
+  it("accepts an actual zero cache, and does not reconstruct formatted text or execute formula strings", () => {
+    expect(formulaCacheCandidate(0, "n", '<c r="B8"><f>1-1</f><v>0</v></c>')).toEqual({ value: 0, status: "cached" });
+    expect(originalRowPreview(source([{ cell: "B8", formulaPresent: true, value: null, formattedText: "GUESSED", formula: "HYPERLINK(https://private.example)" }])).formulaCandidates[0]).toMatchObject({ value: null, status: "missing" });
+  });
+  it("ignores evidence from a different row and detects shared formulas through rawXml", () => {
+    const preview = originalRowPreview(source([{ cell: "B999", value: "WRONG", formulaPresent: true }, { cell: "B8", value: "TI", type: "str", rawXml: '<c r="B8" t="str"><f t="shared" si="0"/><v>TI</v></c>' }]));
+    expect(preview.cells[1]).toBe("TI"); expect(preview.formulaCandidates).toHaveLength(1);
+  });
+  it("keeps E/F duplicate brand headers unselected but exposes both cache candidates", () => {
+    const row = source([{ cell: "E8", value: "国巨", formulaPresent: true }, { cell: "F8", value: "YAGEO", formulaPresent: true }], [1, "CODE", "描述", "PART", null, null, 258]);
+    const reviews = originalReview([{ sheetIndex: 0, sheetName: "原库存", rows: [{ rowNumber: 1, originalRowHash: "a".repeat(64), originalContent: "header", cells: [null, null, null, "P/N", "品牌", "品牌", "数量"] }, row] }]);
+    expect(reviews[0].draft).toMatchObject({ partNumber: "PART", brand: "", qty: "258" });
+    expect(reviews[0].formulaCandidates?.map(candidate => candidate.value)).toEqual(["国巨", "YAGEO"]);
+  });
+  it("offers explicit all/selected-sheet review without overwriting real row numbers or hash identities", () => {
+    const before = structuredClone(manifest);
+    expect(originalReview(manifest)).toHaveLength(1);
+    const all = originalReview(manifest, "all");
+    expect(all.map(row => [row.row, row.sourceRefs[0].sheetIndex])).toEqual([[8, 0], [3, 1]]);
+    expect(originalReview(manifest, [1])[0].sourceRefs[0]).toMatchObject({ sheetIndex: 1, sheetName: "第二原表", rowNumber: 3, originalRowHash: "c".repeat(64) });
+    expect(() => originalReview(manifest, [99])).toThrow("范围无效"); expect(() => originalReview(manifest, [1, 1])).toThrow("范围无效"); expect(manifest).toEqual(before);
+  });
 });
 describe("private original uploads and canonical receipts", () => {
   it("validates parse10MiB while standard callers retain5MiB", () => { const file = new File([new Uint8Array(6 * 1024 * 1024)], "big.csv"); expect(() => validateFile(file)).not.toThrow(); expect(() => validateFile(file, 5 * 1024 * 1024)).toThrow("5MiB"); });

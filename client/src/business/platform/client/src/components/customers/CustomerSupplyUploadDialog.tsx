@@ -13,7 +13,8 @@ import type { ManagedBatchEntry } from "../channelInventory/management";
 import { CustomerParseUpload } from "./CustomerParseUpload";
 import { canonicalConfirmationPayload, confirmationIssueResolutions, fileInput, historySession, isUUID, originalReview, recoveryEntries, resultReview, uuid, type History, type HistoryDetail, type HistorySession, type ReviewRow, type Confirmation } from "./customerUploadHistory";
 import { CustomerSupplySingleEntry } from "./CustomerSupplySingleEntry";
-import { __customerUploadRetry20261119_originalNotSavedAfterRelease } from "./customerUploadOriginalRetry";
+import { __customerUploadRetry20261119_originalNotSavedAfterRelease, originalFileSelectionAfterIsolation } from "./customerUploadOriginalRetry";
+import { createOriginalRecovery, type OriginalSnapshot } from "./customerUploadOriginalRecovery";
 import "./CustomerSupplyUploadDialog.css";
 
 type Channel = SupplyOutputs["getChannel"];
@@ -186,8 +187,7 @@ function CustomerSupplyUploadSession(props: Props) {
     frozen.current = data; setSessionData(data); setConfirmedExisting(false); setMessage("");
   };
   const standardAttachment = useRef<{ history: History; sessionData: SessionData; file: File; rows?: { row: number; metadata: ReviewRow }[] } | null>(null);
-  type OriginalLock = { requestId: string; hash: string; mode: "standard" | "parse"; fileName: string; customerVersion: SessionData["customerVersion"] };
-  type OriginalSnapshot = { raw: string; lock: OriginalLock };
+  const originalRecovery = useRef<ReturnType<typeof createOriginalRecovery> | null>(null);
   const originalOperation = useRef<{ requestId: string; mode: "standard" | "parse"; file: Awaited<ReturnType<typeof fileInput>>; snapshot: OriginalSnapshot } | null>(null);
   const originalInFlight = useRef<{ file: File; mode: "standard" | "parse"; promise: Promise<History> } | null>(null);
   const prepared = useRef<ManagedBatchEntry[] | undefined>(undefined);
@@ -197,82 +197,63 @@ function CustomerSupplyUploadSession(props: Props) {
     if (pending) return pending.file === file && pending.mode === mode ? pending.promise : Promise.reject(new Error("原文件提交尚在进行，请保留原文件和UUID，不能并发更换上传。"));
     const send = async (): Promise<History> => {
       const data = frozen.current;
-      if (!current() || !data) throw new Error("客户上传会话已失效。");
-      const encoded = await fileInput(file);
-      if (!current()) throw new Error("当前身份已变化。");
-      const operationKey = `customer-upload-original:${customerSupplySessionSuffix(props.identity, props.customerId)}`;
-      const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(encoded.base64)))).map(b => b.toString(16).padStart(2, "0")).join("");
-      if (!current()) throw new Error("当前身份已变化。");
-      const sameLock = (a: OriginalLock, b: OriginalLock) => a.requestId === b.requestId && a.hash === b.hash && a.mode === b.mode && a.fileName === b.fileName && a.customerVersion === b.customerVersion;
-      const readLock = (): OriginalSnapshot | null => {
-        const raw = sessionStorage.getItem(operationKey);
-        if (raw === null) return null;
-        const lock: OriginalLock = JSON.parse(raw);
-        if (!lock || typeof lock !== "object" || !isUUID(lock.requestId) || typeof lock.hash !== "string" || !/^[0-9a-f]{64}$/.test(lock.hash)
-          || !["standard", "parse"].includes(lock.mode) || typeof lock.fileName !== "string" || !lock.fileName.trim()
-          || !Number.isSafeInteger(lock.customerVersion) || lock.customerVersion < 0) throw new Error("原文件恢复记录无效，不能重建上传；请核实原请求。");
-        return { raw, lock };
-      };
-      const previous = originalOperation.current;
-      if (previous && (previous.file.base64 !== encoded.base64 || previous.file.fileName !== encoded.fileName || previous.mode !== mode || previous.snapshot.lock.customerVersion !== data.customerVersion)) throw new Error("原文件未知请求不能更换字节或UUID。");
-      let snapshot: OriginalSnapshot;
-      const stored = readLock();
-      if (stored) {
-        const lock = stored.lock;
-        if (lock.hash !== hash || lock.mode !== mode || lock.fileName !== encoded.fileName || lock.customerVersion !== data.customerVersion) throw new Error("另一个原文件提交结果待确认，请恢复原文件/UUID或先核实服务端历史，不能重建上传。");
-        if (previous && (previous.requestId !== lock.requestId || previous.snapshot.raw !== stored.raw || !sameLock(previous.snapshot.lock, lock))) throw new Error("原文件恢复锁已变化，不能重建上传。");
-        snapshot = stored;
-      } else {
-        if (previous) throw new Error("原文件恢复锁无法确认，请保留原UUID并核实服务端历史，不能重建上传。");
-        const lock: OriginalLock = { requestId: uuid(), hash, mode, fileName: encoded.fileName, customerVersion: data.customerVersion };
-        snapshot = { lock, raw: JSON.stringify(lock) };
-        // Hold the UUID even when storage throws, silently drops, or replaces this write.
-        originalOperation.current = { requestId: lock.requestId, mode, file: encoded, snapshot };
-        sessionStorage.setItem(operationKey, snapshot.raw);
-        const saved = readLock();
-        if (!saved || saved.raw !== snapshot.raw || !sameLock(saved.lock, lock)) throw new Error("无法确认原文件恢复记录已保存，已阻止提交。");
-      }
-      const requestId = snapshot.lock.requestId;
-      const operation = { requestId, mode, file: encoded, snapshot };
-      originalOperation.current = operation;
-      const ownsRequest = () => current() && frozen.current?.customerVersion === data.customerVersion
-        && contextRef.current?.customer.version === data.customerVersion && originalOperation.current === operation && operation.requestId === requestId;
-      const release = () => {
-        try {
-          if (!ownsRequest()) return false;
-          const held = readLock();
-          if (!held || held.raw !== snapshot.raw || !sameLock(held.lock, snapshot.lock) || !ownsRequest()) return false;
-          sessionStorage.removeItem(operationKey);
-          if (sessionStorage.getItem(operationKey) !== null || !ownsRequest()) return false;
+      const attempt = async (): Promise<History> => {
+        if (!current() || !data) throw new Error("客户上传会话已失效。");
+        const encoded = await fileInput(file);
+        if (!current()) throw new Error("当前身份已变化。");
+        const legacyKey = `customer-upload-original:${customerSupplySessionSuffix(props.identity, props.customerId)}`;
+        const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(encoded.base64)))).map(b => b.toString(16).padStart(2, "0")).join("");
+        const ownsSession = () => current() && frozen.current?.customerVersion === data.customerVersion
+          && contextRef.current?.customer.version === data.customerVersion;
+        if (!ownsSession()) throw new Error("当前身份或客户版本已变化。");
+        const recovery = originalRecovery.current ??= createOriginalRecovery(sessionStorage, legacyKey, uuid);
+        // Originals are archival, not inventory writes. Each immutable file has
+        // its own durable UUID, including after another file has been selected.
+        const snapshot = recovery.acquire({ hash, mode, fileName: encoded.fileName, customerVersion: data.customerVersion }, ownsSession);
+        const requestId = snapshot.lock.requestId;
+        const operation = { requestId, mode, file: encoded, snapshot };
+        originalOperation.current = operation;
+        const ownsRequest = () => ownsSession() && originalOperation.current === operation && operation.requestId === requestId;
+        const release = () => {
+          if (!recovery.release(snapshot, ownsRequest)) return false;
           originalOperation.current = null;
           return true;
-        } catch { return false; }
-      };
-      const fresh = await readContext();
-      if (!ownsRequest() || !contextAllowed(fresh) || fresh.customer.version !== data.customerVersion) throw new Error("客户版本、渠道或上传权限已变化。");
-      const abort = controller();
-      try {
-        let history: History;
+        };
+        const fresh = await readContext();
+        if (!ownsRequest() || !contextAllowed(fresh) || fresh.customer.version !== data.customerVersion) throw new Error("客户版本、渠道或上传权限已变化。");
+        const abort = controller();
         try {
-          const result = await utils.client.channelInventory.customerUploadOriginal.mutate({ ...expected, customerId: props.customerId, expectedCustomerVersion: data.customerVersion, mode, file: encoded, requestId }, { signal: abort.signal });
-          history = result.history;
-        } catch (error) {
-          const response = error as { data?: { code?: unknown }; message?: unknown } | null;
-          const prefix = "原文件未保存：";
-          if (response && typeof response === "object" && response.data?.code === "BAD_REQUEST" && typeof response.message === "string"
-            && response.message.startsWith(prefix) && response.message.slice(prefix.length).trim() && release()) {
-            throw __customerUploadRetry20261119_originalNotSavedAfterRelease({ message: response.message });
+          let history: History;
+          try {
+            const result = await utils.client.channelInventory.customerUploadOriginal.mutate({ ...expected, customerId: props.customerId, expectedCustomerVersion: data.customerVersion, mode, file: encoded, requestId }, { signal: abort.signal });
+            history = result.history;
+          } catch (error) {
+            const response = error as { data?: { code?: unknown }; message?: unknown } | null;
+            // This endpoint's BAD_REQUEST is a definite rejection (transaction
+            // rollback), including the historical long XLSX external-link text.
+            // Do not infer persistence from a human-readable message prefix.
+            if (response && typeof response === "object" && response.data?.code === "BAD_REQUEST" && release()) {
+              throw __customerUploadRetry20261119_originalNotSavedAfterRelease({ message: typeof response.message === "string" && response.message.trim() ? response.message : "原文件未保存：服务端拒绝此文件。" });
+            }
+            // Unknown/unowned failures retain this file's lock and UUID.
+            throw error;
           }
-          // Unknown or unowned failures stay unbranded and keep the original lock.
-          throw error;
-        }
-        if (!ownsRequest()) throw new Error("提交结果待原身份核实，请保留原请求。");
-        if (!history || history.customerId !== props.customerId || history.mode !== mode || !isUUID(history.historyId)) throw new Error("原文件任务回执身份不匹配。");
-        if (!release()) throw new Error("原文件恢复锁未能安全清理，提交结果待核实，请保留原文件和UUID，不能重建上传。");
-        if (mode === "standard") { const next = { ...data, history: historySession(history) }; frozen.current = next; setSessionData(next); }
-        return history;
-      } catch (error) { if (current()) props.onAuthorizationError(error); throw error; }
-      finally { requests.current.delete(abort); }
+          if (!ownsRequest()) throw new Error("提交结果待原身份核实，请保留原请求。");
+          if (!history || history.customerId !== props.customerId || history.mode !== mode || !isUUID(history.historyId)) throw new Error("原文件任务回执身份不匹配。");
+          if (!release()) throw new Error("原文件恢复锁未能安全清理，提交结果待核实，请保留原文件和UUID，不能重建上传。");
+          if (mode === "standard") { const next = { ...data, history: historySession(history) }; frozen.current = next; setSessionData(next); }
+          return history;
+        } catch (error) { if (current()) props.onAuthorizationError(error); throw error; }
+        finally { requests.current.delete(abort); }
+      };
+      try { return await attempt(); } catch (error) {
+        const code = (error as { data?: { code?: unknown } } | null)?.data?.code;
+        if (!current() || !data || frozen.current?.customerVersion !== data.customerVersion
+          || contextRef.current?.customer.version !== data.customerVersion || ["UNAUTHORIZED", "FORBIDDEN", "PRECONDITION_FAILED"].includes(String(code))) throw error;
+        // Compatibility brand unlocks the existing parse file chooser, without
+        // claiming the old archival request failed or discarding its recovery.
+        throw originalFileSelectionAfterIsolation(error);
+      }
     };
     const slot = { file, mode, promise: undefined as unknown as Promise<History> };
     slot.promise = send().finally(() => { if (originalInFlight.current === slot) originalInFlight.current = null; });
@@ -351,7 +332,7 @@ function CustomerSupplyUploadSession(props: Props) {
     : context && !contextAllowed(context, false) ? "客户版本或关联渠道版本已变化，请核实原批次。"
     : chooseExisting && !confirmedExisting ? "请先明确确认所选渠道真实身份。"
     : settingUp ? "正在核验所选渠道，请稍候。"
-    : sessionData?.history?.otherSheetCount && !sessionData.history.sourceScopeConfirmed ? "请明确确认本次仅导入首工作表。"
+    : sessionData?.history?.otherSheetCount && !sessionData.history.sourceScopeConfirmed ? "请先选择并确认本次导入的工作表范围。"
     : !globalIssuesReady ? `请解决全局问题：${(props.initialHistory?.selectedVersion?.issues ?? []).filter(issue => issue.rowId === null && !issue.resolved && !globalResolutions[issue.issueId]?.trim()).map(issue => issue.message).join("；")}` : "";
   const upload = context && sessionData ? <BatchUpload
     key={`${props.identity.key}:${props.customerId}`}
@@ -370,7 +351,6 @@ function CustomerSupplyUploadSession(props: Props) {
       if (!current() || !frozen.current) throw new Error("客户上传会话已失效。");
       const attachment = standardAttachment.current;
       if (attachment?.file === file && attachment.sessionData.customerVersion !== frozen.current.customerVersion) throw new Error("客户版本已变化，不能复用原上传任务。");
-      if (attachment?.file === file && originalOperation.current) throw new Error("另一个原文件提交结果待确认，请保留原文件和UUID，不能更换上传。");
       if (attachment?.file === file && attachment.rows) return { sessionData: frozen.current, rows: attachment.rows };
       const history = props.initialHistory && props.initialFile === file ? props.initialHistory.history : attachment && attachment.file === file ? attachment.history : await persistOriginal(file, "standard");
       if (!attachment || attachment.history.historyId !== history.historyId) standardAttachment.current = { history, sessionData: frozen.current!, file };
@@ -378,12 +358,46 @@ function CustomerSupplyUploadSession(props: Props) {
       try {
         const detail = await utils.client.channelInventory.customerUploadHistoryGet.query({ ...expected, historyId: history.historyId }, { signal: abort.signal });
         if (!current()) throw new Error("上传会话已变化。");
-        const sourceExclusions = detail.originalSheets.flatMap(sheet => sheet.rows.filter(row => sheet.sheetIndex !== 0 || row.rowNumber === 1).map(row => ({ logicalRowId: uuid(), reason: sheet.sheetIndex === 0 ? "标准首表第1行为表头，不作为库存入库" : "员工明确确认：本次标准上传仅首表，此工作表不在本次正式导入范围；完整原表仍保留", sourceRefs: [{ sheetIndex: sheet.sheetIndex, sheetName: sheet.sheetName, rowNumber: row.rowNumber, originalRowHash: row.originalRowHash }] })));
         const data = frozen.current!;
-        if (data.history) { data.history.sourceExclusions = sourceExclusions; data.history.otherSheetCount = Math.max(0, detail.originalSheets.length - 1); data.history.sourceScopeConfirmed = detail.originalSheets.length <= 1; }
+        if (!data.history || data.history.historyId !== history.historyId || detail.history.historyId !== history.historyId) throw new Error("原文件留档任务不匹配，不能猜测工作表来源。");
+        // Archival is not a first-sheet selection. Exclusions are established
+        // only by the explicit scope callback below, never by a default guess.
+        data.history.sourceExclusions = [];
+        data.history.otherSheetCount = Math.max(0, detail.originalSheets.length - 1);
+        data.history.sourceScopeConfirmed = false;
         frozen.current = data; setSessionData({ ...data });
-        const rows = originalReview(detail.originalSheets).map(row => ({ row: row.row, metadata: row }));
-        standardAttachment.current = { history, sessionData: data, file, rows };
+        standardAttachment.current = { history, sessionData: data, file };
+        return { sessionData: data, rows: [] };
+      } finally { requests.current.delete(abort); }
+    }}
+    multiSheet
+    onSheetScopeSelected={async scope => {
+      const attachment = standardAttachment.current, data = frozen.current;
+      if (!current() || !attachment || !data?.history || attachment.history.historyId !== data.history.historyId
+        || attachment.sessionData.customerVersion !== data.customerVersion) throw new Error("原文件会话已变化，不能复用其他文件的工作表范围。");
+      const abort = controller();
+      try {
+        const detail = await utils.client.channelInventory.customerUploadHistoryGet.query({ ...expected, historyId: attachment.history.historyId }, { signal: abort.signal });
+        if (!current() || frozen.current !== data || standardAttachment.current !== attachment
+          || detail.history.historyId !== data.history.historyId) throw new Error("原文件范围核验期间会话已变化。");
+        const selected = new Set(scope.sheets.map(sheet => sheet.sheetIndex));
+        if (!selected.size || selected.size !== scope.sheets.length || scope.sheets.some(sheet => !detail.originalSheets.some(original => original.sheetIndex === sheet.sheetIndex && original.sheetName === sheet.sheetName))) throw new Error("所选工作表与服务端原件证据不一致，不能猜测来源。");
+        const selectedSheets = detail.originalSheets.filter(sheet => selected.has(sheet.sheetIndex));
+        const scopeLabel = selectedSheets.map(sheet => sheet.sheetName).join("、");
+        data.history.sourceExclusions = detail.originalSheets.flatMap(sheet => sheet.rows.filter(row => !selected.has(sheet.sheetIndex) || row.rowNumber === 1).map(row => ({
+          logicalRowId: uuid(), reason: selected.has(sheet.sheetIndex) ? "所选工作表第1行为表头，不作为库存入库" : `员工明确选择导入范围【${scopeLabel}】：此工作表未选；完整原文件与原行证据仍保留`,
+          sourceRefs: [{ sheetIndex: sheet.sheetIndex, sheetName: sheet.sheetName, rowNumber: row.rowNumber, originalRowHash: row.originalRowHash }],
+        })));
+        data.history.sourceScopeConfirmed = true;
+        // Display rows are flattened; immutable metadata keeps actual sheet/row.
+        let offset = 0;
+        const rows = selectedSheets.flatMap(sheet => {
+          const reviews = originalReview([sheet], "all").map(row => ({ row: row.row + offset, metadata: row }));
+          offset += Math.max(1, ...sheet.rows.map(row => row.rowNumber)) - 1;
+          return reviews;
+        });
+        frozen.current = data; setSessionData({ ...data });
+        standardAttachment.current = { ...attachment, sessionData: data, rows };
         return { sessionData: data, rows };
       } finally { requests.current.delete(abort); }
     }}
@@ -396,7 +410,7 @@ function CustomerSupplyUploadSession(props: Props) {
     renderConfirmationDetails={() => <>
       {sessionData.history?.sourceExclusions?.length && sessionData.history.versionId ? <details className="ci-dialog-note"><summary>已排除 {sessionData.history.sourceExclusions.length} 条</summary>{sessionData.history.sourceExclusions.map(row => <p key={row.logicalRowId}>{row.sourceRefs.map(ref => `${ref.sheetName} #${ref.rowNumber}`).join("；")}：{row.reason}</p>)}</details> : null}
       {props.initialHistory?.selectedVersion?.issues.filter(issue => issue.rowId === null).map(issue => <label className="ci-field" key={issue.issueId}><span>全局问题：{issue.message}</span><input aria-label={`核对全局问题${issue.issueId}`} maxLength={1000} disabled={sourceLocked || issue.resolved} value={issue.resolved ? issue.resolution ?? "" : globalResolutions[issue.issueId] ?? ""} placeholder="须明确填写人工解决说明；排除行不能代替" onChange={e => { const values = { ...globalResolutions, [issue.issueId]: e.target.value }; const data = { ...frozen.current!, history: { ...frozen.current!.history!, globalResolutions: Object.entries(values).filter(([, resolution]) => resolution.trim()).map(([issueId, resolution]) => ({ issueId, resolution })) } }; frozen.current = data; setSessionData(data); setGlobalResolutions(values); }} /></label>)}
-      {sessionData.history?.otherSheetCount ? <label className="ci-dialog-note"><input aria-label="明确确认本次仅导入首工作表" type="checkbox" checked={sessionData.history.sourceScopeConfirmed === true} disabled={sourceLocked} onChange={e => { const data = { ...frozen.current!, history: { ...frozen.current!.history!, sourceScopeConfirmed: e.target.checked } }; frozen.current = data; setSessionData(data); }} />仅导入首表，跳过其余 {sessionData.history.otherSheetCount} 张表；完整原文件保留。</label> : null}
+      {sessionData.history?.sourceScopeConfirmed && !sessionData.history.versionId ? <p className="ci-dialog-note">已按明确选择的工作表范围核对；未选工作表及表头仅排除本次导入，完整原件仍保留。</p> : null}
     </>}
     sourceDetails={message ? <div className="customer-supply-details">
       {message ? <p className="ci-error" role="alert">{message}</p> : null}
@@ -454,7 +468,7 @@ function CustomerSupplyUploadSession(props: Props) {
         try {
           let batch;
           if (data.history && confirmation) {
-            if (data.history.otherSheetCount && !data.history.sourceScopeConfirmed) throw new Error("请明确确认本次仅导入首表，不能隐藏其他工作表。");
+            if (data.history.otherSheetCount && !data.history.sourceScopeConfirmed) throw new Error("请先明确选择本次导入的工作表范围，不能隐藏其他工作表。");
             if (confirmation.batchRequestId !== input.requestId) throw new Error("确认批次必须沿用原UUID。");
             const detail = await utils.client.channelInventory.customerUploadHistoryGet.query({ ...expected, historyId: data.history.historyId }, { signal: abort.signal });
             if (!current() || !detail.history.capabilities.canConfirm) throw new Error("当前账号不能确认此任务，管理权限不代表可冒充上传者。");

@@ -7,6 +7,7 @@ import {
   Button,
 } from "./bridge";
 import {
+  emptyDraft,
   fields,
   mapGrid,
   suggestMapping,
@@ -19,6 +20,7 @@ import {
 } from "./import";
 import { runBatch, type BatchEntry, type BatchReceipt } from "./queue";
 import { inventoryRequestId, type UploadBatchInput, type UploadBatchReceipt, type PersistentUploadBatch, type ManagedBatchEntry } from "./management";
+import { formulaCacheCandidate, type FormulaCandidate } from "../customers/customerUploadHistory";
 import "./batch.css";
 import "./layout.css";
 
@@ -26,6 +28,9 @@ type Channel = { id: number; name: string; active: boolean };
 export type CustomerConfirmRows = { batchRequestId: string; sessionData?: unknown; confirmedDrafts: { row: number; rowRequestId: string; draft: Draft; metadata?: unknown }[]; excludedRows: { row: number; reason: string; metadata?: unknown }[] };
 export type CustomerInitialRecovery = { channelId: number; entries: ManagedBatchEntry[]; name: string; sessionData?: unknown; uploadBatch: PersistentUploadBatch; skippedRows?: number; failureExport?: FailureExportSnapshot };
 type Grid = (string | number | null | undefined)[][];
+export type UploadSheetScope = { sheets: { sheetIndex: number; sheetName: string }[] };
+export type OriginalPersistResult = { sessionData: unknown; rows: { row: number; metadata: unknown }[] };
+type UploadSheetPreview = { sheetIndex: number; sheetName: string; grid: Grid; rawGrid: Grid; formulas: Map<number, FormulaCandidate[]>; lastRow: number; lastColumn: number };
 // Download-only evidence. Neither these drafts nor cells may rebuild a queue.
 export type FailureExportSource = { sheetIndex: number; sheetName: string; rowNumber: number; originalRowHash: string; header: Grid[number]; mapping: Record<keyof Draft, number>; cells: Grid[number] };
 type FailureExportRow = { row: number; draft: Draft; reason: string; cells?: Grid[number]; sources?: FailureExportSource[] };
@@ -50,7 +55,11 @@ type Props = {
   initialExcludedRowCount?: number;
   customerSourceReady?: boolean;
   customerSourceDisabledReason?: string;
-  onOriginalFilePersist?: (file: File) => Promise<{ sessionData: unknown; rows: { row: number; metadata: unknown }[] }>;
+  onOriginalFilePersist?: (file: File) => Promise<OriginalPersistResult>;
+  /** Explicit opt-in; default channel/customer callers still read only the first sheet. */
+  multiSheet?: boolean;
+  /** Customer callers MUST update source exclusions/session for the selected scope and return exact sourceRefs metadata for all selected rows. */
+  onSheetScopeSelected?: (scope: UploadSheetScope) => Promise<OriginalPersistResult>;
   initialRows?: { row: number; draft: Draft; metadata: unknown; exportSources?: FailureExportSource[]; failureReason?: string }[];
   initialFile?: File;
   initialRecovery?: CustomerInitialRecovery;
@@ -249,6 +258,13 @@ function BatchUploadSession(props: Props) {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [grid, setGrid] = useState<Grid>([]);
   const [rawGrid, setRawGrid] = useState<Grid>([]);
+  const [pendingSheets, setPendingSheets] = useState<{ file: File; sheets: UploadSheetPreview[] } | null>(null);
+  const [selectedSheets, setSelectedSheets] = useState<number[]>([]);
+  const formulaRows = useRef(new Map<number, FormulaCandidate[]>());
+  const formulaConfirmed = useRef(new Set<string>());
+  const formulaReplaced = useRef(new Set<string>());
+  const sourceDisplay = useRef(new Map<number, { sheetIndex: number; sheetName: string; rowNumber: number }>());
+  const uploadEvidence = useRef(new Map<number, { source: Omit<FailureExportSource, "mapping">; columns: number[] }>());
   const [mapping, setMapping] = useState<Record<keyof Draft, number>>(
     suggestMapping([])
   );
@@ -291,7 +307,7 @@ function BatchUploadSession(props: Props) {
   const resolvedChannel = useRef<Channel | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [retryFile, setRetryFile] = useState<File | null>(null);
-  const persistedFile = useRef<{ file: File; result: { sessionData: unknown; rows: { row: number; metadata: unknown }[] } } | null>(null);
+  const persistedFile = useRef<{ file: File; result: OriginalPersistResult } | null>(null);
   const mounted = useRef(true);
   const uploadBatch = useRef<PersistentUploadBatch | undefined>(undefined);
   const serial = useRef(0);
@@ -366,10 +382,80 @@ function BatchUploadSession(props: Props) {
     setExclusionUndo([]); uploadSkippedRows.current = 0; setSkippedRows(0);
     initialExportRows.current.clear();
     failureExport.current = undefined;
+    formulaRows.current.clear(); formulaConfirmed.current.clear(); sourceDisplay.current.clear();
+    uploadEvidence.current.clear();
+    formulaReplaced.current.clear();
     setReviewedMapping([]); setBlankBrand("");
     setError("");
     setStep(customerMode ? 3 : 2);
     latest.current.onDirtyChange(true);
+  };
+  const applySheetScope = async (selection: number[], pending = pendingSheets) => {
+    if (!pending || loading || running.current || !current()) return;
+    const token = ++serial.current;
+    setLoading(true); setError("");
+    try {
+      const sheets = pending.sheets.filter(sheet => selection.includes(sheet.sheetIndex));
+      if (!sheets.length || sheets.length !== new Set(selection).size) throw new Error("请明确选择至少一张工作表。");
+      if (sheets.some(sheet => sheet.lastRow > 1000) || sheets.reduce((count, sheet) => count + Math.max(0, sheet.grid.length - 1), 0) > 1000) throw new Error("所选工作表合计最多1000行数据；不会截断或静默跳过。");
+      if (sheets.some(sheet => sheet.lastColumn > 39)) throw new Error("每张工作表最多40列。");
+      let original = persistedFile.current?.result;
+      if (latest.current.onOriginalFilePersist) {
+        if (!latest.current.onSheetScopeSelected) throw new Error("多表客户上传尚未接入范围确认回调；不能沿用仅首表的排除证据。");
+        original = await latest.current.onSheetScopeSelected({ sheets: sheets.map(({ sheetIndex, sheetName }) => ({ sheetIndex, sheetName })) });
+        if (!current() || token !== serial.current) return;
+      }
+      const metadataBySource = new Map<string, unknown>();
+      const sourceKey = (source: { sheetIndex: number; sheetName: string; rowNumber: number }) => JSON.stringify([source.sheetIndex, source.sheetName, source.rowNumber]);
+      for (const row of original?.rows ?? []) {
+        const refs = (row.metadata as { sourceRefs?: { sheetIndex: number; sheetName: string; rowNumber: number }[] } | undefined)?.sourceRefs;
+        if (!refs || refs.length !== 1) throw new Error("多表原行metadata必须含唯一真实sourceRef，不能按展示行号猜测。");
+        if (metadataBySource.has(sourceKey(refs[0]))) throw new Error("多表原行证据重复，不能猜测来源。");
+        metadataBySource.set(sourceKey(refs[0]), row.metadata);
+      }
+      const header: Grid[number] = [], headerKeys = new Map<string, number>();
+      const columns = new Map<number, number[]>();
+      for (const sheet of sheets) {
+        const counts = new Map<string, number>();
+        const sheetColumns = Array.from({ length: sheet.lastColumn + 1 }, (_, index) => {
+          const title = String(sheet.grid[0]?.[index] ?? "");
+          const occurrence = (counts.get(title) ?? 0) + 1; counts.set(title, occurrence);
+          const key = title.trim() ? JSON.stringify([title, occurrence]) : `empty:${index}`;
+          if (!headerKeys.has(key)) { headerKeys.set(key, header.length); header.push(title); }
+          return headerKeys.get(key)!;
+        });
+        columns.set(sheet.sheetIndex, sheetColumns);
+      }
+      if (header.length > 40) throw new Error("所选工作表合并后超过40列，请分批选择。");
+      const next: Grid = [header], raw: Grid = [[...header]];
+      const metadata = new Map<number, unknown>(), formulas = new Map<number, FormulaCandidate[]>(), sources = new Map<number, { sheetIndex: number; sheetName: string; rowNumber: number }>();
+      const exportEvidence = new Map<number, { source: Omit<FailureExportSource, "mapping">; columns: number[] }>();
+      for (const sheet of sheets) {
+        const sheetColumns = columns.get(sheet.sheetIndex)!;
+        for (let index = 1; index < sheet.grid.length; index += 1) {
+          const displayRow = next.length + 1;
+          const source = { sheetIndex: sheet.sheetIndex, sheetName: sheet.sheetName, rowNumber: index + 1 };
+          const evidence = metadataBySource.get(sourceKey(source));
+          const candidates = (evidence as { formulaCandidates?: FormulaCandidate[] } | undefined)?.formulaCandidates ?? sheet.formulas.get(index + 1) ?? [];
+          const line: Grid[number] = Array(header.length).fill(""); const rawLine = [...line];
+          sheetColumns.forEach((column, sourceColumn) => { line[column] = sheet.grid[index]?.[sourceColumn] ?? ""; rawLine[column] = sheet.rawGrid[index]?.[sourceColumn] ?? ""; });
+          candidates.forEach(candidate => { const column = sheetColumns[candidate.column]; if (column !== undefined) { line[column] = candidate.value ?? ""; rawLine[column] = candidate.value ?? ""; } });
+          if (latest.current.onOriginalFilePersist && (line.some(cell => String(cell ?? "").trim()) || candidates.length) && !evidence) throw new Error(`${sheet.sheetName}第${index + 1}行缺少服务端原行证据；不能猜测来源。`);
+          next.push(line); raw.push(rawLine); sources.set(displayRow, source);
+          if (evidence) metadata.set(displayRow, evidence);
+          if (candidates.length) formulas.set(displayRow, candidates.map(candidate => ({ ...candidate, column: sheetColumns[candidate.column] })));
+          const ref = (evidence as { sourceRefs?: { originalRowHash: string }[] } | undefined)?.sourceRefs?.[0];
+          if (ref) exportEvidence.set(displayRow, { source: { ...source, originalRowHash: ref.originalRowHash, header: Array.from({ length: sheetColumns.length }, (_, column) => sheet.grid[0]?.[column] ?? ""), cells: [...(sheet.grid[index] ?? [])] }, columns: sheetColumns });
+        }
+      }
+      if (!current() || token !== serial.current) return;
+      if (original) importSession.current = original.sessionData;
+      loadGrid(next, `${pending.file.name} · ${sheets.map(sheet => sheet.sheetName).join("、")}`, raw);
+      rowMetadata.current = metadata; formulaRows.current = formulas; sourceDisplay.current = sources;
+      uploadEvidence.current = exportEvidence;
+      setPendingSheets(null); setRetryFile(null);
+    } catch (e) { if (current() && token === serial.current) setError(e instanceof Error ? e.message : "工作表范围读取失败，请重试。"); }
+    finally { if (current() && token === serial.current) setLoading(false); }
   };
   const selectFile = async (file: File, retry = false) => {
     const token = ++serial.current;
@@ -386,6 +472,7 @@ function BatchUploadSession(props: Props) {
       return;
     }
     setLoading(true);
+    setPendingSheets(null); setSelectedSheets([]);
     let failureStage = "表格读取未完成";
     try {
       if (latest.current.onOriginalFilePersist) {
@@ -402,16 +489,43 @@ function BatchUploadSession(props: Props) {
       const XLSX = await import("xlsx");
       const buffer = await file.arrayBuffer();
       if (!current() || token !== serial.current) return;
-      const workbook = XLSX.read(buffer, {
-        type: "array",
+      const csv = /\.csv$/i.test(file.name);
+      const workbook = XLSX.read(csv ? new TextDecoder("utf-8", { fatal: true }).decode(buffer) : buffer, {
+        type: csv ? "string" : "array",
         sheetRows: 1002,
-        cellFormula: false,
+        cellFormula: customerMode || Boolean(latest.current.multiSheet),
+        sheetStubs: customerMode || Boolean(latest.current.multiSheet),
         cellHTML: false,
         cellDates: false,
-        raw: /\.csv$/i.test(file.name),
+        raw: csv,
       });
+      const readSheet = (sheetName: string, sheetIndex: number): UploadSheetPreview => {
+        const sheet = workbook.Sheets[sheetName];
+        const range = XLSX.utils.decode_range(sheet["!fullref"] ?? sheet["!ref"] ?? "A1");
+        const next = XLSX.utils.sheet_to_json<(string | number)[]>(sheet, { header: 1, range: 0, defval: "", raw: false, blankrows: true });
+        const originalValues = XLSX.utils.sheet_to_json<(string | number)[]>(sheet, { header: 1, range: 0, defval: "", raw: true, blankrows: true });
+        const formulas = new Map<number, FormulaCandidate[]>();
+        if (customerMode || latest.current.multiSheet) Object.keys(sheet).filter(address => !address.startsWith("!")).forEach(address => {
+          const cell = sheet[address]; if (!cell.f && !cell.F) return;
+          const { r, c } = XLSX.utils.decode_cell(address);
+          const candidate = { column: c, cell: address, ...formulaCacheCandidate(cell.v, cell.t) };
+          formulas.set(r + 1, [...(formulas.get(r + 1) ?? []), candidate]);
+          if (next[r]) next[r][c] = candidate.value ?? "";
+          if (originalValues[r]) originalValues[r][c] = candidate.value ?? "";
+        });
+        // CSV has no stored worksheet name. SheetJS invents Sheet1, while the
+        // archival manifest deliberately names its one logical sheet CSV.
+        // Normalize only this synthetic format, never real XLS/XLSX names.
+        const evidenceSheetName = /\.csv$/i.test(file.name) ? "CSV" : sheetName;
+        return { sheetIndex, sheetName: evidenceSheetName, grid: next, rawGrid: originalValues, formulas, lastRow: range.e.r, lastColumn: range.e.c };
+      };
       const sheetName = workbook.SheetNames[0];
       if (!sheetName) throw new Error("表格没有可读取的工作表。");
+      if (latest.current.multiSheet) {
+        const sheets = workbook.SheetNames.map(readSheet);
+        if (current() && token === serial.current) { setPendingSheets({ file, sheets }); setSelectedSheets([]); latest.current.onDirtyChange(true); }
+        return;
+      }
       const sheet = workbook.Sheets[sheetName];
       const range = XLSX.utils.decode_range(
         sheet["!fullref"] ?? sheet["!ref"] ?? "A1"
@@ -442,7 +556,19 @@ function BatchUploadSession(props: Props) {
       if (next.length < 2)
         throw new Error("首行应为表头，且至少有一行库存数据。");
       if (current() && token === serial.current)
-        { loadGrid(next, `${file.name} · ${sheetName}`, originalValues); setRetryFile(null); }
+        {
+          const parsed = readSheet(sheetName, 0);
+          loadGrid(parsed.grid, `${file.name} · ${sheetName}`, parsed.rawGrid);
+          formulaRows.current = parsed.formulas;
+          rowMetadata.current.forEach((metadata, row) => {
+            const candidates = (metadata as { formulaCandidates?: FormulaCandidate[] } | undefined)?.formulaCandidates;
+            if (candidates?.length) {
+              formulaRows.current.set(row, candidates);
+              candidates.forEach(candidate => { if (parsed.grid[row - 1]) parsed.grid[row - 1][candidate.column] = candidate.value ?? ""; if (parsed.rawGrid[row - 1]) parsed.rawGrid[row - 1][candidate.column] = candidate.value ?? ""; });
+            }
+          });
+          setRetryFile(null);
+        }
     } catch (e) {
       if (current() && token === serial.current) { setRetryFile(file); setFileErrorStage(failureStage); }
       if (current() && token === serial.current)
@@ -478,7 +604,11 @@ function BatchUploadSession(props: Props) {
   };
   const historyOptIn = (customerMode || rowMetadata.current.size > 0) && entryMode === "table";
   const skipIssues = Boolean(props.skipIssueRows && customerMode && props.onCreateCustomerBatch && historyOptIn);
-  const allRows = mapGrid(grid, mapping, rawGrid).map(r => {
+  const mappedRows = mapGrid(grid, mapping, rawGrid);
+  if (customerMode && historyOptIn) formulaRows.current.forEach((candidates, row) => {
+    if (row > 1 && candidates.length && !mappedRows.some(mapped => mapped.row === row)) mappedRows.push({ row, draft: { ...emptyDraft }, errors: [] });
+  });
+  const allRows = mappedRows.sort((a, b) => a.row - b.row).map(r => {
     let draft = edits[r.row] ?? r.draft;
     if (historyOptIn && !edits[r.row] && mapping.currency < 0) draft = { ...draft, currency: "" };
     const metadata = rowMetadata.current.get(r.row) as { issues?: { field: string; resolved: boolean; message?: string }[] } | undefined;
@@ -486,11 +616,23 @@ function BatchUploadSession(props: Props) {
     const currencyNeedsConfirmation = customerMode && historyOptIn && (!originalCurrency || r.draft.currency !== "CNY" || Boolean(metadata?.issues?.some(issue => issue.field === "currency" && !issue.resolved)));
     if (customerMode && historyOptIn && !edits[r.row] && !originalCurrency) draft = { ...draft, currency: "" };
     if (currencyConfirmed && !customerMode) draft = { ...draft, currency: "CNY" };
+    // Optional fields can normalize blank into CNY/unknown. A missing/error
+    // formula is not an ordinary blank: do not treat those defaults as a value.
+    if (customerMode && historyOptIn) fields.forEach(field => {
+      const formula = formulaRows.current.get(r.row)?.find(candidate => candidate.column === mapping[field.key]);
+      if (formula && formula.status !== "cached" && !formulaReplaced.current.has(`${r.row}:${field.key}`)) draft = { ...draft, [field.key]: "" };
+    });
     const errors = validateDraft(draft);
     if (historyOptIn && metadata?.issues?.some(issue => (issue.field === "source" || issue.field === "other") && !issue.resolved)) errors.push("来源或其他问题尚未填写核实依据");
     if (historyOptIn && draft.currency.trim() !== "CNY") errors.push("币种待人工明确CNY；不能默认或换算外币");
     if (currencyNeedsConfirmation && !currencyConfirmed && !rowCurrencyConfirmed.current.has(r.row)) errors.push("请明确选择本次候选币种为CNY");
     if (historyOptIn && !rowMetadata.current.has(r.row)) errors.push("缺少服务端原行证据，不能猜测来源");
+    if (customerMode && historyOptIn) fields.forEach(field => {
+      const formula = formulaRows.current.get(r.row)?.find(candidate => candidate.column === mapping[field.key]);
+      if (!formula) return;
+      if (formula.status !== "cached" && !draft[field.key].trim()) errors.push(`${field.label}公式缓存${formula.status === "error" ? "错误" : "缺失"}，必须人工补值`);
+      if (!formulaConfirmed.current.has(`${r.row}:${field.key}`)) errors.push(`${field.label}公式候选待人工核对确认；缓存可能过期，不访问外链或计算公式`);
+    });
     // Pending version issues are not good rows merely because optional DTO fields allow null.
     if (skipIssues) metadata?.issues?.filter(issue => !issue.resolved).forEach(issue => errors.push(issue.message || "问题待核对"));
     return { ...r, draft, errors, currencyNeedsConfirmation };
@@ -502,7 +644,9 @@ function BatchUploadSession(props: Props) {
       reason: excluded.includes(row.row) ? `已移除：${excludedReasons.current[row.row] || "用户移除"}` : row.errors.join("；")
         || (initialExportRows.current.get(row.row)?.failureReason ? "已修正，待重新提交" : ""),
       ...(grid[0]?.length ? { cells: [...(grid[row.row - 1] ?? [])] } : {}),
-      ...(initialExportRows.current.get(row.row)?.exportSources ? { sources: initialExportRows.current.get(row.row)!.exportSources } : {}),
+      ...(uploadEvidence.current.has(row.row) ? { sources: [{ ...uploadEvidence.current.get(row.row)!.source,
+        mapping: Object.fromEntries(fields.map(field => [field.key, mapping[field.key] < 0 ? -1 : uploadEvidence.current.get(row.row)!.columns.indexOf(mapping[field.key])])) as Record<keyof Draft, number> }] }
+        : initialExportRows.current.get(row.row)?.exportSources ? { sources: initialExportRows.current.get(row.row)!.exportSources } : {}),
     })),
   });
   const rows = allRows.filter(r => !excluded.includes(r.row));
@@ -545,6 +689,8 @@ function BatchUploadSession(props: Props) {
     if (mapping[field] === column) return;
     const nextMapping = { ...mapping, [field]: column };
     setMapping(nextMapping);
+    formulaConfirmed.current.forEach(key => { if (key.endsWith(`:${field}`)) formulaConfirmed.current.delete(key); });
+    formulaReplaced.current.forEach(key => { if (key.endsWith(`:${field}`)) formulaReplaced.current.delete(key); });
     if (customerMode) {
       const remapped = new Map(mapGrid(grid, nextMapping, rawGrid).map(row => [row.row, row.draft]));
       setEdits(value => Object.fromEntries(Object.entries(value).map(([row, draft]) => {
@@ -576,6 +722,9 @@ function BatchUploadSession(props: Props) {
     serial.current += 1;
     setEntryMode(mode);
     setGrid([]); setRawGrid([]); setExcluded([]); setName(""); setError(""); setStep(1); setEdits({}); setCurrencyConfirmed(false); rowMetadata.current.clear();
+    setPendingSheets(null); formulaRows.current.clear(); formulaConfirmed.current.clear(); sourceDisplay.current.clear();
+    uploadEvidence.current.clear();
+    formulaReplaced.current.clear();
   };
   const previewSingle = (draft: Draft) => {
     if (!current() || running.current || modeLocked || entryMode !== "single" || !sourceReady) return;
@@ -741,7 +890,7 @@ function BatchUploadSession(props: Props) {
       return;
     if (
       !entries.length &&
-      (grid.length || entryMode === "single") &&
+      (grid.length || pendingSheets || entryMode === "single") &&
       !window.confirm(entryMode === "single" ? "尚未提交的单条录入将被关闭，是否继续？" : "尚未提交的表格将被关闭，是否继续？")
     )
       return;
@@ -888,9 +1037,13 @@ function BatchUploadSession(props: Props) {
     rowIssues(row).filter(issue => !issue.resolved && (issue.field === field.key || (field.key === "partNumber" && issue.field === "source") || (field.key === "note" && issue.field === "other"))).forEach(issue => cellErrors.push(issue.message));
     if (field.key === "partNumber" && row.draft.sourceIssue) cellErrors.push(row.draft.sourceIssue);
     if (field.key === "currency") cellErrors.push(...row.errors.filter(message => message.includes("币种")));
+    const formula = formulaRows.current.get(row.row)?.find(candidate => candidate.column === mapping[field.key]);
+    if (formula && (!formulaConfirmed.current.has(`${row.row}:${field.key}`) || (formula.status !== "cached" && !row.draft[field.key].trim()))) cellErrors.push(`${field.label}公式候选须人工核实；缓存缺失或错误必须补值`);
     const change = (value: string) => {
       if (modeLocked || !current() || step !== 3) return;
       if (field.key === "currency") { if (value === "CNY") rowCurrencyConfirmed.current.add(row.row); else rowCurrencyConfirmed.current.delete(row.row); }
+      formulaConfirmed.current.delete(`${row.row}:${field.key}`);
+      if (value.trim()) formulaReplaced.current.add(`${row.row}:${field.key}`); else formulaReplaced.current.delete(`${row.row}:${field.key}`);
       setEdits(previous => ({ ...previous, [row.row]: { ...(previous[row.row] ?? row.draft), [field.key]: value } }));
     };
     const label = `核对第${row.row}行${field.label}`;
@@ -899,6 +1052,12 @@ function BatchUploadSession(props: Props) {
         {field.key === "currency" ? <><option value="">请选择</option>{row.draft.currency && row.draft.currency !== "CNY" ? <option value={row.draft.currency}>{row.draft.currency}</option> : null}<option value="CNY">CNY</option></>
           : <>{!["true", "false", "unknown"].includes(row.draft.taxIncluded) ? <option value={row.draft.taxIncluded}>{row.draft.taxIncluded || "请选择"}</option> : null}<option value="unknown">待确认</option><option value="true">含税</option><option value="false">未税</option></>}
       </select> : <input className="ci-batch-cell-control" aria-label={label} aria-invalid={cellErrors.length > 0} disabled={modeLocked} value={row.draft[field.key]} onChange={event => change(event.target.value)} />}
+      {formula ? <label className="ci-field ci-batch-issue"><span>{formula.cell}：{formula.status === "cached" ? "公式已有缓存候选，可能过期" : `公式缓存${formula.status === "error" ? "错误" : "缺失"}，必须人工补值`}；不访问源外链、不计算公式。</span><span><input type="checkbox" aria-label={`确认第${row.row}行${field.label}公式候选`} disabled={modeLocked || (formula.status !== "cached" && !row.draft[field.key].trim())} checked={formulaConfirmed.current.has(`${row.row}:${field.key}`)} onChange={event => {
+        if (modeLocked || !current()) return;
+        const key = `${row.row}:${field.key}`;
+        if (event.target.checked) formulaConfirmed.current.add(key); else formulaConfirmed.current.delete(key);
+        setEdits(previous => ({ ...previous, [row.row]: previous[row.row] ?? row.draft }));
+      }} /> 我已人工核实此候选值</span></label> : null}
       {renderIssueControls(row, field)}
     </td>;
   };
@@ -1055,6 +1214,11 @@ function BatchUploadSession(props: Props) {
             {customerMode && retryFile ? <div className="ci-batch-file ci-batch-retry-file"><Icon kind="file" /><div><strong>{retryFile.name}</strong><p>保留原文件和请求号，重试不会另起未知批次。</p></div><button type="button" className="ci-inline-link" onClick={downloadOriginalFile}>下载原文件</button></div> : null}
             {customerMode && error ? <div className="ci-error ci-batch-file-error" role="alert"><strong>{fileErrorStage || "暂无法继续上传"}</strong><p>{error}</p></div> : null}
             </section>
+            {props.multiSheet && pendingSheets ? <section aria-label="选择工作表导入范围"><strong>请选择本次导入范围；不会默认只取首表</strong>
+              {pendingSheets.sheets.map(sheet => <label key={sheet.sheetIndex} className="ci-field"><span><input type="checkbox" aria-label={`导入工作表${sheet.sheetName}`} disabled={loading} checked={selectedSheets.includes(sheet.sheetIndex)} onChange={event => setSelectedSheets(value => event.target.checked ? [...value, sheet.sheetIndex] : value.filter(index => index !== sheet.sheetIndex))} />{sheet.sheetName} · {Math.max(0, sheet.grid.length - 1)} 行</span></label>)}
+              <Button type="button" className="ci-button" disabled={loading || !selectedSheets.length} onClick={() => void applySheetScope(selectedSheets)}>导入所选工作表</Button>
+              <Button type="button" className="ci-button" disabled={loading} onClick={() => void applySheetScope(pendingSheets.sheets.map(sheet => sheet.sheetIndex))}>合并全部 {pendingSheets.sheets.length} 张工作表</Button>
+            </section> : null}
             {!customerMode && retryFile ? <><Button type="button" className="ci-button" disabled={loading} onClick={() => void selectFile(retryFile, true)}>按原文件重试保存／读取</Button>
               <button type="button" className="ci-inline-link" onClick={downloadOriginalFile}>下载原文件：{retryFile.name}</button></> : null}
             <button
@@ -1068,7 +1232,7 @@ function BatchUploadSession(props: Props) {
             <details className="ci-batch-note">
               <summary>填写说明</summary>
               <p>
-                .xlsx/.xls/.csv，5MB内，最多1000条；首行为表头，仅读首张工作表。
+                .xlsx/.xls/.csv，5MB内，最多1000条；首行为表头，{props.multiSheet ? "明确选择工作表范围，可合并全部工作表。" : "仅读首张工作表。"}
               </p>
             </details>
           </>
@@ -1127,6 +1291,7 @@ function BatchUploadSession(props: Props) {
             {customerMode ? <div className="ci-batch-toolbar"><strong>核对库存</strong><Button type="button" variant="outline" size="sm" className="ci-button" disabled={exporting || !exportRows.length} onClick={() => void exportFailures()}>{exporting ? "正在导出…" : "导出失败记录"}</Button></div> : null}
             {customerMode && entryMode === "table" ? <>
               <div className="ci-batch-file"><Icon kind="file" /><div><strong>{name}</strong></div></div>
+              {formulaRows.current.size ? <p className="ci-dialog-note" role="note">预览使用源文件已有公式缓存作为待人工确认候选，缓存可能过期；不访问外部工作簿、不计算公式。缓存缺失或错误必须人工补值。重复品牌表头须明确选择对应原列（例如第6列 F），不会自动猜品牌；原文件及行哈希不变。</p> : null}
               {mappingNeedsReview.length ? <section aria-label="需要调整的列匹配"><p className="ci-error">以下列无法识别或存在歧义，请调整匹配；缺品牌也可批量补齐空白。</p>{renderMapping(mappingNeedsReview)}</section> : null}
               <p className="ci-batch-header-hint" id="ci-customer-header-hint">自动识别仅供参考，可直接使用表头下拉框调整原表列。调整只重读该字段（覆盖该字段编辑），其他编辑保留；原文件不变。</p>
               <details className="ci-batch-note"><summary>调整列匹配</summary>{renderMapping(fields.filter(field => !mappingNeedsReview.some(item => item.key === field.key)))}<p>未匹配列不会导入。同一原表列不能重复匹配；调整币种列后须重新确认币种。</p></details>
@@ -1155,12 +1320,12 @@ function BatchUploadSession(props: Props) {
                 if (modeLocked || !current()) return;
                 const confirmed = event.target.value === "CNY"; setCurrencyConfirmed(confirmed);
                 rowCurrencyConfirmed.current.clear();
-                if (confirmed) setEdits(value => ({ ...value, ...Object.fromEntries(rows.map(row => [row.row, { ...row.draft, currency: "CNY" }])) }));
+                if (confirmed) { rows.forEach(row => { formulaReplaced.current.add(`${row.row}:currency`); formulaConfirmed.current.delete(`${row.row}:currency`); }); setEdits(value => ({ ...value, ...Object.fromEntries(rows.map(row => [row.row, { ...row.draft, currency: "CNY" }])) })); }
               }}><option value="">请选择</option><option value="CNY">CNY</option></select>
             </label> : historyOptIn && !customerMode ? <label className="ci-dialog-note"><input type="checkbox" aria-label="明确确认本次核对币种为CNY" checked={currencyConfirmed} onChange={e => setCurrencyConfirmed(e.target.checked)} /> 我已核对本次所选物料币种为CNY（不自动换算外币）；未知数量、价格和税务口径请核对后编辑，或注明问题排除。</label> : null}
             {customerMode && historyOptIn && rows.some(row => !row.draft.brand.trim()) ? <div className="ci-batch-channel">
               <label className="ci-field"><span>批量补齐空白品牌</span><input aria-label="空白行品牌" maxLength={64} value={blankBrand} onChange={event => setBlankBrand(event.target.value)} /></label>
-              <Button type="button" variant="outline" className="ci-button" disabled={!blankBrand.trim()} onClick={() => setEdits(value => ({ ...value, ...Object.fromEntries(rows.filter(row => !row.draft.brand.trim()).map(row => [row.row, { ...row.draft, brand: blankBrand.trim() }])) }))}>仅填空白品牌</Button>
+              <Button type="button" variant="outline" className="ci-button" disabled={!blankBrand.trim()} onClick={() => { rows.filter(row => !row.draft.brand.trim()).forEach(row => { formulaReplaced.current.add(`${row.row}:brand`); formulaConfirmed.current.delete(`${row.row}:brand`); }); setEdits(value => ({ ...value, ...Object.fromEntries(rows.filter(row => !row.draft.brand.trim()).map(row => [row.row, { ...row.draft, brand: blankBrand.trim() }])) })); }}>仅填空白品牌</Button>
             </div> : null}
             {bad.length > 0 && (
               <div className="ci-error ci-batch-errors">
@@ -1219,7 +1384,7 @@ function BatchUploadSession(props: Props) {
                       key={r.row}
                       className={r.errors.length ? "has-error" : ""}
                     >
-                      <td>{r.row}</td>
+                      <td>{sourceDisplay.current.has(r.row) ? `${sourceDisplay.current.get(r.row)!.sheetName} #${sourceDisplay.current.get(r.row)!.rowNumber}` : r.row}</td>
                       {customerMode ? fields.map(field => renderCustomerCell(r, field)) : <>
                       <td>
                         <strong>{r.draft.partNumber || "—"}</strong>

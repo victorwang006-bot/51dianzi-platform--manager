@@ -6,6 +6,7 @@ import path from "node:path";
 import * as XLSX from "xlsx";
 import { zipSync, unzipSync } from "fflate";
 import { inflateRawSync } from "node:zlib";
+import { createRequire } from "node:module";
 import {
   createCustomerUploadPrivateStorage,
   inspectCustomerUploadFile,
@@ -51,6 +52,49 @@ function workbook(ext: "xlsx" | "xls" = "xlsx"): Buffer {
 function alteredZip(change: (entries: Record<string, Uint8Array>) => void): Buffer {
   const entries = unzipSync(workbook()); change(entries);
   return Buffer.from(zipSync(entries, { level: 6 }));
+}
+const DOCUMENT_RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const EXTERNAL_PART = "xl/externalLinks/externalLink1.xml";
+const EXTERNAL_RELS = "xl/externalLinks/_rels/externalLink1.xml.rels";
+function externalWorkbook(change: (entries: Record<string, Uint8Array>) => void = () => {}, target = "file:///E:\\不存在的目录\\品牌原表.xlsx"): Buffer {
+  return alteredZip(entries => {
+    const replace = (name: string, from: string, to: string) => {
+      entries[name] = Buffer.from(Buffer.from(entries[name]).toString().replace(from, to));
+    };
+    replace("xl/workbook.xml", "</workbook>", '<externalReferences><externalReference r:id="external1"/></externalReferences></workbook>');
+    replace("xl/_rels/workbook.xml.rels", "</Relationships>", `<Relationship Id="external1" Type="${DOCUMENT_RELS}/externalLink" Target="externalLinks/externalLink1.xml"/></Relationships>`);
+    replace("[Content_Types].xml", "</Types>", `<Override PartName="/${EXTERNAL_PART}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/></Types>`);
+    replace("xl/worksheets/sheet1.xml", '<c r="B4"><f>40+2</f><v>42</v></c>', '<c r="B4" t="str"><f>VLOOKUP(A4,[1]Sheet1!$A:$B,2,0)</f><v>TI</v></c>');
+    entries[EXTERNAL_PART] = Buffer.from(`<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><externalBook xmlns:r="${DOCUMENT_RELS}" r:id="rId1"><sheetNames><sheetName val="Sheet1"/></sheetNames><sheetDataSet><sheetData sheetId="0"><row r="1"><cell r="A1" t="str"><v>DO NOT USE EXTERNAL BOOK CACHE</v></cell></row></sheetData></sheetDataSet></externalBook></externalLink>`);
+    entries[EXTERNAL_RELS] = Buffer.from(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${DOCUMENT_RELS}/externalLinkPath" Target="${target}" TargetMode="External"/></Relationships>`);
+    change(entries);
+  });
+}
+/** Install fail-closed guards only around the synchronous inspection, after reading
+ * fixtures/importing dependencies. Tests never open an external workbook target.
+ */
+function withoutExternalAccess<T>(run: () => T): T {
+  const require = createRequire(import.meta.url), spies: ReturnType<typeof vi.spyOn>[] = [];
+  const block = (object: object, key: string) => {
+    spies.push(vi.spyOn(object as Record<string, (...args: unknown[]) => unknown>, key).mockImplementation(() => {
+      throw new Error(`EXTERNAL_ACCESS_FORBIDDEN:${key}`);
+    }));
+  };
+  for (const [module, methods] of [
+    ["node:fs", ["readFileSync", "readFile", "openSync", "open", "readSync", "createReadStream"]],
+    ["node:fs/promises", ["readFile", "open"]],
+    ["node:http", ["request", "get"]], ["node:https", ["request", "get"]],
+    ["node:dns", ["lookup", "resolve"]],
+    ["node:child_process", ["exec", "execSync", "execFile", "execFileSync", "spawn", "spawnSync"]],
+  ] as const) for (const method of methods) block(require(module), method);
+  block(require("node:net").Socket.prototype, "connect");
+  block(require("node:tls"), "connect");
+  block(globalThis, "fetch");
+  try {
+    const result = run();
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    return result;
+  } finally { for (const spy of spies) spy.mockRestore(); }
 }
 function zipWithFlags(flags: number, level: 0 | 6 = 6): Buffer {
   const bytes = Buffer.from(zipSync(unzipSync(workbook()), { level }));
@@ -121,6 +165,103 @@ describe("strict customer workbook inspection", () => {
     const row = inspectCustomerUploadFile(file(bytes, "xlsx")).manifest!.sheets[0].rows[3];
     expect(row.cells[1]).toBeNull();
     expect(JSON.parse(row.originalContent).evidence[1]).toMatchObject({ value: 42, formulaPresent: true });
+  });
+  it("allows inert externalBook file links, strips parsing-only entry points and keeps original formula/cache evidence", () => {
+    const bytes = externalWorkbook(), original = unzipSync(bytes);
+    vi.mocked(XLSX.read).mockClear();
+    const result = withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")));
+    expect(result.bytes.equals(bytes)).toBe(true);
+    expect(result.sha256).toBe(crypto.createHash("sha256").update(bytes).digest("hex"));
+    const row = result.manifest!.sheets[0].rows[3];
+    expect(row.cells[1]).toBeNull();
+    const evidence = JSON.parse(row.originalContent).evidence[1];
+    expect(evidence).toMatchObject({ value: "TI", formulaPresent: true, formula: "VLOOKUP(A4,[1]Sheet1!$A:$B,2,0)" });
+    expect(evidence.rawXml).toBe('<c r="B4" t="str"><f>VLOOKUP(A4,[1]Sheet1!$A:$B,2,0)</f><v>TI</v></c>');
+    expect(row.originalContent).not.toContain("DO NOT USE EXTERNAL BOOK CACHE");
+    expect(XLSX.read).toHaveBeenCalledTimes(1);
+    const [parsingBytes, options] = vi.mocked(XLSX.read).mock.calls[0];
+    expect(options).toMatchObject({ type: "buffer", cellFormula: true, bookVBA: false, WTF: true });
+    expect(Buffer.from(parsingBytes as Buffer).equals(bytes)).toBe(false);
+    const sanitized = unzipSync(parsingBytes as Buffer);
+    expect(Object.keys(sanitized).some(name => /externalLinks/i.test(name))).toBe(false);
+    for (const name of ["xl/workbook.xml", "xl/_rels/workbook.xml.rels", "[Content_Types].xml"])
+      expect(Buffer.from(sanitized[name]).toString()).not.toMatch(/externalLink|externalReference|file:\/\/\//);
+    for (const name of Object.keys(original).filter(name => name.startsWith("xl/worksheets/")))
+      expect(Buffer.from(sanitized[name]).equals(Buffer.from(original[name]))).toBe(true);
+  });
+  it("reads saved numeric caches without evaluating formulas or refreshing an external workbook", () => {
+    const bytes = externalWorkbook(entries => {
+      const n = "xl/worksheets/sheet1.xml";
+      entries[n] = Buffer.from(Buffer.from(entries[n]).toString().replace('<c r="B4" t="str"><f>VLOOKUP(A4,[1]Sheet1!$A:$B,2,0)</f><v>TI</v></c>', '<c r="B4"><f>40+2</f><v>999</v></c>'));
+    }, "file:///tmp/never-open-this-workbook.xlsx");
+    const row = withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx"))).manifest!.sheets[0].rows[3];
+    expect(row.cells[1]).toBeNull();
+    expect(JSON.parse(row.originalContent).evidence[1]).toMatchObject({ formula: "40+2", value: 999 });
+  });
+  it.each(["ddeLink", "oleLink", "oleObject"])("rejects %s externalLink payloads before SheetJS even with a legitimate externalBook chain", payload => {
+    const bytes = externalWorkbook(entries => {
+      entries[EXTERNAL_PART] = Buffer.from(Buffer.from(entries[EXTERNAL_PART]).toString().replace("</externalLink>", `<${payload} ddeService="cmd" ddeTopic="/c calc"/></externalLink>`));
+    });
+    vi.mocked(XLSX.read).mockClear();
+    expect(() => withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")))).toThrow(/拒绝|外部工作簿/);
+    expect(XLSX.read).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["missing content type", (e: Record<string, Uint8Array>) => { e["[Content_Types].xml"] = Buffer.from(Buffer.from(e["[Content_Types].xml"]).toString().replace(/<Override PartName="\/xl\/externalLinks\/externalLink1.xml"[^>]*\/>/, "")); }],
+    ["wrong content type path", (e: Record<string, Uint8Array>) => { e["[Content_Types].xml"] = Buffer.from(Buffer.from(e["[Content_Types].xml"]).toString().replace('/xl/externalLinks/externalLink1.xml', '/xl/styles.xml')); }],
+    ["nonstandard content type", (e: Record<string, Uint8Array>) => { e["[Content_Types].xml"] = Buffer.from(Buffer.from(e["[Content_Types].xml"]).toString().replace('spreadsheetml.externalLink+xml', 'spreadsheetml.externalLinkFake+xml')); }],
+    ["wrong workbook relationship target", (e: Record<string, Uint8Array>) => { e["xl/_rels/workbook.xml.rels"] = Buffer.from(Buffer.from(e["xl/_rels/workbook.xml.rels"]).toString().replace('Target="externalLinks/externalLink1.xml"', 'Target="../xl/externalLinks/externalLink1.xml"')); }],
+    ["orphan reference", (e: Record<string, Uint8Array>) => { e["xl/workbook.xml"] = Buffer.from(Buffer.from(e["xl/workbook.xml"]).toString().replace('r:id="external1"', 'r:id="missing"')); }],
+    ["missing workbook reference", (e: Record<string, Uint8Array>) => { e["xl/workbook.xml"] = Buffer.from(Buffer.from(e["xl/workbook.xml"]).toString().replace(/<externalReferences>[\s\S]*?<\/externalReferences>/, "")); }],
+    ["missing file link", (e: Record<string, Uint8Array>) => { delete e[EXTERNAL_RELS]; }],
+    ["wrong externalBook r:id", (e: Record<string, Uint8Array>) => { e[EXTERNAL_PART] = Buffer.from(Buffer.from(e[EXTERNAL_PART]).toString().replace('r:id="rId1"', 'r:id="rId2"')); }],
+    ["wrong file link type", (e: Record<string, Uint8Array>) => { e[EXTERNAL_RELS] = Buffer.from(Buffer.from(e[EXTERNAL_RELS]).toString().replace('relationships/externalLinkPath', 'relationships/hyperlink')); }],
+    ["wrong namespace", (e: Record<string, Uint8Array>) => { e[EXTERNAL_PART] = Buffer.from(Buffer.from(e[EXTERNAL_PART]).toString().replace('xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"', 'xmlns:r="urn:wrong"')); }],
+    ["malformed XML", (e: Record<string, Uint8Array>) => { e[EXTERNAL_PART] = Buffer.from(Buffer.from(e[EXTERNAL_PART]).toString().replace('</externalBook>', '</sheetNames>')); }],
+    ["duplicate externalBook", (e: Record<string, Uint8Array>) => { e[EXTERNAL_PART] = Buffer.from(Buffer.from(e[EXTERNAL_PART]).toString().replace('</externalLink>', `<externalBook xmlns:r="${DOCUMENT_RELS}" r:id="rId1"/></externalLink>`)); }],
+    ["unexpected executable extension", (e: Record<string, Uint8Array>) => { e[EXTERNAL_PART] = Buffer.from(Buffer.from(e[EXTERNAL_PART]).toString().replace('</externalBook>', '<extLst><payload/></extLst></externalBook>')); }],
+    ["macro alongside valid externalBook", (e: Record<string, Uint8Array>) => { e["xl/vbaProject.bin"] = Buffer.from("macro"); }],
+    ["ActiveX alongside valid externalBook", (e: Record<string, Uint8Array>) => { e["xl/activeX/activeX1.xml"] = Buffer.from("<activeX/>"); }],
+    ["OLE alongside valid externalBook", (e: Record<string, Uint8Array>) => { e["xl/embeddings/oleObject1.bin"] = Buffer.from("ole"); }],
+  ] as const)("rejects unsafe external workbook metadata: %s before SheetJS", (_name, change) => {
+    const bytes = externalWorkbook(change);
+    vi.mocked(XLSX.read).mockClear();
+    expect(() => inspectCustomerUploadFile(file(bytes, "xlsx"))).toThrow();
+    expect(XLSX.read).not.toHaveBeenCalled();
+  });
+  it.each(["https://example.invalid/brands.xlsx", "http://127.0.0.1/brands.xlsx", "file:///tmp/payload.xlsm", "file:///tmp/payload.exe", "file:///tmp/brands.xlsx?refresh=1"])("rejects unsupported external link target %s without following it", target => {
+    const bytes = externalWorkbook(() => {}, target);
+    vi.mocked(XLSX.read).mockClear();
+    expect(() => withoutExternalAccess(() => inspectCustomerUploadFile(file(bytes, "xlsx")))).toThrow(/文件链/);
+    expect(XLSX.read).not.toHaveBeenCalled();
+  });
+  it.skipIf(!process.env.CUSTOMER_UPLOAD_EXTERNAL_WORKBOOK_FILE)("inspects the user's original externalBook workbook offline with all 954 brand caches retained only as evidence", async () => {
+    // Opt-in path only: customer data is never included in Git or any fixture/package.
+    const bytes = await fs.readFile(process.env.CUSTOMER_UPLOAD_EXTERNAL_WORKBOOK_FILE!);
+    expect(bytes.length).toBe(118276);
+    expect(crypto.createHash("sha256").update(bytes).digest("hex")).toBe("511b36479cd4ee4d9ab328d8ed3a5a94b5c71e3d7310e5d42f20157c2ca926fa");
+    const result = withoutExternalAccess(() => inspectCustomerUploadFile({ ...file(bytes, "xlsx"), fileName: "外部工作簿原件.xlsx" }));
+    expect(result.bytes.equals(bytes)).toBe(true);
+    expect(result.manifest!.sheets.map(s => s.sheetName)).toEqual(["芯片", "阻容感", "管子", "连接器"]);
+    expect(result.manifest!.sheets.map(s => s.rows.length)).toEqual([105, 270, 62, 44]);
+    let formulas = 0;
+    for (const sheet of result.manifest!.sheets) for (const row of sheet.rows) {
+      expect(row.originalRowHash).toBe(crypto.createHash("sha256").update(row.originalContent).digest("hex"));
+      for (const evidence of JSON.parse(row.originalContent).evidence) if (evidence.formulaPresent) {
+        formulas++;
+        expect(row.cells[XLSX.utils.decode_cell(evidence.cell).c]).toBeNull();
+        expect(evidence.rawXml).toContain("<f>");
+        expect(evidence.formula).toMatch(/^VLOOKUP\(/);
+        expect(evidence.value).not.toBeNull();
+      }
+    }
+    expect(formulas).toBe(954);
+    expect(JSON.parse(result.manifest!.sheets[0].rows[1].originalContent).evidence.find((e: { cell: string }) => e.cell === "E2")).toMatchObject({ value: "LEN", formulaPresent: true });
+    const r = await root(), storage = createCustomerUploadPrivateStorage({ root: r });
+    const saved = await storage.put({ ...file(bytes, "xlsx"), fileName: "外部工作簿原件.xlsx" });
+    expect(saved.manifest).toEqual(result.manifest);
+    expect((await storage.read(saved.locator)).equals(bytes)).toBe(true);
+    expect((await fs.readFile(process.env.CUSTOMER_UPLOAD_EXTERNAL_WORKBOOK_FILE!)).equals(bytes)).toBe(true);
   });
   it("supports UTF8/BOM CSV, quoted multiline records, text models, and inert formula text", () => {
     const input = file(Buffer.from('\uFEFF型号,数量\r\n12345678901234567,12\r\n"a\nb",=HYPERLINK(""https://example.invalid"")\r\n'));

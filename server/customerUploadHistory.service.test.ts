@@ -41,8 +41,11 @@ const register: RegisterTeamRecord = async (executor, record) => {
     VALUES (${record.enterpriseId},${record.recordType},${record.recordKey},${record.currentOwnerUserId},${record.actorUserId},7,1)`);
 };
 const count = (name: string) => Number(sqlite.prepare(`SELECT COUNT(*) AS n FROM ${name}`).get()!.n);
-const build = () => createCustomerUploadHistoryService({ getDb: async () => db, registerTeamRecord: register, storage: {
-  put: async file => { const inspected = inspectCustomerUploadFile(file); const locator = randomUUID(); const bytes = Buffer.from(file.base64, "base64"); files.set(locator, bytes);
+const build = (storageFailure?: "before" | "after") => createCustomerUploadHistoryService({ getDb: async () => db, registerTeamRecord: register, storage: {
+  put: async file => {
+    if (storageFailure === "before") throw new Error("STORAGE /SECRET/unavailable");
+    const inspected = inspectCustomerUploadFile(file); const locator = randomUUID(); const bytes = Buffer.from(file.base64, "base64"); files.set(locator, bytes);
+    if (storageFailure === "after") throw new Error("STORAGE /SECRET/acknowledgement lost");
     return { locator, fileName: file.fileName, mimeType: file.mimeType, byteSize: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), manifest: inspected.manifest }; },
   read: async locator => { reads++; const bytes = files.get(locator); if (!bytes) throw new Error("/SECRET/private/locator"); return bytes; },
 } });
@@ -132,6 +135,31 @@ describe("customer upload history: actual native helpers with isolated in-memory
     expect(second.history.historyId).not.toBe(first.history.historyId); expect(count("customer_upload_histories")).toBe(2); expect(count("customer_upload_files")).toBe(2);
     for (const table of ["channel_inventory_channels", "channel_inventory_upload_batches", "channel_inventory_materials", "crm_customer_supply_channels"]) expect(count(table)).toBe(0);
     const serialized = JSON.stringify(await get(first.history.historyId)); expect(serialized).not.toMatch(/locator|\/SECRET|\/opt\/|storageProxy/);
+  });
+  it.each([
+    [{ ...inputFile, fileName: "原件.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, "xlsx 魔术字节不匹配"],
+    [{ ...inputFile, mimeType: "application/octet-stream" }, "文件 MIME 与格式不匹配"],
+    [{ ...inputFile, base64: "Zh==" }, "文件编码或大小无效"],
+    [{ ...inputFile, base64: "invalid!" }, "文件编码无效"],
+  ])("reports a deterministic original validation rejection as definitely unsaved, preserving the concrete reason", async (file, reason) => {
+    await expect(service.customerUploadOriginal(scope(), { ...expected(), customerId: 1, mode: "parse", file, requestId: randomUUID() })).rejects.toMatchObject({ code: "BAD_REQUEST", message: `原文件未保存：${reason}` });
+    expect(files.size).toBe(0);
+    for (const table of ["customer_upload_histories", "customer_upload_files", "customer_upload_requests"]) expect(count(table)).toBe(0);
+    expect(commits).toBe(0);
+  });
+  it.each(["before", "after"] as const)("does not pretend a %s-write storage failure is a definitely-unsaved validation failure", async stage => {
+    service = build(stage);
+    await expect(original()).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE", message: "文件历史操作未确认成功，请保留原请求号刷新重试" });
+    expect(files.size).toBe(stage === "after" ? 1 : 0);
+    expect(count("customer_upload_histories")).toBe(0); expect(count("customer_upload_files")).toBe(0); expect(count("customer_upload_requests")).toBe(0);
+    expect(rollbacks).toBe(1);
+  });
+  it("keeps post-save SQL acknowledgement failure unknown even when its transaction rolls back", async () => {
+    failSql = /INSERT INTO customer_upload_files/;
+    await expect(original()).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE", message: "文件历史操作未确认成功，请保留原请求号刷新重试" });
+    expect(files.size).toBe(1);
+    expect(count("customer_upload_histories")).toBe(0); expect(count("customer_upload_files")).toBe(0); expect(count("customer_upload_requests")).toBe(0);
+    expect(rollbacks).toBe(1);
   });
   it("request different payload/customer/mode conflicts without metadata or additional file", async () => {
     const requestId = randomUUID(); await original("parse", requestId);

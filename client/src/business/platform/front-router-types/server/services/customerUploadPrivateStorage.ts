@@ -49,8 +49,15 @@ const MIME = {
   csv: "text/csv",
 } as const;
 const CFB_MAGIC = Buffer.from("d0cf11e0a1b11ae1", "hex");
+/** Only these deterministic preflight failures may be reported as definitely unsaved. */
+export class CustomerUploadFileValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CustomerUploadFileValidationError";
+  }
+}
 function reject(message: string): never {
-  throw new Error(message);
+  throw new CustomerUploadFileValidationError(message);
 }
 function hash(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -366,19 +373,175 @@ type RawSheet = {
   rows: Set<number>;
   byRow: Map<number, Array<[string, string]>>;
 };
-function checkedXlsx(bytes: Buffer): RawSheet[] {
+function checkedXlsx(bytes: Buffer): { sheets: RawSheet[]; parsingBytes: Buffer } {
+  const DOCUMENT_RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const PACKAGE_RELS = "http://schemas.openxmlformats.org/package/2006/relationships";
+  const SPREADSHEET_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  const EXTERNAL_LINK_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml";
+  const EXTERNAL_PART = /^xl\/externalLinks\/externalLink[1-9]\d*\.xml$/;
+  const EXTERNAL_RELS = /^xl\/externalLinks\/_rels\/externalLink[1-9]\d*\.xml\.rels$/;
+  type MetadataTag = { name: string; attributes: Record<string, string>; namespaces: Record<string, string> };
+  /** Small, non-resolving XML reader for the narrowly allowed metadata grammar.
+   * No DOM/entity loader, network, local path reads, or formula evaluator is involved.
+   */
+  function checkedMetadataXml(
+    value: string,
+    namespace: string,
+    parents: Record<string, string | null>,
+    visit: (tag: MetadataTag) => void,
+    inherited: Record<string, string> = {}
+  ): void {
+    const source = value.replace(/^\uFEFF?<\?xml[^?]*\?>/, "");
+    const stack: MetadataTag[] = [];
+    let roots = 0;
+    for (const token of source.matchAll(/<!--[\s\S]*?-->|<[^>]*>|[^<]+|</g)) {
+      const text = token[0];
+      if (text.startsWith("<!--")) {
+        if (text.slice(4, -3).includes("--")) reject("外部工作簿 XML 结构无效");
+        continue;
+      }
+      if (!text.startsWith("<")) {
+        if (text.trim() && !["v", "definedName"].includes(stack.at(-1)?.name ?? ""))
+          reject("外部工作簿 XML 结构无效");
+        unescapeXml(text);
+        continue;
+      }
+      const closing = /^<\/([A-Za-z][\w.-]*)\s*>$/.exec(text);
+      if (closing) {
+        if (stack.pop()?.name !== closing[1]) reject("外部工作簿 XML 结构无效");
+        continue;
+      }
+      const opening = /^<([A-Za-z][\w.-]*)(\s[\s\S]*?)?\s*(\/?)>$/.exec(text);
+      if (!opening) reject("外部工作簿 XML 结构无效");
+      const attributeText = opening[2] ?? "";
+      if (attributeText.replace(/\s+[\w:.-]+\s*=\s*(["'])[^<>]*?\1/g, "").trim())
+        reject("外部工作簿 XML 属性无效");
+      const attributes = attrs(text), parent = stack.at(-1);
+      const namespaces = { ...(parent?.namespaces ?? inherited) };
+      for (const [key, val] of Object.entries(attributes)) {
+        if (key === "xmlns") namespaces[""] = val;
+        else if (key.startsWith("xmlns:")) namespaces[key.slice(6)] = val;
+      }
+      if (
+        !Object.hasOwn(parents, opening[1]) ||
+        parents[opening[1]] !== (parent?.name ?? null) ||
+        namespaces[""] !== namespace ||
+        (!parent && ++roots !== 1) || stack.length >= 16
+      ) reject("外部工作簿 XML 结构或命名空间无效");
+      const tag = { name: opening[1], attributes, namespaces };
+      visit(tag);
+      if (!opening[3]) stack.push(tag);
+    }
+    if (stack.length || roots !== 1) reject("外部工作簿 XML 结构无效");
+  }
+  function metadataRelationships(value: string): Record<string, string>[] {
+    const relationships: Record<string, string>[] = [], ids = new Set<string>();
+    checkedMetadataXml(value, PACKAGE_RELS, { Relationships: null, Relationship: "Relationships" }, tag => {
+      if (tag.name !== "Relationship") return;
+      const a = tag.attributes;
+      if (!a.Id || !a.Target || !a.Type || ids.has(a.Id)) reject("工作簿关系无效");
+      ids.add(a.Id); relationships.push(a);
+    });
+    return relationships;
+  }
+  function externalPartTarget(a: Record<string, string>): string {
+    const target = a.Target.startsWith("/") ? a.Target.slice(1) : `xl/${a.Target}`;
+    if (!EXTERNAL_PART.test(target)) reject("外部工作簿部件关系无效");
+    return target;
+  }
+  function checkedExternalBooks(
+    docs: Map<string, string>,
+    overrides: Map<string, string>,
+    defaults: Map<string, string>,
+    relationships: Map<string, Record<string, string>[]>
+  ): Set<string> {
+    const parts = new Set<string>(), ids = new Set<string>();
+    for (const a of relationships.get("xl/_rels/workbook.xml.rels") ?? []) {
+      if (a.Type !== `${DOCUMENT_RELS}/externalLink`) continue;
+      const part = externalPartTarget(a);
+      if (parts.has(part) || !docs.has(part) || overrides.get(`/${part}`) !== EXTERNAL_LINK_TYPE)
+        reject("外部工作簿部件或内容类型无效");
+      parts.add(part); ids.add(a.Id);
+      const relPart = part.replace("externalLinks/", "externalLinks/_rels/") + ".rels";
+      const links = relationships.get(relPart);
+      if (!links || links.length !== 1 ||
+        (overrides.get(`/${relPart}`) ?? defaults.get("rels")) !== "application/vnd.openxmlformats-package.relationships+xml")
+        reject("外部工作簿文件链关系或内容类型无效");
+      let bookId: string | undefined;
+      checkedMetadataXml(docs.get(part)!, SPREADSHEET_NS, {
+        externalLink: null, externalBook: "externalLink", sheetNames: "externalBook",
+        sheetName: "sheetNames", definedNames: "externalBook", definedName: "definedNames",
+        sheetDataSet: "externalBook", sheetData: "sheetDataSet", row: "sheetData", cell: "row", v: "cell",
+      }, tag => {
+        if (tag.name !== "externalBook") return;
+        if (bookId || !tag.attributes["r:id"] || tag.namespaces.r !== DOCUMENT_RELS)
+          reject("外部工作簿 externalBook 关系无效");
+        bookId = tag.attributes["r:id"];
+      });
+      if (!bookId || links[0].Id !== bookId) reject("外部工作簿文件链关系无效");
+    }
+    const workbook = docs.get("xl/workbook.xml")!;
+    const groups = [...workbook.matchAll(/<externalReferences\b[^>]*(?:\/>|>[\s\S]*?<\/externalReferences\s*>)/g)];
+    if (groups.length > 1) reject("外部工作簿引用清单无效");
+    const refs = new Set<string>();
+    if (groups.length) {
+      const workbookAttrs = attrs(/<workbook\b[^>]*>/.exec(workbook)?.[0] ?? "");
+      checkedMetadataXml(groups[0][0], SPREADSHEET_NS, { externalReferences: null, externalReference: "externalReferences" }, tag => {
+        if (tag.name !== "externalReference") return;
+        const id = tag.attributes["r:id"];
+        if (!id || refs.has(id) || !ids.has(id) || tag.namespaces.r !== DOCUMENT_RELS)
+          reject("外部工作簿引用清单无效");
+        refs.add(id);
+      }, { "": workbookAttrs.xmlns, r: workbookAttrs["xmlns:r"] });
+    }
+    if (refs.size !== ids.size || [...workbook.matchAll(/<(?:[\w.-]+:)?externalReference\b/g)].length !== refs.size)
+      reject("外部工作簿引用清单无效");
+    for (const name of docs.keys()) {
+      if (EXTERNAL_PART.test(name) && !parts.has(name)) reject("外部工作簿部件不能遗漏");
+      if (EXTERNAL_RELS.test(name) && !parts.has(name.replace("externalLinks/_rels/", "externalLinks/").slice(0, -5)))
+        reject("外部工作簿文件链不能遗漏");
+    }
+    return parts;
+  }
+  /** Emit a stored (uncompressed) ZIP in memory from the already bounded entries.
+   * Reuses the preflight CRC routine; no new package or filesystem capability.
+   */
+  function parsingZip(entries: Record<string, Uint8Array>): Buffer {
+    const local: Buffer[] = [], central: Buffer[] = [];
+    let offset = 0;
+    for (const [name, data] of Object.entries(entries)) {
+      const n = Buffer.from(name), content = Buffer.from(data), crc = crc32(content);
+      const header = Buffer.alloc(30), directory = Buffer.alloc(46);
+      header.writeUInt32LE(0x04034b50); header.writeUInt16LE(20, 4); header.writeUInt16LE(0x0800, 6);
+      header.writeUInt32LE(crc, 14); header.writeUInt32LE(content.length, 18);
+      header.writeUInt32LE(content.length, 22); header.writeUInt16LE(n.length, 26);
+      directory.writeUInt32LE(0x02014b50); directory.writeUInt16LE(20, 4); directory.writeUInt16LE(20, 6);
+      directory.writeUInt16LE(0x0800, 8); directory.writeUInt32LE(crc, 16);
+      directory.writeUInt32LE(content.length, 20); directory.writeUInt32LE(content.length, 24);
+      directory.writeUInt16LE(n.length, 28); directory.writeUInt32LE(offset, 42);
+      local.push(header, n, content); central.push(directory, n);
+      offset += header.length + n.length + content.length;
+    }
+    const directory = Buffer.concat(central), end = Buffer.alloc(22), count = Object.keys(entries).length;
+    end.writeUInt32LE(0x06054b50); end.writeUInt16LE(count, 8); end.writeUInt16LE(count, 10);
+    end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...local, directory, end]);
+  }
   const zip = checkedZip(bytes),
-    docs = new Map<string, string>();
+    docs = new Map<string, string>(),
+    relationships = new Map<string, Record<string, string>[]>();
   let xmlTags = 0;
   for (let __cuhIterator3 = (zip)[Symbol.iterator](), __cuhStep3 = __cuhIterator3.next(); !__cuhStep3.done; __cuhStep3 = __cuhIterator3.next()) {
       const [name, content] = __cuhStep3.value;
     if (
-      /(?:vba|activex|externallinks|embeddings|macrosheet|dialogsheet|encrypted|encryption)/i.test(
+      /(?:vba|activex|embeddings|macrosheet|dialogsheet|encrypted|encryption)/i.test(
         name
       ) ||
+      (/externallinks/i.test(name) && !EXTERNAL_PART.test(name) && !EXTERNAL_RELS.test(name) &&
+        !["xl/externalLinks/", "xl/externalLinks/_rels/"].includes(name)) ||
       /\.(?:bin|exe|dll|com|scr|js|vbs|bat|ps1)$/i.test(name)
     )
-      reject("拒绝宏、外链、加密或嵌入可执行内容");
+      reject("拒绝宏、非法外链、加密或嵌入可执行内容");
     if (
       content.subarray(0, 2).toString("ascii") === "MZ" ||
       content.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46])) ||
@@ -395,22 +558,34 @@ function checkedXlsx(bytes: Buffer): RawSheet[] {
           ? value.replace(/<Default\b[^>]*\/?\s*>/g, "")
           : value;
       if (
-        /(?:macroEnabled|vbaProject|activeX|externalLink|oleObject|ddeLink|TargetMode\s*=\s*["']External["'])/i.test(
+        /(?:macroEnabled|vbaProject|activeX|oleObject|oleLink|ddeLink)/i.test(
           securityContent
         )
       )
-        reject("拒绝宏、外链或嵌入内容");
+        reject("拒绝宏、DDE、OLE 或嵌入内容");
+      if (/<(?:[\w.-]+:)?externalLink\b/.test(value) && !EXTERNAL_PART.test(name))
+        reject("外部工作簿部件路径无效");
       if (name.endsWith(".rels")) {
-        const ids = new Set<string>();
-        for (let __cuhIterator5 = (value.matchAll(/<Relationship\b[^>]*>/g))[Symbol.iterator](), __cuhStep5 = __cuhIterator5.next(); !__cuhStep5.done; __cuhStep5 = __cuhIterator5.next()) {
-      const tag = __cuhStep5.value;
-          const a = attrs(tag[0]);
-          if (!a.Id || !a.Target || !a.Type || ids.has(a.Id))
-            reject("工作簿关系无效");
-          ids.add(a.Id);
+        const entries = metadataRelationships(value);
+        relationships.set(name, entries);
+        for (const a of entries) {
+          if (a.Type === `${DOCUMENT_RELS}/externalLinkPath`) {
+            // Only inert file-workbook metadata is supported. Do not resolve/decode/follow this target.
+            if (!EXTERNAL_RELS.test(name) || a.TargetMode !== "External" ||
+              a.Target.length > MAX_TEXT || !/^file:\/\/\/[^\x00-\x1f\x7f?#]+\.xlsx$/i.test(a.Target))
+              reject("外部工作簿仅支持不可跟随的 file:/// xlsx 文件链");
+            continue;
+          }
+          if (a.Type === `${DOCUMENT_RELS}/externalLink`) {
+            if (name !== "xl/_rels/workbook.xml.rels" || (a.TargetMode && a.TargetMode !== "Internal"))
+              reject("外部工作簿部件关系无效");
+            externalPartTarget(a);
+            continue;
+          }
           if (
+            EXTERNAL_RELS.test(name) ||
             (a.TargetMode && a.TargetMode.toLowerCase() !== "internal") ||
-            /(?:externalLink|vba|activeX|oleObject)/i.test(a.Type) ||
+            /(?:externalLink|vba|activeX|oleObject|oleLink|ddeLink)/i.test(a.Type) ||
             /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(a.Target)
           )
             reject("拒绝外链或不支持的关系");
@@ -439,6 +614,12 @@ function checkedXlsx(bytes: Buffer): RawSheet[] {
       destination = m[1] === "Override" ? overrides : defaults;
     if (!key || !a.ContentType || destination.has(key))
       reject("工作簿内容类型无效");
+    if (/externalLink/i.test(a.ContentType) &&
+      (m[1] !== "Override" || a.ContentType !== EXTERNAL_LINK_TYPE ||
+        !key.startsWith("/") || !EXTERNAL_PART.test(key.slice(1)) || !docs.has(key.slice(1))))
+      reject("外部工作簿内容类型或路径无效");
+    if (m[1] === "Override" && EXTERNAL_PART.test(key.slice(1)) && a.ContentType !== EXTERNAL_LINK_TYPE)
+      reject("外部工作簿内容类型无效");
     destination.set(key, a.ContentType);
   }
   for (let __cuhIterator7 = (zip.keys())[Symbol.iterator](), __cuhStep7 = __cuhIterator7.next(); !__cuhStep7.done; __cuhStep7 = __cuhIterator7.next()) {
@@ -446,8 +627,8 @@ function checkedXlsx(bytes: Buffer): RawSheet[] {
     const contentType =
       overrides.get(`/${name}`) ?? defaults.get(name.split(".").at(-1)!);
     if (
-      contentType &&
-      /(?:macroEnabled|vbaProject|activeX|externalLink|oleObject)/i.test(
+      contentType && !(EXTERNAL_PART.test(name) && contentType === EXTERNAL_LINK_TYPE) &&
+      /(?:macroEnabled|vbaProject|activeX|externalLink|oleObject|oleLink|ddeLink)/i.test(
         contentType
       )
     )
@@ -458,6 +639,7 @@ function checkedXlsx(bytes: Buffer): RawSheet[] {
     MIME.xlsx.replace(".sheet", ".sheet.main+xml")
   )
     reject("不是标准 xlsx 工作簿内容类型");
+  const externalParts = checkedExternalBooks(docs, overrides, defaults, relationships);
   const targets = new Map<string, string>();
   for (let __cuhIterator8 = (rels.matchAll(/<Relationship\b[^>]*\/?\s*>/g))[Symbol.iterator](), __cuhStep8 = __cuhIterator8.next(); !__cuhStep8.done; __cuhStep8 = __cuhIterator8.next()) {
       const m = __cuhStep8.value;
@@ -565,7 +747,25 @@ function checkedXlsx(bytes: Buffer): RawSheet[] {
     if (count !== [...Array.from(sst.matchAll(/<si\b/g))].length)
       reject("共享字符串无法完整提取");
   }
-  return sheets;
+  if (!externalParts.size) return { sheets, parsingBytes: bytes };
+  // Parsing-only archive: strip all external-workbook entry points AFTER validating
+  // the ORIGINAL package. Worksheet bytes (formula/cache/rawXml) are untouched.
+  // Never use this derivative for hashing or private storage; original bytes are retained.
+  const parsingEntries: Record<string, Uint8Array> = Object.create(null);
+  for (const [name, content] of zip) {
+    if (name.startsWith("xl/externalLinks/")) continue;
+    let value = docs.get(name);
+    if (name === "xl/workbook.xml")
+      value = value!.replace(/<externalReferences\b[^>]*(?:\/>|>[\s\S]*?<\/externalReferences\s*>)/g, "");
+    else if (name === "xl/_rels/workbook.xml.rels")
+      value = value!.replace(/<Relationship\b[^>]*\/?\s*>/g, tag =>
+        attrs(tag).Type === `${DOCUMENT_RELS}/externalLink` ? "" : tag);
+    else if (name === "[Content_Types].xml")
+      value = value!.replace(/<Override\b[^>]*\/?\s*>/g, tag =>
+        externalParts.has((attrs(tag).PartName ?? "").slice(1)) ? "" : tag);
+    parsingEntries[name] = value !== docs.get(name) ? Buffer.from(value!) : content;
+  }
+  return { sheets, parsingBytes: parsingZip(parsingEntries) };
 }
 
 type XlsEvidence = {
@@ -936,6 +1136,8 @@ function workbookManifest(
 ): OriginalWorkbookManifest {
   let wb: XLSX.WorkBook;
   try {
+    // SheetJS is a pure reader, not a calculation/refresh engine. For externalBook
+    // xlsx files it receives only the preflighted, link-free in-memory derivative.
     wb = XLSX.read(bytes, {
       type: "buffer",
       cellFormula: true,
@@ -1185,7 +1387,8 @@ export function inspectCustomerUploadFile(file: FileInput): {
   if (ext === "xlsx") {
     if (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50)
       reject("xlsx 魔术字节不匹配");
-    manifest = workbookManifest(bytes, checkedXlsx(bytes));
+    const checked = checkedXlsx(bytes);
+    manifest = workbookManifest(checked.parsingBytes, checked.sheets);
   } else if (ext === "xls") {
     if (!bytes.subarray(0, 8).equals(CFB_MAGIC)) reject("xls 魔术字节不匹配");
     manifest = workbookManifest(bytes, undefined, checkedXls(bytes));

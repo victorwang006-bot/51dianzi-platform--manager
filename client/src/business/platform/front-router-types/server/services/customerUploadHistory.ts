@@ -10,7 +10,7 @@ import { ChannelInventoryError, channelInventoryPayloadHash, type ChannelInvento
 import { createCustomerSupplyService } from "./customerSupply";
 import { customerSupplyCompletion } from "./customerSupplyCompany";
 import { historyActorIsSelf, resolveCustomerUploadHistoryPolicy, type CustomerUploadHistoryPolicy, type CustomerUploadHistoryPolicyDependencies } from "./customerUploadHistoryPolicy";
-import { inspectCustomerUploadFile } from "./customerUploadPrivateStorage";
+import { CustomerUploadFileValidationError, inspectCustomerUploadFile } from "./customerUploadPrivateStorage";
 import { resolveTeamInventoryVisibility } from "./channelTeamInventoryAccess";
 import { customerUploadProblemsWorkbook } from "./customerUploadHistoryExport";
 import { assertCustomerSupplyRepairWriteFence } from "./customerSupply";
@@ -81,7 +81,12 @@ export function createCustomerUploadHistoryService(deps: CustomerUploadHistoryDe
     }
   }
   function parse<S extends z.ZodType>(schema: S, scope: ChannelInventoryScope, raw: unknown): z.output<S> {
-    const result = schema.safeParse(raw); if (!result.success) return fail("BAD_REQUEST", result.error.issues[0]?.message ?? "字段无效");
+    const result = schema.safeParse(raw);
+    if (!result.success) {
+      const issue = result.error.issues[0];
+      const prefix = Object.is(schema, schemas.customerUploadOriginalSchema) && issue?.path[0] === "file" ? "原文件未保存：" : "";
+      return fail("BAD_REQUEST", `${prefix}${issue?.message ?? "字段无效"}`);
+    }
     const expected = result.data as { expectedEnterpriseId: number; expectedActorUserId: number };
     if (expected.expectedEnterpriseId !== scope.enterpriseId || expected.expectedActorUserId !== scope.actorUserId) fail("FORBIDDEN", "企业或账号上下文不匹配");
     return result.data;
@@ -154,8 +159,14 @@ export function createCustomerUploadHistoryService(deps: CustomerUploadHistoryDe
   }
   async function appendFile(tx: SqlExecutor, h: HistoryRow, kind: FileDto["kind"], input: FileInput, fileId = randomUUID()): Promise<FileRow> {
     const decoded = Buffer.from(input.base64, "base64");
-    if (decoded.toString("base64") !== input.base64 || decoded.length < 1 || decoded.length > schemas.CUSTOMER_UPLOAD_FILE_BYTES_MAX) fail("BAD_REQUEST", "文件编码或大小无效");
-    try { inspectCustomerUploadFile(input); } catch { fail("BAD_REQUEST", "文件格式、工作簿结构或资源限制校验未通过，请使用无宏、无外部链接且未加密的有效表格"); }
+    const unsavedPrefix = kind === "original" ? "原文件未保存：" : "文件未保存：";
+    if (decoded.toString("base64") !== input.base64 || decoded.length < 1 || decoded.length > schemas.CUSTOMER_UPLOAD_FILE_BYTES_MAX) fail("BAD_REQUEST", `${unsavedPrefix}文件编码或大小无效`);
+    try { inspectCustomerUploadFile(input); } catch (error) {
+      // This synchronous preflight has not invoked storage. Unexpected exceptions
+      // are NOT evidence of a validation rejection or a definitely-unsaved upload.
+      if (error instanceof CustomerUploadFileValidationError) fail("BAD_REQUEST", `${unsavedPrefix}${error.message}`);
+      throw error;
+    }
     const stored = await deps.storage.put(input);
     if (stored.byteSize !== decoded.length || stored.sha256 !== hash(decoded)) throw new Error("STORAGE_INTEGRITY");
     if (stored.manifest && Buffer.byteLength(JSON.stringify(stored.manifest), "utf8") > 8 * 1024 * 1024) fail("BAD_REQUEST", "原表行证据超过8MiB安全上限");

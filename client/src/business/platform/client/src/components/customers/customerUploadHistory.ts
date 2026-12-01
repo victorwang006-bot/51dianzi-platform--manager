@@ -1,4 +1,4 @@
-import { fields, mapGrid, suggestMapping, type Draft, type Payload } from "../channelInventory/import";
+import { emptyDraft, fields, mapGrid, suggestMapping, type Draft, type Payload } from "../channelInventory/import";
 import { inventoryRequestId } from "../channelInventory/management";
 import type { BatchEntry } from "../channelInventory/queue";
 
@@ -17,7 +17,38 @@ export type Confirmation = ConfirmationDto;
 export type HistoryDetail = CustomerUploadHistoryOutputs["channelInventory.customerUploadHistoryGet"];
 export const historyStates: Record<HistoryState, string> = { pending_parse: "待解析", parsing: "解析中", awaiting_confirmation: "待确认", partially_imported: "部分入库", imported: "已入库", parse_failed: "解析失败", cancelled: "已取消" };
 export type HistorySession = { historyId: string; revision: number; versionId?: string; originalFile: HistoryFile; confirmationId?: string; prepareRequestId: string; sourceExclusions?: { logicalRowId: string; reason: string; sourceRefs: SourceRef[] }[]; globalResolutions?: { issueId: string; resolution: string }[]; otherSheetCount?: number; sourceScopeConfirmed?: boolean };
-export type ReviewRow = { row: number; draft: Draft; rowId: string; logicalRowId: string; sourceRefs: SourceRef[]; issues: HistoryIssue[] };
+export type FormulaCandidate = { column: number; cell: string; value: string | number | null; status: "cached" | "missing" | "error" };
+export type ReviewRow = { row: number; draft: Draft; rowId: string; logicalRowId: string; sourceRefs: SourceRef[]; issues: HistoryIssue[]; formulaCandidates?: FormulaCandidate[] };
+/** Preview only: never compute a formula, follow an external link, or change source cells/hash. */
+export function formulaCacheCandidate(value: unknown, type?: unknown, rawXml?: unknown): Pick<FormulaCandidate, "value" | "status"> {
+  const xml = typeof rawXml === "string" ? rawXml : null;
+  if (type === "e" || (xml && /\bt=["']e["']/.test(xml)) || (typeof value === "string" && /^#(?:N\/A|REF!|VALUE!|DIV\/0!|NAME\?|NUM!|NULL!|SPILL!|CALC!|ERROR)/i.test(value.trim()))) return { value: null, status: "error" };
+  // Some spreadsheet readers synthesize zero for a formula without <v>.
+  if ((xml !== null && !/<v\b[^>]*>\s*[^<\s][\s\S]*?<\/v>/.test(xml)) || value == null || (typeof value === "string" && !value.trim())) return { value: null, status: "missing" };
+  if (typeof value === "number" && Number.isFinite(value)) return { value, status: "cached" };
+  if (typeof value === "string") return { value, status: "cached" };
+  if (typeof value === "boolean") return { value: String(value), status: "cached" };
+  return { value: null, status: "missing" };
+}
+export function originalRowPreview(row: OriginalSheets[number]["rows"][number]) {
+  const cells = [...row.cells]; const formulaCandidates: FormulaCandidate[] = [];
+  try {
+    const stored = JSON.parse(row.originalContent);
+    if (stored?.rowNumber !== row.rowNumber || !Array.isArray(stored.evidence)) return { cells, formulaCandidates };
+    const seen = new Set<number>();
+    for (const entry of stored.evidence) {
+      const address = typeof entry?.cell === "string" ? /^([A-Z]+)([1-9]\d*)$/.exec(entry.cell) : null;
+      if (!address || Number(address[2]) !== row.rowNumber) continue;
+      let column = 0; for (const char of address[1]) column = column * 26 + char.charCodeAt(0) - 64; column -= 1;
+      if (column >= 40 || seen.has(column)) continue;
+      seen.add(column);
+      if (!(entry.formulaPresent || entry.formula || entry.arrayFormula || (typeof entry.rawXml === "string" && /<f\b/.test(entry.rawXml)))) continue;
+      const candidate = { column, cell: entry.cell, ...formulaCacheCandidate(entry.value, entry.type, entry.rawXml) };
+      cells[column] = candidate.value; formulaCandidates.push(candidate);
+    }
+  } catch { /* Legacy plain-text evidence has no recoverable cache; keep original nulls. */ }
+  return { cells, formulaCandidates };
+}
 export function canonicalConfirmationPayload(value: unknown): ConfirmationEntry["payload"] {
   if (!value || typeof value !== "object" || !("currency" in value) || value.currency !== "CNY") throw new Error("服务端冻结payload缺少明确币种。");
   return createCustomerMaterialSchema.extend({ channelId: z.number().int().safe().positive() }).parse(value);
@@ -49,9 +80,22 @@ export function savePrivateFile(data: Parameters<typeof downloadedFile>[0]) {
 }
 export function candidateDraft(candidate: Candidate): Draft { return { partNumber: candidate.partNumber ?? "", brand: candidate.brand ?? "", qty: candidate.qty == null ? "" : String(candidate.qty), price: candidate.price ?? "", currency: candidate.currency ?? "", dateCode: candidate.dateCode ?? "", taxIncluded: candidate.taxIncluded == null ? "unknown" : String(candidate.taxIncluded), leadTime: candidate.leadTime ?? "", note: candidate.note ?? "" }; }
 export function resultReview(version: Version): ReviewRow[] { return version.rows.map((r, i) => ({ row: i + 2, draft: { ...candidateDraft(r.candidate), ...(r.issues.some(issue => issue.field === "source" && !issue.resolved) ? { sourceIssue: r.issues.filter(issue => issue.field === "source" && !issue.resolved).map(issue => issue.message).join("；") } : {}) }, rowId: r.rowId, logicalRowId: r.logicalRowId, sourceRefs: r.sourceRefs, issues: r.issues })); }
-export function originalReview(manifest: OriginalSheets): ReviewRow[] {
-  const sheet = manifest[0]; if (!sheet) throw new Error("服务端没有原工作表证据，不能按索引猜行。");
-  return sheet.rows.filter(r => r.rowNumber > 1).map(r => ({ row: r.rowNumber, draft: {} as Draft, rowId: uuid(), logicalRowId: uuid(), sourceRefs: [{ sheetIndex: sheet.sheetIndex, sheetName: sheet.sheetName, rowNumber: r.rowNumber, originalRowHash: r.originalRowHash }], issues: [] }));
+export function originalReview(manifest: OriginalSheets, scope: "first" | "all" | readonly number[] = "first"): ReviewRow[] {
+  if (!manifest.length) throw new Error("服务端没有原工作表证据，不能按索引猜行。");
+  const sheets = scope === "first" ? manifest.slice(0, 1) : scope === "all" ? manifest : manifest.filter(sheet => scope.includes(sheet.sheetIndex));
+  if (!sheets.length || (Array.isArray(scope) && (new Set(scope).size !== scope.length || scope.some(index => !manifest.some(sheet => sheet.sheetIndex === index))))) throw new Error("原工作表范围无效，不能猜测来源。");
+  return sheets.flatMap(sheet => {
+    const header = originalRowPreview(sheet.rows.find(row => row.rowNumber === 1) ?? { rowNumber: 1, cells: [], originalContent: "", originalRowHash: "" }).cells;
+    const mapping = suggestMapping(header.map(String));
+    fields.forEach(field => { if (header.filter(value => suggestMapping([value])[field.key] === 0).length > 1) mapping[field.key] = -1; });
+    return sheet.rows.filter(r => r.rowNumber > 1).map(r => {
+      const preview = originalRowPreview(r);
+      const draft = mapGrid([header, preview.cells], mapping, [header, preview.cells])[0]?.draft ?? { ...emptyDraft };
+      if (mapping.currency < 0 || !String(preview.cells[mapping.currency] ?? "").trim()) draft.currency = "";
+      // Local formula confirmation is deliberately not a server issue UUID.
+      return { row: r.rowNumber, draft, rowId: uuid(), logicalRowId: uuid(), sourceRefs: [{ sheetIndex: sheet.sheetIndex, sheetName: sheet.sheetName, rowNumber: r.rowNumber, originalRowHash: r.originalRowHash }], issues: [], formulaCandidates: preview.formulaCandidates };
+    });
+  });
 }
 export function recoveryEntries(confirmation: Pick<Confirmation, "confirmationId" | "batchRequestId" | "batch" | "entries">): (BatchEntry & { uploadBatchId: number })[] {
   if (!isUUID(confirmation.batchRequestId) || !confirmation.batch?.id || !confirmation.entries.length) throw new Error("服务端确认批次尚未完整持久化，请核实原批次，不能新建。");
