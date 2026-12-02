@@ -90,6 +90,7 @@ export const ADMIN_WORKBENCH_NAVIGATION_GROUPS: readonly AdminWorkbenchNavigatio
         "/reviews",
         "/portal-users",
         "/analytics",
+        "/operations/finance",
       ],
     },
     {
@@ -164,6 +165,7 @@ const NAVIGATION_LABEL_BY_PATH: Readonly<Record<string, string>> = {
   "/reviews": "评价管理",
   "/portal-users": "平台用户",
   "/analytics": "运营数据",
+  "/operations/finance": "财务管理",
   "/staff": "员工与权限",
   "/workbench/company-info": "公司信息",
   "/workbench/user-records": "员工操作记录",

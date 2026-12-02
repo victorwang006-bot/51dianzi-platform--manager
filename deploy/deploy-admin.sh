@@ -159,6 +159,11 @@ node "$REL/scripts/apply-competitor-material-policy.mjs" \
 install -o root -g root -m 0700 "$REL/scripts/rollback-admin.sh" \
   /opt/config/dianzi51-admin/rollback-admin.sh
 
+echo "=== 4n. 执行财务记录与员工权益固定增量迁移（不创建业务数据或授权）==="
+test -f "$REL/scripts/apply-finance-equity-schema.mjs" || { echo "FAIL: 缺少财务权益迁移脚本"; exit 1; }
+node "$REL/scripts/apply-finance-equity-schema.mjs" \
+  --apply --from-ecosystem-config "$ECO"
+
 echo "=== 5. 原子切换软链 ==="
 # 子域形态下两个软链指向同一 release：
 # LINK 供 PM2 进程与 /uploads/ alias 使用，SUBLINK 供 Nginx 静态根使用

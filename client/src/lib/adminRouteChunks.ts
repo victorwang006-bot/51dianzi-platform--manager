@@ -16,6 +16,7 @@ const pageLoaders = {
   organization: () => import("@/pages/Organization"),
   orders: () => import("@/pages/Orders"),
   profile: () => import("@/pages/Profile"),
+  operationsFinance: () => import("@/pages/OperationsFinance"),
   exceptionLogs: () => import("@/pages/ExceptionLogs"),
   reviews: () => import("@/pages/Reviews"),
   analytics: () => import("@/pages/Analytics"),
@@ -37,6 +38,7 @@ export const LazyStaff = lazy(pageLoaders.staff);
 export const LazyOrganization = lazy(pageLoaders.organization);
 export const LazyOrders = lazy(pageLoaders.orders);
 export const LazyProfile = lazy(pageLoaders.profile);
+export const LazyOperationsFinance = lazy(pageLoaders.operationsFinance);
 export const LazyExceptionLogs = lazy(pageLoaders.exceptionLogs);
 export const LazyReviews = lazy(pageLoaders.reviews);
 export const LazyAnalytics = lazy(pageLoaders.analytics);
@@ -58,6 +60,7 @@ export type AdminNavigationChunk =
   | "organization"
   | "orders"
   | "profile"
+  | "operationsFinance"
   | "exceptionLogs"
   | "reviews"
   | "analytics"

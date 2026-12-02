@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => {
-  const user = { id: 101, username: "alice", openId: "local:101", hasNativeAdminAccount: true, loginMethod: "password" as string | null };
+  const user = { id: 101, role: "admin", username: "alice", openId: "local:101", hasNativeAdminAccount: true, loginMethod: "password" as string | null };
   const profile = { username: "alice", displayName: "本人甲", email: "alice@example.test", phone: "13800138000", adminRole: "auditor", phoneBinding: "legacy_unverified" };
   const performance = {
     status: "available", month: "2026-11", currency: "CNY", currencyLabel: "人民币（按订单原税务口径）", timezone: "Asia/Shanghai",
@@ -17,6 +17,7 @@ const state = vi.hoisted(() => {
   return {
     user: user as typeof user | null, profile, performance, authError: null as Error | null,
     refresh: vi.fn(), logout: vi.fn(), navigate: vi.fn(), success: vi.fn(),
+    financeRpc: { mine: { query: vi.fn() } },
     rpc: { profile: { query: vi.fn() }, updateProfile: { mutate: vi.fn() }, changePassword: { mutate: vi.fn() },
       requestPhoneCode: { mutate: vi.fn() }, bindPhone: { mutate: vi.fn() },
       businessCompanies: { query: vi.fn() }, performance: { query: vi.fn() }, commission: { query: vi.fn() } },
@@ -24,7 +25,7 @@ const state = vi.hoisted(() => {
 });
 vi.mock("@/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: state.user, loading: false, error: state.authError,
   refresh: state.refresh, logout: state.logout }) }));
-vi.mock("@/lib/trpc", () => ({ trpc: { useUtils: () => ({ client: { personalCenter: state.rpc } }) } }));
+vi.mock("@/lib/trpc", () => ({ trpc: { useUtils: () => ({ client: { personalCenter: state.rpc, financeEquity: state.financeRpc } }) } }));
 vi.mock("@/components/DashboardLayout", () => ({ default: ({ children }: { children: React.ReactNode }) =>
   createElement("div", { "data-dashboard-layout": true }, createElement("nav", { "aria-label": "面包屑" }, "Dashboard / 个人中心"), children) }));
 vi.mock("wouter", () => ({ useLocation: () => ["/profile", state.navigate] }));
@@ -89,13 +90,14 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 function secondSubject() {
-  state.user = { id: 202, username: "bob", openId: "local:202", hasNativeAdminAccount: true, loginMethod: "password" };
+  state.user = { id: 202, role: "admin", username: "bob", openId: "local:202", hasNativeAdminAccount: true, loginMethod: "password" };
 }
 
 beforeEach(async () => {
   vi.clearAllMocks();
   Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true });
-  state.user = { id: 101, username: "alice", openId: "local:101", hasNativeAdminAccount: true, loginMethod: "password" };
+  window.history.replaceState(null, "", "/profile");
+  state.user = { id: 101, role: "admin", username: "alice", openId: "local:101", hasNativeAdminAccount: true, loginMethod: "password" };
   state.authError = null;
   state.refresh.mockResolvedValue({ data: state.user, error: null });
   state.logout.mockResolvedValue(undefined);
@@ -110,6 +112,7 @@ beforeEach(async () => {
   state.rpc.businessCompanies.query.mockResolvedValue([{ merchantId: 601, label: "合成测试授权公司" }]);
   state.rpc.commission.query.mockImplementation(async (value: { month: string }) => ({ status: "unavailable", month: value.month,
     amount: null, currency: "CNY", reason: "提成来源尚未配置" }));
+  state.financeRpc.mine.query.mockImplementation(async (value: { year: number }) => ({ year: value.year, actorId: state.user?.id, payroll: [], allocations: [], payments: [], pending: true }));
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   container = document.createElement("div");
   document.body.append(container);
@@ -124,8 +127,8 @@ afterEach(async () => {
 });
 
 describe("Profile native self-service UI", () => {
-  it("shows two compact tabs, source-only identity fields and edits only permitted profile fields", async () => {
-    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
+  it("shows three compact tabs, source-only identity fields and edits only permitted profile fields", async () => {
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(3);
     expect(button("个人资料").getAttribute("aria-selected")).toBe("true");
     expect(container.querySelectorAll(".pc-details")).toHaveLength(1);
     expect(text()).toContain("审计人员");
@@ -334,17 +337,37 @@ describe("Profile native self-service UI", () => {
     expect(input("pc-old-password")?.value).toBe("");
   });
 
-  it("supports two-tab arrow, Home and End navigation with matching panels and focus", async () => {
+  it("supports three-tab arrow, Home and End navigation with matching panels and focus", async () => {
     await key(button("个人资料"), "ArrowLeft");
-    expect(button("业绩与提成").getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(button("业绩与提成"));
-    expect(document.querySelector('[role="tabpanel"]')?.getAttribute("aria-labelledby")).toBe("pc-tab-performance");
-    await key(button("业绩与提成"), "ArrowRight");
+    expect(button("权益").getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(button("权益"));
+    expect(document.querySelector('[role="tabpanel"]')?.getAttribute("aria-labelledby")).toBe("pc-tab-equity");
+    expect(state.financeRpc.mine.query).toHaveBeenCalledOnce();
+    await key(button("权益"), "ArrowRight");
     expect(button("个人资料").getAttribute("aria-selected")).toBe("true");
     await key(button("个人资料"), "End");
+    expect(document.activeElement).toBe(button("权益"));
+    await key(button("权益"), "ArrowLeft");
     expect(document.activeElement).toBe(button("业绩与提成"));
     await key(button("业绩与提成"), "Home");
     expect(document.activeElement).toBe(button("个人资料"));
+  });
+
+  it("restores only a legal single equity query-tab through the original session panel", async () => {
+    await act(async () => {
+      window.history.replaceState(null, "", "/profile?tab=equity");
+      window.dispatchEvent(new Event("replaceState"));
+    });
+    await settle();
+    expect(button("权益").getAttribute("aria-selected")).toBe("true");
+    expect(state.financeRpc.mine.query).toHaveBeenCalledOnce();
+    expect(state.rpc.performance.query).not.toHaveBeenCalled();
+    await act(async () => {
+      window.history.replaceState(null, "", "/profile?tab=equity&tab=profile");
+      window.dispatchEvent(new Event("replaceState"));
+    });
+    await settle();
+    expect(button("个人资料").getAttribute("aria-selected")).toBe("true");
   });
 
   it("uses a titled native portal dialog with initial focus, Tab trapping, Escape and close focus restoration", async () => {

@@ -1,0 +1,33 @@
+.fc-finance, .pc-equity { color: #26364b; font-size: 13px; line-height: 1.55; }
+.fc-finance button, .pc-equity button, .fc-finance input, .pc-equity input, .fc-finance select, .pc-equity select { font-size: 13px; min-height: 34px; }
+.fc-finance input, .pc-equity input, .fc-finance select, .pc-equity select { height: 34px; }
+.fc-finance input[type="checkbox"], .pc-equity input[type="checkbox"] { height: 15px; min-height: 15px; width: 15px; accent-color: #1766bd; }
+.fc-finance select, .pc-equity select, .fc-finance textarea { border: 1px solid #d9e2ef; border-radius: 6px; padding: 5px 9px; background: #fff; }
+.fc-finance textarea { min-height: 68px; width: 100%; font-size: 13px; }
+.fc-finance h1, .fc-finance h2, .pc-equity h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.fc-finance .fc-toolbar, .pc-equity .fc-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.fc-finance .fc-toolbar input, .pc-equity .fc-toolbar input { width: 110px; }
+.fc-finance .fc-toolbar .fc-spacer, .pc-equity .fc-toolbar .fc-spacer { flex: 1; }
+.fc-finance .fc-tabs { display: flex; gap: 4px; padding: 5px; border: 1px solid #d9e2ef; border-radius: 7px; margin-bottom: 12px; background: #f4f8fe; overflow-x: auto; }
+.fc-finance .fc-tabs button { white-space: nowrap; padding: 5px 14px; border-radius: 5px; }
+.fc-finance .fc-tabs button[aria-selected="true"] { color: #1766bd; background: #fff; box-shadow: 0 1px 4px #10294c14; font-weight: 600; }
+.fc-finance .fc-card, .pc-equity .fc-card { border: 1px solid #dce5f0; box-shadow: none; border-radius: 8px; margin-bottom: 12px; padding: 14px; background: #fff; }
+.fc-finance .fc-grid, .pc-equity .fc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.fc-finance .fc-stat, .pc-equity .fc-stat { background: #f5f9ff; border: 1px solid #e3ecf8; padding: 12px; border-radius: 6px; }
+.fc-finance .fc-stat strong, .pc-equity .fc-stat strong { display: block; font-size: 20px; color: #155caa; font-variant-numeric: tabular-nums; }
+.fc-finance .fc-muted, .pc-equity .fc-muted { color: #64758b; font-size: 12px; }
+.fc-finance .fc-note, .pc-equity .fc-note { padding: 10px 12px; background: #f2f7ff; border-left: 3px solid #8eb8ee; margin: 10px 0; }
+.fc-finance .fc-error, .pc-equity .fc-error { padding: 10px; color: #a22c2c; background: #fff5f5; margin: 10px 0; border: 1px solid #f0dada; border-radius: 5px; }
+.fc-finance .fc-table-wrap, .pc-equity .fc-table-wrap { overflow-x: auto; margin-top: 12px; }
+.fc-finance table, .pc-equity table { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+.fc-finance th, .pc-equity th { background: #f4f7fc; color: #596b83; font-weight: 500; }
+.fc-finance th, .fc-finance td, .pc-equity th, .pc-equity td { border-bottom: 1px solid #e6ecf4; padding: 8px 10px; text-align: left; }
+.fc-finance .fc-number, .pc-equity .fc-number { text-align: right; font-variant-numeric: tabular-nums; }
+.fc-finance .fc-actions, .pc-equity .fc-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.fc-finance .fc-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.fc-finance .fc-field { display: flex; flex-direction: column; gap: 5px; }
+.fc-finance .fc-wide { grid-column: 1 / -1; }
+.fc-finance .fc-status, .pc-equity .fc-status { border-radius: 4px; padding: 2px 6px; background: #eef4fd; color: #27639e; }
+.fc-finance.fc-dialog { max-height: 85vh; overflow-y: auto; }
+.fc-finance .fc-check { border-bottom: 1px solid #e3eaf4; padding: 10px 0; }
+@media (max-width: 600px) { .fc-finance .fc-fields { grid-template-columns: 1fr; } }

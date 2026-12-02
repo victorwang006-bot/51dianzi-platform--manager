@@ -100,16 +100,16 @@ describe("客户需求旧链接兼容，不产生独立菜单", () => {
 });
 
 describe("平台运营三级展示分组", () => {
-  it("三组覆盖八个真实叶子且保留原对象，不混入销售订单或重复条目", () => {
+  it("三组覆盖九个真实叶子且保留原对象，不混入销售订单或重复条目", () => {
     const entries = groupAdminOperationsNavigationItems([...items, ...items].reverse());
     expect(entries.map(entry => entry.kind === "group" ? [entry.id, entry.label, entry.items.map(item => item.path)] : []))
       .toEqual([
         ["basic-data", "基础资料", ["/merchants", "/materials", "/portal-users"]],
-        ["transactions-services", "交易与服务", ["/orders", "/messages", "/reviews"]],
+        ["transactions-services", "交易与服务", ["/orders", "/messages", "/reviews", "/operations/finance"]],
         ["data-monitoring", "数据与监控", ["/analytics", "/exception-logs"]],
       ]);
     const leaves = entries.flatMap(entry => entry.kind === "group" ? entry.items : [entry.item]);
-    expect(new Set(leaves.map(item => item.path)).size).toBe(8);
+    expect(new Set(leaves.map(item => item.path)).size).toBe(9);
     for (const item of leaves) expect(item).toBe(items.find(original => original.path === item.path));
     expect(leaves.map(item => item.path)).not.toContain("/workbench/orders");
   });
@@ -193,6 +193,7 @@ describe("正式后台顶部工作区菜单", () => {
       "/reviews",
       "/portal-users",
       "/analytics",
+      "/operations/finance",
       "/exception-logs",
     ]);
     expect(groups[1].items.map(item => item.path)).toEqual(["/profile"]);

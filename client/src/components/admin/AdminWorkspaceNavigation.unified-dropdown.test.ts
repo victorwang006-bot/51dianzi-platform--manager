@@ -8,7 +8,7 @@ import { ADMIN_WORKBENCH_NAVIGATION_GROUPS, getAdminWorkbenchNavigationRoute } f
 const items = ADMIN_WORKBENCH_NAVIGATION_GROUPS.flatMap(g => g.paths).map(path => Object.freeze({ path, label: getAdminWorkbenchNavigationRoute(path)?.label ?? path, chunk: path, merchantContext: Object.freeze({ merchantId: 31 }) }));
 type Item = typeof items[number];
 const management = { "procurement-management": ["/workbench/procurement-demands", "/workbench/procurement-orders"] };
-const operations = { "basic-data": ["/merchants", "/materials", "/portal-users"], "transactions-services": ["/orders", "/messages", "/reviews"], "data-monitoring": ["/analytics", "/exception-logs"] };
+const operations = { "basic-data": ["/merchants", "/materials", "/portal-users"], "transactions-services": ["/orders", "/messages", "/reviews", "/operations/finance"], "data-monitoring": ["/analytics", "/exception-logs"] };
 let host: HTMLDivElement, root: Root;
 const onNavigate = vi.fn(), onPreload = vi.fn();
 beforeEach(() => { Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true }); Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true }); Object.defineProperty(window, "innerHeight", { value: 800, configurable: true }); onNavigate.mockReset(); onPreload.mockReset(); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
@@ -90,7 +90,7 @@ describe("20261113 一级管理下拉与运营三级提醒", () => {
   });
   it("运营原三级键盘进入、返回、Escape及移动返回不变", async () => {
     await render("/messages"); await key("operations", "ArrowDown"); expect(document.activeElement).toBe(button("group:basic-data")); await key("group:basic-data", "ArrowDown"); await key("group:transactions-services", "ArrowRight"); expect(document.activeElement).toBe(button("/orders"));
-    await key("/orders", "End"); expect(document.activeElement).toBe(button("/reviews")); await key("/reviews", "ArrowLeft"); expect(document.activeElement).toBe(button("group:transactions-services")); await key("group:transactions-services", "Escape"); expect(document.activeElement).toBe(button("operations"));
+    await key("/orders", "End"); expect(document.activeElement).toBe(button("/operations/finance")); await key("/operations/finance", "ArrowLeft"); expect(document.activeElement).toBe(button("group:transactions-services")); await key("group:transactions-services", "Escape"); expect(document.activeElement).toBe(button("operations"));
     Object.defineProperty(window, "innerWidth", { value: 390, configurable: true }); await click("operations"); await click("group:data-monitoring"); expect(panel()?.hidden).toBe(true); expect(panel(3)).not.toBeNull();
     await act(async () => panel(3)!.querySelector<HTMLButtonElement>('[data-workspace-dropdown="back"]')!.click()); expect(panel(3)).toBeNull(); expect(panel()?.hidden).toBe(false); expect(document.activeElement).toBe(button("group:data-monitoring"));
   });

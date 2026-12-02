@@ -1,0 +1,527 @@
+import { z } from "zod";
+
+/** 独立平台账套；任何 merchant/BFF identity 都不属于此服务域。金额单位一律整数分。 */
+export const FINANCE_EQUITY_COMPANY_ID = "51dianzi-platform" as const;
+export const FINANCE_EQUITY_COMPANY_NAME = "51电子平台";
+export const MONEY_LIMIT = 9_000_000_000_000;
+export const financeMoneySchema = z.number().int().min(0).max(MONEY_LIMIT);
+export const financeSignedMoneySchema = z
+  .number()
+  .int()
+  .min(-MONEY_LIMIT)
+  .max(MONEY_LIMIT);
+export const financeYearSchema = z.number().int().min(2000).max(2100);
+const id = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(/^[A-Za-z0-9_.:-]+$/);
+const employeeId = z.number().int().positive().max(2147483647);
+const text = z.string().trim().min(1).max(2000);
+const date = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine(v => {
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.valueOf()) && d.toISOString().slice(0, 10) === v;
+  }, "无效日期");
+const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+export const financeEntryKindSchema = z.enum([
+  "income",
+  "salesCost",
+  "payroll",
+  "expense",
+  "incomeTax",
+  "otherIncome",
+  "otherExpense",
+  "profitShare",
+  "asset",
+  "deposit",
+  "prepayment",
+]);
+export const financeEntryInputSchema = z
+  .object({
+    kind: financeEntryKindSchema,
+    period,
+    amountCents: financeMoneySchema,
+    description: text,
+    proof: text,
+    sourceKey: id,
+    /** 现金按公司账套实际收付金额：工资为公司gross+employer成本口径，不是个人net。 */
+    paidCents: financeMoneySchema.default(0),
+    paidDate: date.optional(),
+    beneficiaryId: employeeId.optional(),
+    grossCents: financeMoneySchema.optional(),
+    commissionCents: financeMoneySchema.optional(),
+    employerCostCents: financeMoneySchema.optional(),
+    taxCents: financeMoneySchema.optional(),
+    personalDeductionsCents: financeMoneySchema.optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.paidCents > v.amountCents || (v.paidCents > 0 && !v.paidDate))
+      ctx.addIssue({
+        code: "custom",
+        message: "实际收付不得超过单据金额，非零必须有paidDate",
+      });
+    const payrollFields = [
+      v.grossCents,
+      v.commissionCents,
+      v.employerCostCents,
+      v.taxCents,
+      v.personalDeductionsCents,
+    ];
+    if (v.kind !== "payroll") {
+      if (
+        v.beneficiaryId !== undefined ||
+        payrollFields.some(x => x !== undefined)
+      )
+        ctx.addIssue({ code: "custom", message: "非工资单不得携带工资字段" });
+      return;
+    }
+    if (!v.beneficiaryId || payrollFields.some(x => x === undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "工资须包含真实员工、gross、commission、employerCost、tax、personalDeductions",
+      });
+      return;
+    }
+    if (
+      BigInt(v.amountCents) !==
+      BigInt(v.grossCents!) + BigInt(v.employerCostCents!)
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "工资公司成本=税前工资+雇主成本",
+      });
+    if (v.commissionCents! > v.grossCents!)
+      ctx.addIssue({
+        code: "custom",
+        message: "提成为gross子项，不得重复计入",
+      });
+    if (
+      BigInt(v.taxCents!) + BigInt(v.personalDeductionsCents!) >
+      BigInt(v.grossCents!)
+    )
+      ctx.addIssue({ code: "custom", message: "个人净工资不得为负" });
+  });
+export type FinanceEntryInput = z.infer<typeof financeEntryInputSchema>;
+export const financeWorkflowSchema = z
+  .object({
+    status: z.enum(["draft", "review", "confirmed"]),
+    createdBy: employeeId,
+    lastEditedBy: employeeId,
+    submittedBy: employeeId.optional(),
+    reviewedBy: employeeId.optional(),
+    createdAt: dateTime(),
+    updatedAt: dateTime(),
+    submittedAt: dateTime().optional(),
+    reviewedAt: dateTime().optional(),
+    returnReason: text.optional(),
+  })
+  .strict();
+function dateTime() {
+  return z.string().datetime();
+}
+export type FinanceWorkflow = z.infer<typeof financeWorkflowSchema>;
+export const financeEntrySchema = z
+  .object({
+    id,
+    version: z.number().int().positive(),
+    replacesId: id.optional(),
+    supersededBy: id.optional(),
+    correctionReason: text.optional(),
+    data: financeEntryInputSchema,
+    workflow: financeWorkflowSchema,
+  })
+  .strict();
+export type FinanceEntry = z.infer<typeof financeEntrySchema>;
+export const FINANCE_CHECKS = [
+  "income",
+  "salesCost",
+  "payroll",
+  "expense",
+  "tax",
+  "cash",
+  "profitShare",
+] as const;
+export const financeChecklistSchema = z
+  .object({
+    income: z.literal(true),
+    salesCost: z.literal(true),
+    payroll: z.literal(true),
+    expense: z.literal(true),
+    tax: z.literal(true),
+    cash: z.literal(true),
+    profitShare: z.literal(true),
+  })
+  .strict();
+export const financeCertificationInputSchema = z
+  .object({
+    checks: financeChecklistSchema,
+    description: text,
+    proof: text,
+    taxNote: text,
+    correctionReason: text.optional(),
+  })
+  .strict();
+export const financeProfitSchema = z
+  .object({
+    income: financeMoneySchema,
+    salesCost: financeMoneySchema,
+    payroll: financeMoneySchema,
+    expense: financeMoneySchema,
+    incomeTax: financeMoneySchema,
+    otherIncome: financeMoneySchema,
+    otherExpense: financeMoneySchema,
+    profitShare: financeMoneySchema,
+    netProfitCents: financeSignedMoneySchema,
+    distributionBaseCents: financeSignedMoneySchema,
+    poolCents: financeMoneySchema,
+  })
+  .strict();
+export type FinanceProfit = z.infer<typeof financeProfitSchema>;
+export const financeCertificationSchema = z
+  .object({
+    id,
+    version: z.number().int().positive(),
+    input: financeCertificationInputSchema,
+    snapshot: z
+      .object({
+        year: financeYearSchema,
+        entries: z.array(financeEntrySchema).max(5000),
+        profit: financeProfitSchema,
+      })
+      .strict(),
+    snapshotHash: z.string().regex(/^[a-f0-9]{64}$/),
+    stale: z.boolean(),
+    workflow: financeWorkflowSchema,
+  })
+  .strict();
+export type FinanceCertification = z.infer<typeof financeCertificationSchema>;
+export const financeEmployeeSchema = z
+  .object({
+    id: employeeId,
+    name: z.string().max(128),
+    status: z.enum(["active", "disabled", "locked", "archived"]),
+  })
+  .strict();
+export type FinanceEmployee = z.infer<typeof financeEmployeeSchema>;
+export const financePerformanceRowSchema = z
+  .object({
+    adminUserId: employeeId,
+    performance: financeMoneySchema,
+    eligible: z.boolean(),
+    evidence: text,
+  })
+  .strict();
+export const financePerformanceInputSchema = z
+  .object({
+    rows: z.array(financePerformanceRowSchema).min(1).max(5000),
+    rosterComplete: z.literal(true),
+    annualScopeConfirmed: z.literal(true),
+    description: text,
+    proof: text,
+    correctionReason: text.optional(),
+  })
+  .strict();
+export const financePerformanceSchema = z
+  .object({
+    id,
+    version: z.number().int().positive(),
+    input: financePerformanceInputSchema,
+    roster: z.array(financeEmployeeSchema).max(5000),
+    snapshotHash: z.string().regex(/^[a-f0-9]{64}$/),
+    stale: z.boolean(),
+    workflow: financeWorkflowSchema,
+  })
+  .strict();
+export type FinancePerformance = z.infer<typeof financePerformanceSchema>;
+export const financeAllocationRowSchema = z
+  .object({
+    adminUserId: employeeId,
+    name: z.string().max(128),
+    performance: financeMoneySchema,
+    eligible: z.boolean(),
+    grossCents: financeMoneySchema,
+  })
+  .strict();
+export const financeAllocationSchema = z
+  .object({
+    id,
+    version: z.number().int().positive(),
+    certificationId: id,
+    certificationHash: z.string().length(64),
+    performanceId: id,
+    performanceHash: z.string().length(64),
+    snapshot: z
+      .object({
+        year: financeYearSchema,
+        distributionBaseCents: financeSignedMoneySchema,
+        poolCents: financeMoneySchema,
+        totalPerformance: financeMoneySchema,
+        rows: z.array(financeAllocationRowSchema).max(5000),
+      })
+      .strict(),
+    snapshotHash: z.string().regex(/^[a-f0-9]{64}$/),
+    stale: z.boolean(),
+    description: text,
+    correctionReason: text.optional(),
+    workflow: financeWorkflowSchema,
+  })
+  .strict();
+export type FinanceAllocation = z.infer<typeof financeAllocationSchema>;
+export const financePaymentInputSchema = z
+  .object({
+    allocationId: id,
+    adminUserId: employeeId,
+    grossCents: financeMoneySchema.refine(x => x > 0),
+    taxCents: financeMoneySchema,
+    paidDate: date,
+    sourceKey: id,
+    description: text,
+    proof: text,
+  })
+  .strict()
+  .refine(x => x.taxCents <= x.grossCents, "tax不得超过gross");
+export const financePaymentSchema = z
+  .object({
+    id,
+    data: financePaymentInputSchema,
+    netCents: financeMoneySchema,
+    workflow: financeWorkflowSchema,
+  })
+  .strict();
+export type FinancePayment = z.infer<typeof financePaymentSchema>;
+export const financeTemplateSchema = z
+  .object({
+    id,
+    name: z.string().trim().min(1).max(128),
+    entry: financeEntryInputSchema,
+    active: z.boolean(),
+  })
+  .strict();
+export type FinanceTemplate = z.infer<typeof financeTemplateSchema>;
+export const financeYearStateSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    year: financeYearSchema,
+    entries: z.array(financeEntrySchema).max(5000),
+    templates: z.array(financeTemplateSchema).max(100),
+    certifications: z.array(financeCertificationSchema).max(50),
+    performanceRecords: z.array(financePerformanceSchema).max(50),
+    allocationRecords: z.array(financeAllocationSchema).max(50),
+    payments: z.array(financePaymentSchema).max(5000),
+  })
+  .strict();
+export type FinanceYearState = z.infer<typeof financeYearStateSchema>;
+export const financeEquityActionSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("entry.save"),
+      id: id.optional(),
+      data: financeEntryInputSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("entry.correct"),
+      id,
+      reason: text,
+      data: financeEntryInputSchema,
+    })
+    .strict(),
+  z.object({ type: z.literal("entry.submit"), id }).strict(),
+  z.object({ type: z.literal("entry.approve"), id }).strict(),
+  z.object({ type: z.literal("entry.return"), id, reason: text }).strict(),
+  z
+    .object({
+      type: z.literal("entry.import"),
+      rows: z.array(financeEntryInputSchema).min(1).max(500),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("template.save"),
+      id: id.optional(),
+      name: z.string().trim().min(1).max(128),
+      entry: financeEntryInputSchema,
+      active: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("template.generate"),
+      month: z.number().int().min(1).max(12),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("year.save"),
+      data: financeCertificationInputSchema,
+    })
+    .strict(),
+  z.object({ type: z.literal("year.submit"), id }).strict(),
+  z.object({ type: z.literal("year.approve"), id }).strict(),
+  z.object({ type: z.literal("year.return"), id, reason: text }).strict(),
+  z
+    .object({
+      type: z.literal("performance.save"),
+      data: financePerformanceInputSchema,
+    })
+    .strict(),
+  z.object({ type: z.literal("performance.submit"), id }).strict(),
+  z.object({ type: z.literal("performance.approve"), id }).strict(),
+  z
+    .object({ type: z.literal("performance.return"), id, reason: text })
+    .strict(),
+  z
+    .object({
+      type: z.literal("allocation.save"),
+      description: text,
+      correctionReason: text.optional(),
+    })
+    .strict(),
+  z.object({ type: z.literal("allocation.submit"), id }).strict(),
+  z.object({ type: z.literal("allocation.approve"), id }).strict(),
+  z.object({ type: z.literal("allocation.return"), id, reason: text }).strict(),
+  z
+    .object({
+      type: z.literal("payment.save"),
+      id: id.optional(),
+      data: financePaymentInputSchema,
+    })
+    .strict(),
+  z.object({ type: z.literal("payment.submit"), id }).strict(),
+  z.object({ type: z.literal("payment.approve"), id }).strict(),
+  z.object({ type: z.literal("payment.return"), id, reason: text }).strict(),
+]);
+export type FinanceEquityAction = z.infer<typeof financeEquityActionSchema>;
+export const financeEquityQuerySchema = z
+  .object({ year: financeYearSchema })
+  .strict();
+export const financeEquityMutationSchema = z
+  .object({
+    year: financeYearSchema,
+    expectedRevision: z.number().int().min(0).max(4294967294),
+    requestId: z
+      .string()
+      .min(16)
+      .max(64)
+      .regex(/^[A-Za-z0-9_-]+$/),
+    action: financeEquityActionSchema,
+  })
+  .strict();
+export type FinanceEquityMutation = z.infer<typeof financeEquityMutationSchema>;
+export const financeEquityGrantSchema = z
+  .object({
+    adminUserId: employeeId,
+    canWrite: z.boolean(),
+    canReview: z.boolean(),
+    requestId: z
+      .string()
+      .min(16)
+      .max(64)
+      .regex(/^[A-Za-z0-9_-]+$/),
+    expectedRevision: z.number().int().min(0).max(4294967294),
+  })
+  .strict();
+export type FinanceEquityGrantInput = z.infer<typeof financeEquityGrantSchema>;
+export interface FinanceEquityGrant {
+  adminUserId: number;
+  canWrite: boolean;
+  canReview: boolean;
+}
+export interface FinanceEquityMeta {
+  companyId: typeof FINANCE_EQUITY_COMPANY_ID;
+  companyName: string;
+  actorId: number;
+  canRead: boolean;
+  canWrite: boolean;
+  canReview: boolean;
+  isSuper: boolean;
+  employees?: FinanceEmployee[];
+  grants?: FinanceEquityGrant[];
+  grantsRevision?: number;
+}
+export interface FinanceEquityWorkspace {
+  companyId: typeof FINANCE_EQUITY_COMPANY_ID;
+  year: number;
+  revision: number;
+  store: {
+    entries: FinanceEntry[];
+    years: FinanceCertification[];
+    templates: FinanceTemplate[];
+  };
+  equity: {
+    year: number;
+    performanceRecords: FinancePerformance[];
+    allocationRecords: FinanceAllocation[];
+    payments: FinancePayment[];
+  };
+  /** 服务器计算；现金按paidDate年度跨归属period汇总，利润只按period与confirmed计算。 */
+  profit: FinanceProfit;
+  totals: FinanceProfit;
+  cashInCents: number;
+  cashOutCents: number;
+  monthly: Array<{
+    month: number;
+    period: string;
+    profit: FinanceProfit;
+    cashInCents: number;
+    cashOutCents: number;
+  }>;
+}
+/** 本人响应不含企业利润、基数、分享池、业绩分母、完整名单或他人工资。 */
+export interface FinanceEquityMine {
+  year: number;
+  actorId: number;
+  payroll: Array<{
+    id: string;
+    period: string;
+    grossCents: number;
+    commissionCents: number;
+    taxCents: number;
+    personalDeductionsCents: number;
+    netCents: number;
+    status: "confirmed";
+    paidDate?: string;
+  }>;
+  allocations: Array<{
+    allocationId: string;
+    version: number;
+    financialVersion: number;
+    performanceVersion: number;
+    performanceCents: number;
+    sharePercent: string;
+    evidence: string;
+    grossCents: number;
+    stale: boolean;
+  }>;
+  payments: Array<{
+    id: string;
+    allocationId: string;
+    grossCents: number;
+    taxCents: number;
+    netCents: number;
+    paidDate: string;
+    status: "review" | "confirmed";
+  }>;
+  pending: boolean;
+}
+/** meta(undefined), workspace({year}), mine({year}), mutate(envelope), grant(envelope).
+ * 每次写入返回新 workspace；grant expectedRevision 使用 meta.grantsRevision（与年度 revision 独立）。
+ * requestId 全模块全局唯一：相同操作者/规范化 payload 重放原结果，任何不同内容冲突。
+ * CSV由前端解析后 entry.import；后端全量≤500行校验、原子写入、不执行任意CSV公式。
+ */
+export type FinanceEquityRpcContract = {
+  meta: { input: undefined; output: FinanceEquityMeta };
+  workspace: { input: { year: number }; output: FinanceEquityWorkspace };
+  mine: { input: { year: number }; output: FinanceEquityMine };
+  mutate: { input: FinanceEquityMutation; output: FinanceEquityWorkspace };
+  grant: {
+    input: FinanceEquityGrantInput;
+    output: { revision: number; grants: FinanceEquityGrant[] };
+  };
+};

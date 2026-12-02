@@ -6,6 +6,14 @@ import {
   type AdminWorkbenchNavigationItem,
 } from "./adminWorkbenchNavigationModel";
 
+/** Self finance never authorizes company data; the service independently verifies active native identity. */
+export function hasNativeFinanceAccount(user: {
+  id?: number; role?: string | null; hasNativeAdminAccount?: boolean;
+} | null | undefined): boolean {
+  return user?.hasNativeAdminAccount === true && user.role === "admin" &&
+    Number.isSafeInteger(user.id) && (user.id ?? 0) > 0;
+}
+
 /** Native auth projection only; BFF binding/enterprise/team checks stay mandatory. */
 export function hasAdminChannelInventoryRead(user: {
   hasNativeAdminAccount?: unknown;
@@ -109,7 +117,7 @@ const OPERATIONS_MODULE_ENTRIES = [
     kind: "group",
     id: "transactions-services",
     label: "交易与服务",
-    paths: ["/orders", "/messages", "/reviews"],
+    paths: ["/orders", "/messages", "/reviews", "/operations/finance"],
   },
   {
     kind: "group",

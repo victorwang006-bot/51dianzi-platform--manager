@@ -6,7 +6,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { DashboardLayoutSkeleton } from "./components/DashboardLayoutSkeleton";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
-import { getClosedAdminEntryNavigationTarget, getAdminWorkspacePathname, hasAdminChannelInventoryRead } from "./components/admin/adminWorkspaceNavigationModel";
+import { getClosedAdminEntryNavigationTarget, getAdminWorkspacePathname, hasAdminChannelInventoryRead, hasNativeFinanceAccount } from "./components/admin/adminWorkspaceNavigationModel";
 import {
   LazyAdmins,
   LazyAnalytics,
@@ -24,6 +24,7 @@ import {
   LazyOrders,
   LazyPortalUsers,
   LazyProfile,
+  LazyOperationsFinance,
   LazyReviews,
   LazyStaff,
 } from "./lib/adminRouteChunks";
@@ -195,6 +196,10 @@ const ProfileRoute = () => (
     <LazyProfile />
   </LazyScreen>
 );
+function OperationsFinanceRoute() {
+  const { user } = useAuth();
+  return <LazyScreen>{hasNativeFinanceAccount(user) ? <LazyOperationsFinance /> : <LazyForbidden />}</LazyScreen>;
+}
 const ExceptionLogsRoute = () => (
   <PermissionGate permission="logs.read">
     <LazyScreen>
@@ -305,6 +310,7 @@ function AppRoutes() {
         <Route path={"/exception-logs"} component={ExceptionLogsRoute} />
         <Route path={"/analytics"} component={AnalyticsRoute} />
         <Route path={"/profile"} component={ProfileRoute} />
+        <Route path={"/operations/finance"} component={OperationsFinanceRoute} />
         <Route path={"/workbench/inbound"} component={BusinessWorkbenchRoute} />
         <Route path={"/workbench/mall-materials"} component={OfficialMallRoute} />
         <Route

@@ -1,3 +1,4 @@
+import { createFinanceEquityRouter } from "./financeEquityRouter";
 import { staffOrganizationRouter } from "./routers/staffOrganization";
 import { createAdminNewInformationRouterForSource } from "./routers/adminNewInformation";
 import { createAdminNewInformationSourceForContext } from "./services/adminNewInformationSources";
@@ -743,6 +744,7 @@ export const materialInput = z.object({
   }
 });
 export const appRouter = router({
+  financeEquity: createFinanceEquityRouter({ router, procedure: protectedProcedure, database: db.getDb }),
   newInformation: createAdminNewInformationRouterForSource({ source: createAdminNewInformationSourceForContext }),
   business: businessRouter,
   personalCenter: personalCenterRouter,

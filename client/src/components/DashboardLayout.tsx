@@ -75,6 +75,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import {
   hasAdminChannelInventoryRead,
+  hasNativeFinanceAccount,
 } from "./admin/adminWorkspaceNavigationModel";
 import {
   AdminNewInformationProvider,
@@ -260,6 +261,14 @@ const menuGroups: Array<{ label: string; items: MenuItem[] }> = [
         path: "/analytics",
         permission: "analytics.read",
         chunk: "analytics",
+        nested: false,
+      },
+      {
+        icon: ReceiptText,
+        label: "财务管理",
+        path: "/operations/finance",
+        selfAccount: true,
+        chunk: "operationsFinance",
         nested: false,
       },
     ],
@@ -508,6 +517,7 @@ function DashboardLayoutContent({ children }: DashboardLayoutContentProps) {
 
       return (
         (item.selfAccount === true && item.path === "/profile" && user?.role === "admin") ||
+        (item.selfAccount === true && item.path === "/operations/finance" && hasNativeFinanceAccount(user)) ||
         hasNativeAdminPermission ||
         hasWorkbenchPermission ||
         hasFallbackWorkbenchPermission

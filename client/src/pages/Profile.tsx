@@ -14,6 +14,9 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
 import ProfileBusinessPanel from "./ProfileBusinessPanel";
+import ProfileEquityPanel from "./ProfileEquityPanel";
+import { profileTabFromSearch } from "@/finance/profileTab";
+import { hasNativeFinanceAccount } from "@/components/admin/adminWorkspaceNavigationModel";
 import {
   messageOf,
   normalizeMainlandPhone,
@@ -29,6 +32,7 @@ import "./Profile.css";
 const TABS = [
   { key: "profile", label: "个人资料" },
   { key: "performance", label: "业绩与提成" },
+  { key: "equity", label: "权益" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 type SecurityDialog = "password" | "phone";
@@ -98,6 +102,8 @@ export default function Profile() {
           refresh={auth.refresh}
           logout={auth.logout}
           loginMethod={auth.user?.loginMethod}
+          nativeFinanceAccount={hasNativeFinanceAccount(auth.user)}
+          actorId={auth.user?.id}
           isCurrent={() => scopeRef.current === scope}
           canFinishLogout={() => scopeRef.current === scope || (scopeRef.current === null &&
             (identityRef.current === identity || identityRef.current === null))}
@@ -106,12 +112,14 @@ export default function Profile() {
   </DashboardLayout>;
 }
 
-function ProfileSession({ identity, epoch, refresh, logout, loginMethod, isCurrent, canFinishLogout }: {
+function ProfileSession({ identity, epoch, refresh, logout, loginMethod, nativeFinanceAccount, actorId, isCurrent, canFinishLogout }: {
   identity: string;
   epoch: number;
   refresh: ReturnType<typeof useAuth>["refresh"];
   logout: ReturnType<typeof useAuth>["logout"];
   loginMethod?: string | null;
+  nativeFinanceAccount: boolean;
+  actorId?: number;
   isCurrent(): boolean;
   canFinishLogout(): boolean;
 }) {
@@ -120,7 +128,7 @@ function ProfileSession({ identity, epoch, refresh, logout, loginMethod, isCurre
   const [, navigate] = useLocation();
   const prefix = useMemo(() => personalCenterQueryPrefix(identity, epoch), [identity, epoch]);
   const live = useRef(true);
-  const [tab, setTab] = useState<Tab>("profile");
+  const [tab, setTab] = useState<Tab>(() => profileTabFromSearch(typeof window === "undefined" ? "" : window.location.search));
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({ displayName: "", email: "" });
   const [password, setPassword] = useState(EMPTY_PASSWORD);
@@ -173,6 +181,18 @@ function ProfileSession({ identity, epoch, refresh, logout, loginMethod, isCurre
       }
     };
   }, [prefix, queryClient]);
+
+  useEffect(() => {
+    const restoreTab = () => { if (currentSession()) setTab(profileTabFromSearch(window.location.search)); };
+    window.addEventListener("popstate", restoreTab);
+    window.addEventListener("pushState", restoreTab);
+    window.addEventListener("replaceState", restoreTab);
+    return () => {
+      window.removeEventListener("popstate", restoreTab);
+      window.removeEventListener("pushState", restoreTab);
+      window.removeEventListener("replaceState", restoreTab);
+    };
+  }, [prefix]);
 
   useEffect(() => {
     if (!retryAt && !ticket) return;
@@ -432,6 +452,7 @@ function ProfileSession({ identity, epoch, refresh, logout, loginMethod, isCurre
       {relogin && <p className="pc-state" role="status">安全设置已更新，正在退出并前往登录页…</p>}
 
       {tab === "performance" && <ProfileBusinessPanel prefix={prefix} isCurrent={currentSession} />}
+      {tab === "equity" && <ProfileEquityPanel prefix={prefix} isCurrent={currentSession} nativeAccount={nativeFinanceAccount} actorId={actorId} />}
     </div>
 
     <Dialog open={dialog !== null} onOpenChange={open => { if (!open) closeSecurity(); }}>
