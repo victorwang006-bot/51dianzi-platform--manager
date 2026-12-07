@@ -619,6 +619,8 @@ function CustomerDetailPage({ d51Ready, sessionKey }: { d51Ready: boolean; sessi
         onSuccess={async () => {
           const isCurrent = captureReceiptGuard();
           await refreshCustomer(isCurrent);
+          void newInformationRows.query.refetch();
+          void newInformationRows.retrySummary();
         }}
       />
     )}

@@ -806,6 +806,25 @@ const PW_HUNKS = [
   },
 ];
 
+// Active CustomerDetail (IM) hunks — byte-identical across BOTH frontend assets!
+const IM_HUNKS = [
+  {
+    name: "im-canTransfer-flag",
+    old: `y=!!v?.archivedAt,C=g&&!!c.data?.canManageAll,`,
+    replacement: `y=!!v?.archivedAt,C=g&&!!c.data?.canManageAll,__canTrIM=g&&Boolean(w?.canTransfer??v?.canTransfer??C),`,
+  },
+  {
+    name: "im-header-unlock-transfer-and-remove-archive",
+    old: `C&&p(Ko,{open:Ze,onOpenChange:be=>{be?oe(()=>it(!0)):it(!1)},children:[l(Xo,{asChild:!0,children:l("button",{type:"button",className:"crm-btn",children:"\\u66F4\\u591A"})}),l(Qo,{align:"end",children:y?l(ba,{onSelect:()=>oe(()=>br("restore")),children:"\\u6062\\u590D\\u5BA2\\u6237"}):p(ct,{children:[l(ba,{onSelect:()=>oe(()=>br("transfer")),children:"\\u8F6C\\u79FB\\u8D1F\\u8D23\\u4EBA"}),l(ba,{className:"text-red-700",onSelect:()=>oe(()=>br("archive")),children:"\\u5F52\\u6863\\u5BA2\\u6237"})]})})]})`,
+    replacement: `(!y&&__canTrIM?l("button",{type:"button",className:"crm-btn",onClick:()=>oe(()=>br("transfer")),children:"\\u8F6C\\u79FB\\u8D1F\\u8D23\\u4EBA"}):null),(y&&C&&p(Ko,{open:Ze,onOpenChange:be=>{be?oe(()=>it(!0)):it(!1)},children:[l(Xo,{asChild:!0,children:l("button",{type:"button",className:"crm-btn",children:"\\u66F4\\u591A"})}),l(Qo,{align:"end",children:l(ba,{onSelect:()=>oe(()=>br("restore")),children:"\\u6062\\u590D\\u5BA2\\u6237"})})]}))`,
+  },
+  {
+    name: "im-replace-transfer-modal-remove-archive-and-refresh-unread",
+    old: `Wt==="transfer"&&p(zr,{title:"\\u8F6C\\u79FB\\u9500\\u552E\\u8D1F\\u8D23\\u4EBA",description:"\\u8F6C\\u79FB\\u4F1A\\u4FDD\\u7559\\u65E2\\u6709\\u8DDF\\u8FDB\\u7684\\u539F\\u4F5C\\u8005\\u548C\\u5386\\u53F2\\u8BB0\\u5F55\\u3002",confirmLabel:"\\u786E\\u8BA4\\u8F6C\\u79FB",error:ce,busy:Ct,onCancel:G,onConfirm:()=>void Ut(),children:[p("label",{className:"block text-xs text-slate-600",children:["\\u65B0\\u8D1F\\u8D23\\u4EBA",l("select",{className:"crm-input mt-1 w-full",value:sr,onChange:be=>Cr(be.target.value),children:c.data?.members.map(be=>l("option",{value:String(be.userId),children:be.name},be.userId))})]}),p("label",{className:"block text-xs text-slate-600",children:["\\u8F6C\\u79FB\\u539F\\u56E0",l("textarea",{className:"crm-input mt-1 min-h-20 w-full",maxLength:500,value:zt,onChange:be=>Yt(be.target.value),placeholder:"\\u8BF7\\u8BF4\\u660E\\u8F6C\\u79FB\\u539F\\u56E0"})]})]}),Wt==="archive"&&l(zr,{title:"\\u5F52\\u6863\\u5BA2\\u6237",description:"\\u5F52\\u6863\\u540E\\u5BA2\\u6237\\u3001\\u57FA\\u7840\\u8D44\\u6599\\u548C\\u8DDF\\u8FDB\\u5747\\u4E3A\\u53EA\\u8BFB\\uFF1B\\u53EF\\u7531\\u7BA1\\u7406\\u5458\\u660E\\u786E\\u6062\\u590D\\u3002",confirmLabel:"\\u786E\\u8BA4\\u5F52\\u6863",error:ce,danger:!0,busy:Ct,onCancel:G,onConfirm:()=>void Ir(),children:p("label",{className:"block text-xs text-slate-600",children:["\\u5F52\\u6863\\u539F\\u56E0",l("textarea",{className:"crm-input mt-1 min-h-20 w-full",maxLength:500,value:zt,onChange:be=>Yt(be.target.value),placeholder:"\\u8BF7\\u586B\\u5199\\u5F52\\u6863\\u539F\\u56E0"})]})}),`,
+    replacement: `Wt==="transfer"&&v&&l(__D51CustomerTransferModal20261207,{open:!0,onOpenChange:be=>{if(!be)G()},customers:[{id:v.id,name:v.name,grade:v.grade,version:v.version,assignedUserId:v.assignedUserId,assignedName:v.assignedName}],targets:c.data?.transferTargets??c.data?.members??[],trpcClient:Be,toastApi:kt,onSuccess:async()=>{let be=H();await pe(be);void __apDetailRows?.query?.refetch?.();void __apDetailRows?.retrySummary?.()}}),`,
+  },
+];
+
 // ============================================================================
 // 3a. Patch asset0: BusinessWorkbenchPage-inventory-upload-0fe6c088...js (vt + Pw)
 // ============================================================================
@@ -820,6 +839,7 @@ const VT_HUNKS = [
     replacement: MODAL_HELPER_CODE + "\nfunction __DRCustomerExactEntry(props){",
   },
   ...PW_HUNKS,
+  ...IM_HUNKS,
   {
     name: "vt-normalize-archived-and-transfer-state",
     old: `let[c,H]=O("draftFilters",Te),[r,X]=O("appliedFilters",Te),[Ae,qt]=O("moreFiltersOpen",!1),ee=de()`,
@@ -853,7 +873,7 @@ const VT_HUNKS = [
   {
     name: "vt-render-transfer-modal",
     old: `Ut&&t(gt,{customer:Ut,onClose:()=>Tt(null)})]})})}`,
-    replacement: `Ut&&t(gt,{customer:Ut,onClose:()=>Tt(null)}),__trModal&&__trModal.length>0?t(__D51CustomerTransferModal20261207,{open:!0,onOpenChange:ev=>{if(!ev)__setTrModal(null)},customers:__trModal,targets:s.data?.transferTargets??s.data?.members??[],trpcClient:Y,toastApi:Ee,onSuccess:async()=>{__setTrSel({});await y.customer.list.invalidate()}}):null]})})}`,
+    replacement: `Ut&&t(gt,{customer:Ut,onClose:()=>Tt(null)}),__trModal&&__trModal.length>0?t(__D51CustomerTransferModal20261207,{open:!0,onOpenChange:ev=>{if(!ev)__setTrModal(null)},customers:__trModal,targets:s.data?.transferTargets??s.data?.members??[],trpcClient:Y,toastApi:Ee,onSuccess:async()=>{__setTrSel({});await y.customer.list.invalidate();void __niRows?.query?.refetch?.();void __niRows?.retrySummary?.();if(__apUnreadOnly)void __apUnreadCustomers?.retry?.()}}):null]})})}`,
   },
 ];
 
@@ -886,6 +906,7 @@ const JW_HUNKS = [
     replacement: MODAL_HELPER_CODE + "\nfunction __DRCustomerExactEntry(props){",
   },
   ...PW_HUNKS,
+  ...IM_HUNKS,
   {
     name: "jw-normalize-archived-and-transfer-state",
     old: `const[T,S]=ps("draftFilters",td),[U,me]=ps("appliedFilters",td),[z,de]=ps("moreFiltersOpen",!1),[X,_]=ps("page",1)`,
@@ -924,7 +945,7 @@ const JW_HUNKS = [
   {
     name: "jw-render-transfer-modal",
     old: `w&&e.jsx(Xo,{"data-loc":"client/src/business/platform/client/src/pages/CustomerList.tsx:851",customer:w,onClose:()=>k(null)})]})})}`,
-    replacement: `w&&e.jsx(Xo,{"data-loc":"client/src/business/platform/client/src/pages/CustomerList.tsx:851",customer:w,onClose:()=>k(null)}),__trModal&&__trModal.length>0?e.jsx(__D51CustomerTransferModal20261207,{open:!0,onOpenChange:ev=>{if(!ev)__setTrModal(null)},customers:__trModal,targets:r.data?.transferTargets??r.data?.members??[],trpcClient:H,toastApi:M,onSuccess:async()=>{__setTrSel({});await a.customer.list.invalidate()}}):null]})})}`,
+    replacement: `w&&e.jsx(Xo,{"data-loc":"client/src/business/platform/client/src/pages/CustomerList.tsx:851",customer:w,onClose:()=>k(null)}),__trModal&&__trModal.length>0?e.jsx(__D51CustomerTransferModal20261207,{open:!0,onOpenChange:ev=>{if(!ev)__setTrModal(null)},customers:__trModal,targets:r.data?.transferTargets??r.data?.members??[],trpcClient:H,toastApi:M,onSuccess:async()=>{__setTrSel({});await a.customer.list.invalidate();void __niRows?.query?.refetch?.();void __niRows?.retrySummary?.();if(__apUnreadOnly)void __apUnreadCustomers?.retry?.()}}):null]})})}`,
   },
 ];
 

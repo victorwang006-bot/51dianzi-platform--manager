@@ -1227,6 +1227,9 @@ export default function CustomerList() {
           onSuccess={async () => {
             setSelectedCustomerIds([]);
             await utils.customer.list.invalidate();
+            void newInformationRows.query.refetch();
+            void newInformationRows.retrySummary();
+            if (unreadOnly) void unreadCustomers.retry();
           }}
         />
       ) : null}
