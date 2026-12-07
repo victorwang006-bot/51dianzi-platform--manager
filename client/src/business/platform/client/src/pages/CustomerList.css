@@ -520,14 +520,14 @@
   overflow: visible;
   text-overflow: clip;
 }
-.customer-list-page .customer-list-table :is(th, td):nth-child(6) {
+.customer-list-page .customer-list-table :is(th, td).customer-list-supply-column {
   width: 192px;
   min-width: 192px;
   white-space: nowrap;
   overflow: visible;
   text-overflow: clip;
 }
-.customer-list-page .customer-list-table :is(th, td):nth-child(7) {
+.customer-list-page .customer-list-table :is(th, td).customer-list-demand-column {
   box-sizing: border-box;
   width: var(--customer-list-demand-width);
   min-width: var(--customer-list-demand-width);
@@ -536,7 +536,7 @@
   overflow: visible;
   text-overflow: clip;
 }
-.customer-list-page .customer-list-table :is(th, td):nth-child(8) {
+.customer-list-page .customer-list-table :is(th, td).customer-list-actions-column {
   box-sizing: border-box;
   width: var(--customer-list-actions-width);
   min-width: var(--customer-list-actions-width);
@@ -568,9 +568,9 @@
  * Keep one scroll owner; fixed actions must not cover supply in narrow content. */
 .customer-list-page {
   --customer-list-demand-width: 128px;
-  --customer-list-actions-width: 88px;
-  --customer-list-table-min-width: 1312px;
-  --customer-list-table-max-width: 1392px;
+  --customer-list-actions-width: 108px;
+  --customer-list-table-min-width: 1370px;
+  --customer-list-table-max-width: 1450px;
 }
 .customer-list-page .customer-list-table-scroll {
   container-type: inline-size;
@@ -579,7 +579,7 @@
 /* Use the scroll owner's actual width, not the viewport. Below the table's
  * minimum budget both right columns scroll naturally, including restored
  * positions and phone layouts. Keep all actions; never shrink or clip them. */
-@container customer-list-scroll (width < 1312px) {
+@container customer-list-scroll (width < 1370px) {
   .customer-list-page .customer-list-table :is(th, td):is(.customer-list-demand-column, .customer-list-actions-column) {
     position: static;
     right: auto;
@@ -594,12 +594,13 @@
   table-layout: fixed;
 }
 .customer-list-page .customer-list-col-name { width: auto; }
+.customer-list-page .customer-list-col-select { width: 38px; }
 .customer-list-page .customer-list-col-industry { width: 112px; }
 .customer-list-page .customer-list-col-contacts { width: 244px; }
 .customer-list-page .customer-list-col-stage { width: 132px; }
 .customer-list-page .customer-list-col-owner { width: 96px; }
 .customer-list-page .customer-list-col-supply { width: 232px; }
-.customer-list-page .customer-list-table :is(th, td):nth-child(6) {
+.customer-list-page .customer-list-table :is(th, td).customer-list-supply-column {
   width: 232px;
   min-width: 232px;
   white-space: normal;
@@ -706,3 +707,108 @@
   }
 }
 /* customer-layout-20261122 END */
+
+.customer-list-page .customer-list-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.customer-list-page .customer-list-transfer-btn {
+  border-color: #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  box-shadow: none;
+}
+.customer-list-page .customer-list-transfer-btn:hover:not(:disabled) {
+  background: #f8fafc;
+  color: #0f172a;
+}
+.customer-list-page .customer-list-transfer-btn--active {
+  border-color: #185fa5;
+  background: #e8f1fb;
+  color: #185fa5;
+}
+.customer-list-page .customer-list-transfer-btn--active:hover:not(:disabled) {
+  background: #dbeafe;
+  color: #0c447c;
+}
+.customer-list-page .customer-list-scope-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.customer-list-page .customer-list-scope-divider {
+  width: 1px;
+  height: 18px;
+  background: #e2e8f0;
+}
+.customer-list-page .customer-list-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  height: var(--admin-content-control-height, 32px);
+  padding: 0 10px;
+  border: 1px solid #dbe4f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: var(--admin-content-font-caption, 11px);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.customer-list-page .customer-list-scope-chip:hover {
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+  color: #1e293b;
+}
+.customer-list-page .customer-list-select-column {
+  width: 38px;
+  padding-inline: 6px;
+}
+.customer-list-page .customer-list-checkbox {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: #185fa5;
+  cursor: pointer;
+}
+.customer-list-page .customer-list-checkbox:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.customer-list-page .customer-list-table tbody tr[data-customer-selected="true"],
+.customer-list-page .customer-list-table tbody tr[data-customer-selected="true"] :is(.customer-list-demand-column, .customer-list-actions-column) {
+  background: #eff6ff;
+}
+.customer-list-page .customer-list-selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #dbeafe;
+  background: #eff6ff;
+  padding: 8px 12px;
+  font-size: var(--admin-content-font-body, 12px);
+  color: #1e3a5f;
+}
+.customer-list-page .customer-list-selection-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.customer-list-page .customer-list-selection-transfer {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #185fa5;
+  border-radius: 5px;
+  background: #185fa5;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.customer-list-page .customer-list-selection-transfer:hover {
+  background: #0c447c;
+  border-color: #0c447c;
+}

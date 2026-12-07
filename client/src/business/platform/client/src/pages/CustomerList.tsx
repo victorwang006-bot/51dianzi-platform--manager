@@ -3,8 +3,9 @@ import { customerFiltersRequireConfirmation, confirmCustomerFilters, pageMemoryC
 import { useCustomerCreateDraft, useCustomerCreateDraftIdentity } from "../hooks/useCustomerCreateDraft";
 import { useCustomerStars } from "../hooks/useCustomerStars";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Loader2, Plus, Star } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, ChevronUp, Loader2, Plus, Star } from "lucide-react";
 import { useLocation, useSearch } from "wouter";
+import { toast } from "sonner";
 import {
   CUSTOMER_GRADES,
   CUSTOMER_STAGE_LABELS,
@@ -20,6 +21,7 @@ import { formatContactMethod, useCustomerContactScope, withCustomerContactScope,
 import { CustomerSupplyUploadDialog } from "../components/customers/CustomerSupplyUploadDialog";
 import { CustomerSupplyCell } from "../components/customers/CustomerSupplyCell";
 import { CustomerSupplyAction } from "../components/customers/CustomerSupplyAction";
+import { CustomerTransferModal, type TransferableCustomer } from "../components/customers/CustomerTransferModal";
 import { useCustomerSupplyAuthority, supplyLocation, type SupplySummary } from "../components/customers/customerSupply";
 import { CustomerDemandDialog } from "../components/customerDemands/CustomerDemandDialog";
 import { EMPTY_CUSTOMER_FORM, errorMessage } from "../components/customers/customerUtils";
@@ -135,6 +137,8 @@ export default function CustomerList() {
   );
   const [createState, setCreateState] = useState<CustomerCreateState>({ dirty: false, busy: false });
   const [demandCustomer, setDemandCustomer] = useState<{ id: number; name: string; archivedAt: string | null } | null>(null);
+  const [selectedCustomerIds, setSelectedCustomerIds] = useState<number[]>([]);
+  const [transferCustomers, setTransferCustomers] = useState<TransferableCustomer[] | null>(null);
   const mountedRef = useRef(true);
   const [saveRefreshError, setSaveRefreshError] = useState("");
   const createButtonRef = useRef<HTMLButtonElement>(null);
@@ -154,6 +158,11 @@ export default function CustomerList() {
   const [appliedFilters, setAppliedFilters] =
     useRememberedState<FilterState>("appliedFilters", DEFAULT_FILTERS);
   const [moreFiltersOpen, setMoreFiltersOpen] = useRememberedState("moreFiltersOpen", false);
+  // Archive filter was retired; normalize any remembered archived flag back to active list.
+  useEffect(() => {
+    if (draftFilters.archived) setDraftFilters(current => ({ ...current, archived: false }));
+    if (appliedFilters.archived) setAppliedFilters(current => ({ ...current, archived: false }));
+  }, [draftFilters.archived, appliedFilters.archived]);
   const filterConfirmationRequired = customerFiltersRequireConfirmation();
   const [filterDateError, setFilterDateError] = useState<string | null>(null);
   const [page, setPage] = useRememberedState("page", 1);
@@ -193,6 +202,18 @@ export default function CustomerList() {
       && typeof team.name === "string" && team.name.trim() && Array.isArray(team.members))
     : [], [contextQuery.data, canReadTeam]);
   const defaultTeam = readableTeams.find(team => team.teamId === contextQuery.data?.defaultTeamId);
+  const transferTargets = useMemo(
+    () => contextQuery.data?.transferTargets ?? contextQuery.data?.members ?? [],
+    [contextQuery.data],
+  );
+  const currentScopeLabel = useMemo(() => {
+    if (appliedFilters.scope === "all") return "全企业";
+    if (appliedFilters.scope === "team") {
+      const team = readableTeams.find(item => String(item.teamId) === appliedFilters.teamId) ?? defaultTeam;
+      return team?.name ?? "当前团队";
+    }
+    return "我负责的客户";
+  }, [appliedFilters.scope, appliedFilters.teamId, readableTeams, defaultTeam]);
   const scopeMembers = (filters: FilterState) => filters.scope === "all" && canReadEnterprise
     ? contextQuery.data?.members ?? []
     : filters.scope === "team" && canReadTeam
@@ -286,7 +307,7 @@ export default function CustomerList() {
         : {}),
       starMode: "assignee" as const,
       ...(contactScope.scope ? { expectedEnterpriseId: contactScope.scope.enterpriseId, expectedActorUserId: contactScope.scope.actorUserId } : {}),
-      archived: appliedFilters.archived,
+      archived: false,
       due: appliedFilters.due,
       starredOnly: appliedFilters.starredOnly === true,
       ...(unreadOnly ? { customerIds: unreadCustomers.customerIds ?? [] } : {}),
@@ -324,6 +345,45 @@ export default function CustomerList() {
     expectedAccountKey: businessScope.staffPrincipal?.adminAccountId });
   // Keep the server's star order and authoritative pagination untouched.
   const displayedCustomerRows = pageRows;
+  const canTransferRow = (customer: { archivedAt: string | null; canTransfer?: boolean; assignedUserId: number }) =>
+    !customer.archivedAt && (
+      customer.canTransfer !== undefined
+        ? customer.canTransfer === true
+        : Boolean(contextQuery.data?.canManageAll || customer.assignedUserId === contactScope.scope?.actorUserId)
+    );
+  const transferableRows = useMemo(
+    () => displayedCustomerRows.filter(customer => canTransferRow(customer)),
+    [displayedCustomerRows, contextQuery.data?.canManageAll, contactScope.scope?.actorUserId],
+  );
+  const selectedCustomers = useMemo(() => {
+    const selectedSet = new Set(selectedCustomerIds);
+    return transferableRows.filter(customer => selectedSet.has(customer.id));
+  }, [selectedCustomerIds, transferableRows]);
+  const allTransferableSelected = transferableRows.length > 0 && selectedCustomers.length === transferableRows.length;
+  const someTransferableSelected = selectedCustomers.length > 0 && selectedCustomers.length < transferableRows.length;
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someTransferableSelected;
+  }, [someTransferableSelected]);
+  useEffect(() => {
+    setSelectedCustomerIds([]);
+  }, [contactScope.identityKey, page, appliedFilters, unreadOnly]);
+  const toggleCustomerSelection = (customerId: number) => {
+    setSelectedCustomerIds(current =>
+      current.includes(customerId) ? current.filter(id => id !== customerId) : [...current, customerId],
+    );
+  };
+  const toggleSelectAllTransferable = () => {
+    if (allTransferableSelected) setSelectedCustomerIds([]);
+    else setSelectedCustomerIds(transferableRows.map(customer => customer.id));
+  };
+  const handleToolbarTransferClick = () => {
+    if (selectedCustomers.length === 0) {
+      toast.info("请先勾选需要转移的客户，或直接点击客户行右侧的「转移」");
+      return;
+    }
+    setTransferCustomers(selectedCustomers);
+  };
   stars.observeRows(result?.items ?? []);
   const pageCustomerIds = useMemo(() => result?.items.map(customer => customer.id) ?? [], [result?.items]);
   const supplyRequestKey = JSON.stringify([supplyAuthority.identity?.key, listInput, pageCustomerIds]);
@@ -537,7 +597,6 @@ export default function CustomerList() {
       draftFilters.stage ||
       draftFilters.assignedUserId ||
       draftFilters.due !== "all" ||
-      draftFilters.archived ||
       draftFilters.starredOnly === true ||
       draftFilters.updatedFrom ||
       draftFilters.updatedTo ||
@@ -546,15 +605,12 @@ export default function CustomerList() {
       appliedFilters.stage ||
       appliedFilters.assignedUserId ||
       appliedFilters.due !== "all" ||
-      appliedFilters.archived ||
       appliedFilters.starredOnly === true ||
       appliedFilters.updatedFrom ||
       appliedFilters.updatedTo
   );
 
-  const emptyMessage = unreadEmpty ? "没有未读客户" : unreadOnly ? "没有符合当前筛选的未读客户" : appliedFilters.archived
-    ? "暂无已归档客户"
-    : "暂无匹配客户";
+  const emptyMessage = unreadEmpty ? "没有未读客户" : unreadOnly ? "没有符合当前筛选的未读客户" : "暂无匹配客户";
 
   return (
     <PlatformLayout>
@@ -578,6 +634,18 @@ export default function CustomerList() {
       </div> : null}
 
       <CompactListToolbar title="客户列表" actions={
+        <div className="customer-list-toolbar-actions">
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="customer-transfer-button"
+            className={`customer-list-control customer-list-transfer-btn ${selectedCustomers.length > 0 ? "customer-list-transfer-btn--active" : ""}`}
+            disabled={!d51Ready || contextQuery.isPending || contextQuery.isError}
+            onClick={handleToolbarTransferClick}
+          >
+            <ArrowRightLeft className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+            {selectedCustomers.length > 0 ? `转移负责人 (${selectedCustomers.length})` : "转移负责人"}
+          </Button>
           <Button
             ref={createButtonRef}
             type="button"
@@ -590,6 +658,7 @@ export default function CustomerList() {
             {createOpen ? <ChevronUp className="mr-1 h-3.5 w-3.5" /> : <Plus className="mr-1 h-3.5 w-3.5" />}
             {createOpen ? "收起录入" : "录入客户"}
           </Button>
+        </div>
       } extra={
         moreFiltersOpen ? (
           <div id="customer-list-more-filters" className="customer-list-filter-row customer-list-more-filters" role="group" aria-label="更多筛选条件">
@@ -644,23 +713,6 @@ export default function CustomerList() {
                 </SelectContent>
               </Select>
             ) : null}
-            <Select
-              value={draftFilters.archived ? "archived" : "active"}
-              onValueChange={value =>
-                updateDraft("archived", value === "archived")
-              }
-            >
-              <SelectTrigger
-                aria-label="按归档状态筛选"
-                className="customer-list-control w-[140px] bg-white"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="active">在档客户</SelectItem>
-                <SelectItem value="archived">已归档客户</SelectItem>
-              </SelectContent>
-            </Select>
             <div className="customer-list-updated-dates" role="group" aria-label="更新时间"
               onKeyDown={event => {
                 if (event.key === "Enter") { event.preventDefault(); applyFilters(); }
@@ -691,28 +743,31 @@ export default function CustomerList() {
             >
               确定
             </Button>
+            {canReadTeam || canReadEnterprise ? (
+              <div className="customer-list-scope-group">
+                <span className="customer-list-scope-divider" aria-hidden="true" />
+                <Select
+                  value={appliedFilters.scope === "team" ? `team:${appliedFilters.teamId ?? ""}`
+                    : appliedFilters.scope === "all" ? "all" : defaultTeam ? `team:${defaultTeam.teamId}` : ""}
+                  onValueChange={value => value.startsWith("team:")
+                    ? changeScope("team", value.slice(5)) : value === "all" ? changeScope("all") : undefined}
+                >
+                  <SelectTrigger
+                    aria-label="客户范围"
+                    className="customer-list-control w-[156px] bg-white"
+                  >
+                    <SelectValue placeholder={canReadTeam ? "请选择客户范围" : "我负责的客户"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {readableTeams.map(team => <SelectItem key={team.teamId} value={`team:${team.teamId}`}>{team.name}</SelectItem>)}
+                    {canReadEnterprise ? <SelectItem value="all">全企业</SelectItem> : null}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
           </div>
         ) : null
       }>
-          {canReadTeam || canReadEnterprise ? (
-            <Select
-              value={appliedFilters.scope === "team" ? `team:${appliedFilters.teamId ?? ""}`
-                : appliedFilters.scope === "all" ? "all" : defaultTeam ? `team:${defaultTeam.teamId}` : ""}
-              onValueChange={value => value.startsWith("team:")
-                ? changeScope("team", value.slice(5)) : value === "all" ? changeScope("all") : undefined}
-            >
-              <SelectTrigger
-                aria-label="客户范围"
-                className="customer-list-control w-[156px] bg-white"
-              >
-                <SelectValue placeholder={canReadTeam ? "请选择客户范围" : "我负责的客户"} />
-              </SelectTrigger>
-              <SelectContent>
-                {readableTeams.map(team => <SelectItem key={team.teamId} value={`team:${team.teamId}`}>{team.name}</SelectItem>)}
-                {canReadEnterprise ? <SelectItem value="all">全企业</SelectItem> : null}
-              </SelectContent>
-            </Select>
-          ) : <span className="customer-list-caption">我负责的客户</span>}
           <div className="d51-compact-list-search-group customer-list-search-group">
             <Input
               placeholder="搜索客户名称、联系人或电话"
@@ -808,6 +863,20 @@ export default function CustomerList() {
                 className={`h-3.5 w-3.5 transition-transform ${moreFiltersOpen ? "rotate-180" : ""}`}
               />
             </Button>
+            {canReadTeam || canReadEnterprise ? (
+              !moreFiltersOpen ? (
+                <button
+                  type="button"
+                  className="customer-list-scope-chip"
+                  title="当前客户范围，点击展开「更多筛选」可切换"
+                  onClick={() => setMoreFiltersOpen(true)}
+                >
+                  范围：{currentScopeLabel}
+                </button>
+              ) : null
+            ) : (
+              <span className="customer-list-caption">我负责的客户</span>
+            )}
           </div>
       </CompactListToolbar>
 
@@ -883,31 +952,46 @@ export default function CustomerList() {
                 {emptyMessage}
               </p>
               <p className="customer-list-caption">
-                {appliedFilters.archived
-                  ? "历史记录保留，可由管理员恢复。"
-                  : "可录入客户或调整筛选。"}
+                可录入客户或调整筛选。
               </p>
-              {!appliedFilters.archived ? (
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  className="admin-row-action px-0 text-[#185FA5]"
-                  disabled={!d51Ready || createState.busy || contextQuery.isPending || contextQuery.isError}
-                  onClick={() => {
-                    setCreateOpen(true);
-                    document.getElementById("customer-entry-panel")?.scrollIntoView({ block: "nearest" });
-                  }}
-                >
-                  录入第一位客户
-                </Button>
-              ) : null}
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="admin-row-action px-0 text-[#185FA5]"
+                disabled={!d51Ready || createState.busy || contextQuery.isPending || contextQuery.isError}
+                onClick={() => {
+                  setCreateOpen(true);
+                  document.getElementById("customer-entry-panel")?.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                录入第一位客户
+              </Button>
             </div>
           ) : (
+            <>
+            {selectedCustomers.length > 0 ? (
+              <div className="customer-list-selection-bar" role="status" aria-live="polite">
+                <span>已选择 <b>{selectedCustomers.length}</b> 个客户</span>
+                <div className="customer-list-selection-bar-actions">
+                  <button type="button" className="customer-list-text-action" onClick={() => setSelectedCustomerIds([])}>
+                    清空选择
+                  </button>
+                  <button
+                    type="button"
+                    className="customer-list-selection-transfer"
+                    onClick={() => setTransferCustomers(selectedCustomers)}
+                  >
+                    转移负责人 ({selectedCustomers.length})
+                  </button>
+                </div>
+              </div>
+            ) : null}
             <div ref={tableRegionRef} className="customer-list-table-scroll" data-page-memory-scroll="customer-list-table" role="region" tabIndex={0} aria-label="客户列表，可横向滚动查看全部列">
             <Table className="admin-table-readable customer-list-table" containerClassName="customer-list-table-inner" aria-label="客户列表"
-              style={{ minWidth: "var(--customer-list-table-min-width, 1312px)" }}>
+              style={{ minWidth: "var(--customer-list-table-min-width, 1370px)" }}>
               <colgroup>
+                <col className="customer-list-col-select" />
                 <col className="customer-list-col-name" />
                 <col className="customer-list-col-industry" />
                 <col className="customer-list-col-contacts" />
@@ -919,6 +1003,17 @@ export default function CustomerList() {
               </colgroup>
               <TableHeader>
                 <TableRow className="bg-slate-50 hover:bg-slate-50">
+                  <TableHead className="customer-list-select-column text-center">
+                    <input
+                      ref={selectAllRef}
+                      type="checkbox"
+                      className="customer-list-checkbox"
+                      aria-label="全选本页可转移客户"
+                      disabled={transferableRows.length === 0}
+                      checked={allTransferableSelected}
+                      onChange={toggleSelectAllTransferable}
+                    />
+                  </TableHead>
                   <TableHead>
                     客户名称
                   </TableHead>
@@ -934,12 +1029,12 @@ export default function CustomerList() {
                   <TableHead>
                     负责人
                   </TableHead>
-                  <TableHead className="text-center" data-testid="supply-header">供应库存</TableHead>
+                  <TableHead className="customer-list-supply-column text-center" data-testid="supply-header">供应库存</TableHead>
                   <TableHead className="customer-list-demand-column text-center" data-testid="demand-header">
                     需求录入
                   </TableHead>
                   <TableHead className="customer-list-actions-column text-right" data-testid="actions-header">
-                    跟进
+                    操作
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -948,9 +1043,23 @@ export default function CustomerList() {
                   const incomplete = customerNeedsCompletion(customer, contactSummaries.get(customer.id)) === true;
                   const rowStarred = customer.starUserId === customer.assignedUserId && customer.isStarred === true;
                   const newInformationRow = newInformationRows.getRow(`customer:${customer.id}`);
+                  const transferable = canTransferRow(customer);
+                  const rowSelected = transferable && selectedCustomerIds.includes(customer.id);
                   return (
                     <TableRow key={customer.id} ref={newInformationRow.ref} data-page-memory-row={String(customer.id)}
-                      data-customer-unread={newInformationRow.isNew ? "true" : undefined}>
+                      data-customer-unread={newInformationRow.isNew ? "true" : undefined}
+                      data-customer-selected={rowSelected ? "true" : undefined}>
+                      <TableCell className="customer-list-select-column text-center">
+                        <input
+                          type="checkbox"
+                          className="customer-list-checkbox"
+                          aria-label={`选择客户：${customer.name?.trim() || "未命名客户"}`}
+                          disabled={!transferable}
+                          checked={rowSelected}
+                          title={transferable ? "勾选以批量转移负责人" : "仅原负责人、本组组长或超级管理员可转移"}
+                          onChange={() => toggleCustomerSelection(customer.id)}
+                        />
+                      </TableCell>
                       <TableCell>
                         <div className="customer-list-name-line">
                         <button
@@ -1023,7 +1132,7 @@ export default function CustomerList() {
                       >
                         {customer.assignedName || "—"}
                       </TableCell>
-                      <TableCell className="text-center" data-testid="supply-cell">
+                      <TableCell className="customer-list-supply-column text-center" data-testid="supply-cell">
                         <CustomerSupplyCell summary={supplyAuthority.canRead ? supplySummaries.get(customer.id) : (() => {
                           const summary = supplySummaries.get(customer.id);
                           return summary ? { ...summary, canViewStock: false, channelId: null, materialCount: null } : undefined;
@@ -1043,7 +1152,7 @@ export default function CustomerList() {
                         </CustomerSupplyAction>
                       </TableCell>
                       <TableCell className="customer-list-actions-column text-right" data-testid="actions-cell">
-                        <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-2 whitespace-nowrap">
                           <CustomerSupplyAction
                             disabledReason={customer.archivedAt ? "该客户已归档，不能新增跟进" : undefined}
                             onClick={() =>
@@ -1052,6 +1161,13 @@ export default function CustomerList() {
                           >
                             跟进
                           </CustomerSupplyAction>
+                          {transferable ? (
+                            <CustomerSupplyAction
+                              onClick={() => setTransferCustomers([customer])}
+                            >
+                              转移
+                            </CustomerSupplyAction>
+                          ) : null}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -1060,6 +1176,7 @@ export default function CustomerList() {
               </TableBody>
             </Table>
             </div>
+            </>
           )}
 
           {result ? <div className="customer-list-caption flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-3 py-3">
@@ -1101,6 +1218,18 @@ export default function CustomerList() {
         customer={demandCustomer}
         onClose={() => setDemandCustomer(null)}
       />}
+      {transferCustomers && transferCustomers.length > 0 ? (
+        <CustomerTransferModal
+          open
+          onOpenChange={open => { if (!open) setTransferCustomers(null); }}
+          customers={transferCustomers}
+          targets={transferTargets}
+          onSuccess={async () => {
+            setSelectedCustomerIds([]);
+            await utils.customer.list.invalidate();
+          }}
+        />
+      ) : null}
       </AdminPage>
     </PlatformLayout>
   );

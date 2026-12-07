@@ -16,6 +16,7 @@ import {
 } from "../../../shared/crmCustomers";
 import PlatformLayout from "../../../../BusinessContentFrame";
 import { ConfirmDialog } from "../components/customers/ConfirmDialog";
+import { CustomerTransferModal } from "../components/customers/CustomerTransferModal";
 import { CustomerFields } from "../components/customers/CustomerFields";
 import { CustomerContactsManager } from "../components/customers/CustomerContactsManager";
 import { BeijingDateTimePicker } from "../components/customers/BeijingDateTimePicker";
@@ -74,7 +75,7 @@ const EMPTY_FOLLOW_UP: FollowUpForm = {
   correctionOfId: null,
 };
 
-type ActionDialog = "transfer" | "archive" | "restore" | null;
+type ActionDialog = "transfer" | "restore" | null;
 
 export default function CustomerDetail() {
   const d51Ready = usePageMemory();
@@ -142,6 +143,10 @@ function CustomerDetailPage({ d51Ready, sessionKey }: { d51Ready: boolean; sessi
   const incomplete = customer ? customerNeedsCompletion(customer, contactSummary) === true : false;
   const isArchived = Boolean(customer?.archivedAt);
   const canManageAll = authorityReady && Boolean(contextQuery.data?.canManageAll);
+  const canTransfer = authorityReady && !isArchived && Boolean(
+    detail?.canTransfer ?? customer?.canTransfer ?? (canManageAll || customer?.assignedUserId === contactScope.scope?.actorUserId),
+  );
+  const transferTargets = contextQuery.data?.transferTargets ?? contextQuery.data?.members ?? [];
   const orderAuthority = useCustomerWorkbenchOrders(contactScope.scope, authorityReady && Boolean(customer));
   const canReadOrders = authorityReady && Boolean(customer) && orderAuthority.canRead;
   const workbenchIdentity = `${sessionKey}:${contactScope.identityKey}`;
@@ -189,8 +194,6 @@ function CustomerDetailPage({ d51Ready, sessionKey }: { d51Ready: boolean; sessi
   const [confirmDiscardFollow, setConfirmDiscardFollow] = useState(false);
   const [pendingCorrection, setPendingCorrection] = useState<CustomerFollowUp | null>(null);
   const [actionDialog, setActionDialog] = useState<ActionDialog>(null);
-  const [transferUserId, setTransferUserId] = useState("");
-  const [actionReason, setActionReason] = useState("");
   const followRequestId = useRef(makeCustomerRequestId());
   const followFingerprint = useRef<string | null>(null);
   const followSubmitting = useRef(false);
@@ -201,11 +204,9 @@ function CustomerDetailPage({ d51Ready, sessionKey }: { d51Ready: boolean; sessi
 
   const updateMutation = trpc.customer.updateBasic.useMutation();
   const followMutation = trpc.customer.addFollowUp.useMutation();
-  const transferMutation = trpc.customer.transfer.useMutation();
-  const archiveMutation = trpc.customer.archive.useMutation();
   const restoreMutation = trpc.customer.restore.useMutation();
   const shellBusy = updateMutation.isPending || followMutation.isPending
-    || transferMutation.isPending || archiveMutation.isPending || restoreMutation.isPending;
+    || restoreMutation.isPending;
 
   useEffect(() => {
     if (customer) return;
@@ -215,7 +216,7 @@ function CustomerDetailPage({ d51Ready, sessionKey }: { d51Ready: boolean; sessi
     setFollowUp({ ...EMPTY_FOLLOW_UP, occurredAt: nowBeijingDateTimeLocal() });
     setFollowOpen(false); setFollowDirty(false); followNextDirty.current = false;
     followFingerprint.current = null; basicRequestRef.current = null;
-    setActionDialog(null); setActionReason(""); setTransferUserId("");
+    setActionDialog(null);
     supplyOpen.current = false;
     setPendingCorrection(null); setConfirmDiscardFollow(false); setConfirmUpdateDuplicate(false);
     setCreateDemandToken(0); setOrderIntent(null); setDemandsDirty(false); setOrdersDirty(false);
@@ -312,7 +313,6 @@ function CustomerDetailPage({ d51Ready, sessionKey }: { d51Ready: boolean; sessi
       setFollowUp(current => ({ ...current, nextFollowUpAt: isoToBeijingDateTimeLocal(customer.nextFollowUpAt) }));
     }
     formCustomerId.current = customer.id;
-    setTransferUserId(String(customer.assignedUserId));
   }, [customer]);
 
   const followFormRef = useRef<HTMLTextAreaElement>(null);
@@ -491,51 +491,6 @@ function CustomerDetailPage({ d51Ready, sessionKey }: { d51Ready: boolean; sessi
     }
   };
 
-  const submitTransfer = async () => {
-    if (!customer || transferMutation.isPending) return;
-    const isCurrent = captureReceiptGuard();
-    if (!isCurrent()) return;
-    const assignedUserId = Number(transferUserId);
-    if (!Number.isInteger(assignedUserId) || assignedUserId <= 0) {
-      setEditError("请选择新的销售负责人");
-      return;
-    }
-    if (!actionReason.trim()) {
-      setEditError("请填写转移原因");
-      return;
-    }
-    try {
-      await transferMutation.mutateAsync({ id, version: customer.version, assignedUserId, reason: actionReason.trim() });
-      if (!isCurrent()) return;
-      toast.success("负责人已转移");
-      closeActionDialog();
-      await refreshCustomer(isCurrent);
-    } catch (error) {
-      if (!isCurrent()) return;
-      setEditError(errorMessage(error));
-    }
-  };
-
-  const submitArchive = async () => {
-    if (!customer || archiveMutation.isPending) return;
-    const isCurrent = captureReceiptGuard();
-    if (!isCurrent()) return;
-    if (!actionReason.trim()) {
-      setEditError("请填写归档原因");
-      return;
-    }
-    try {
-      await archiveMutation.mutateAsync({ id, version: customer.version, reason: actionReason.trim() });
-      if (!isCurrent()) return;
-      toast.success("客户已归档");
-      closeActionDialog();
-      await refreshCustomer(isCurrent);
-    } catch (error) {
-      if (!isCurrent()) return;
-      setEditError(errorMessage(error));
-    }
-  };
-
   const submitRestore = async () => {
     if (!customer || restoreMutation.isPending) return;
     const isCurrent = captureReceiptGuard();
@@ -554,7 +509,6 @@ function CustomerDetailPage({ d51Ready, sessionKey }: { d51Ready: boolean; sessi
 
   const closeActionDialog = () => {
     setActionDialog(null);
-    setActionReason("");
     setEditError("");
   };
 
@@ -564,7 +518,7 @@ function CustomerDetailPage({ d51Ready, sessionKey }: { d51Ready: boolean; sessi
   if (detailQuery.isError || !customer || !detail) return <PlatformLayout><main className="erp-ui mx-auto max-w-4xl p-5"><ErrorState message={detailQuery.isError ? errorMessage(detailQuery.error) : "未找到客户"} onBack={() => returnToPageSource(navigate, "/customers")} onRetry={() => detailQuery.refetch()} /></main></PlatformLayout>;
 
   const currentAssignee = contextQuery.data?.members.find(member => member.userId === customer.assignedUserId)?.name ?? customer.assignedName;
-  const actionBusy = transferMutation.isPending || archiveMutation.isPending || restoreMutation.isPending;
+  const actionBusy = restoreMutation.isPending;
   const isCurrentChildReceipt = captureReceiptGuard();
 
   return <PlatformLayout>
@@ -577,7 +531,8 @@ function CustomerDetailPage({ d51Ready, sessionKey }: { d51Ready: boolean; sessi
           <button type="button" className="crm-btn" title="回到进入详情前的页面，保留筛选、页码与位置" onClick={requestBack}>返回上一页</button>
           <button type="button" className="crm-btn customer-profile-demand-action" disabled={isArchived} onClick={() => guardAction(() => { commitTab("demands"); setCreateDemandToken(++createDemandSequence.current); })}>新增需求</button>
           {tab !== "company" && <button type="button" className="crm-btn" disabled={isArchived} onClick={() => guardAction(() => { commitTab("company"); if (!followOpen) openFollowUp(); })}>新增跟进</button>}
-          {canManageAll && <DropdownMenu open={moreOpen} onOpenChange={open => { if (!open) setMoreOpen(false); else guardAction(() => setMoreOpen(true)); }}><DropdownMenuTrigger asChild><button type="button" className="crm-btn">更多</button></DropdownMenuTrigger><DropdownMenuContent align="end">{!isArchived ? <><DropdownMenuItem onSelect={() => guardAction(() => setActionDialog("transfer"))}>转移负责人</DropdownMenuItem><DropdownMenuItem className="text-red-700" onSelect={() => guardAction(() => setActionDialog("archive"))}>归档客户</DropdownMenuItem></> : <DropdownMenuItem onSelect={() => guardAction(() => setActionDialog("restore"))}>恢复客户</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>}
+          {canTransfer && <button type="button" className="crm-btn" onClick={() => guardAction(() => setActionDialog("transfer"))}>转移负责人</button>}
+          {canManageAll && isArchived && <DropdownMenu open={moreOpen} onOpenChange={open => { if (!open) setMoreOpen(false); else guardAction(() => setMoreOpen(true)); }}><DropdownMenuTrigger asChild><button type="button" className="crm-btn">更多</button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => guardAction(() => setActionDialog("restore"))}>恢复客户</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}
         </div>
       </div>
 
@@ -655,8 +610,18 @@ function CustomerDetailPage({ d51Ready, sessionKey }: { d51Ready: boolean; sessi
     {pendingLeaveAction && <ConfirmDialog title="放弃未保存的客户修改？" description="公司资料或跟进内容尚未保存。继续切换页签、返回或操作更多将放弃当前未保存内容。" danger confirmLabel="放弃并继续" onCancel={() => setPendingLeaveAction(null)} onConfirm={() => { const action = pendingLeaveAction; setPendingLeaveAction(null); if (moduleBusyOrDirty || shellBusy || followSubmitting.current) { setBlockedModuleLeave(true); return; } formDirty.current = false; setBasicDirty(false); setForm(recordToCustomerForm(customer)); formVersion.current = customer.version; resetFollowUp(); setFollowOpen(false); runApprovedAction(action); }} />}
     {confirmUpdateDuplicate && <ConfirmDialog title="确认保存可能重复的客户？" description="系统发现可能与已有客户重复。确认后将提交当前修改；无权访问的客户资料不会展示。" confirmLabel="确认并保存" error={editError} busy={updateMutation.isPending} onCancel={() => setConfirmUpdateDuplicate(false)} onConfirm={() => void submitUpdate(true)} />}
     {confirmDiscardFollow && <ConfirmDialog title="放弃未保存的跟进？" description="当前跟进备注尚未保存。放弃后内容将无法恢复。" confirmLabel={pendingCorrection ? "放弃并更正原记录" : "放弃未保存内容"} danger onCancel={() => { setConfirmDiscardFollow(false); setPendingCorrection(null); }} onConfirm={discardFollowDraft} />}
-    {actionDialog === "transfer" && <ConfirmDialog title="转移销售负责人" description="转移会保留既有跟进的原作者和历史记录。" confirmLabel="确认转移" error={editError} busy={actionBusy} onCancel={closeActionDialog} onConfirm={() => void submitTransfer()}><label className="block text-xs text-slate-600">新负责人<select className="crm-input mt-1 w-full" value={transferUserId} onChange={event => setTransferUserId(event.target.value)}>{contextQuery.data?.members.map(member => <option key={member.userId} value={String(member.userId)}>{member.name}</option>)}</select></label><label className="block text-xs text-slate-600">转移原因<textarea className="crm-input mt-1 min-h-20 w-full" maxLength={500} value={actionReason} onChange={event => setActionReason(event.target.value)} placeholder="请说明转移原因" /></label></ConfirmDialog>}
-    {actionDialog === "archive" && <ConfirmDialog title="归档客户" description="归档后客户、基础资料和跟进均为只读；可由管理员明确恢复。" confirmLabel="确认归档" error={editError} danger busy={actionBusy} onCancel={closeActionDialog} onConfirm={() => void submitArchive()}><label className="block text-xs text-slate-600">归档原因<textarea className="crm-input mt-1 min-h-20 w-full" maxLength={500} value={actionReason} onChange={event => setActionReason(event.target.value)} placeholder="请填写归档原因" /></label></ConfirmDialog>}
+    {actionDialog === "transfer" && (
+      <CustomerTransferModal
+        open
+        onOpenChange={open => { if (!open) closeActionDialog(); }}
+        customers={[customer]}
+        targets={transferTargets}
+        onSuccess={async () => {
+          const isCurrent = captureReceiptGuard();
+          await refreshCustomer(isCurrent);
+        }}
+      />
+    )}
     {actionDialog === "restore" && <ConfirmDialog title="确认恢复客户？" description="恢复后客户将重新进入在档状态，销售可继续维护和追加跟进。" confirmLabel="确认恢复" error={editError} busy={actionBusy} onCancel={closeActionDialog} onConfirm={() => void submitRestore()} />}
   </PlatformLayout>;
 }

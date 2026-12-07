@@ -55,6 +55,7 @@ import { CUSTOMER_SUPPLY_BUSINESS_INPUT_SCHEMAS, isCustomerSupplyBusinessMethod 
 import { CUSTOMER_UPLOAD_HISTORY_INPUT_SCHEMAS, isCustomerUploadHistoryBusinessMethod } from "./customerUploadHistoryBusinessInput";
 import { customerStarContextInputSchema, customerSetStarSchema, customerStarStateInputSchema } from "../client/src/business/platform/shared/customerStars";
 import { customerListInputSchema as customerListSchema } from "../client/src/business/platform/front-router-types/server/customerListInput";
+import { customerBatchTransferSchema } from "../client/src/business/platform/shared/crmCustomers";
 import { CHANNEL_MANAGEMENT_BUSINESS_INPUT_SCHEMAS } from "../client/src/business/platform/shared/channelInventoryManagement";
 import { channelInventoryListBusinessInputSchema } from "./channelInventoryListBusinessInput";
 import { createChannelReferenceRouter, channelReferenceMaterialIdsSchema, type ApprovedChannelReferenceMaterial } from "./channelReferenceRouter";
@@ -791,6 +792,7 @@ function businessInputSchema(method: string): z.ZodTypeAny {
   if (method === "customer.setStar") return customerSetStarSchema;
   if (method === "customer.starState") return customerStarStateInputSchema;
   if (method === "customer.list") return customerListSchema;
+  if (method === "customer.batchTransfer") return customerBatchTransferSchema;
   if (method === "channelInventory.listTeamMaterials") return channelInventoryListBusinessInputSchema;
   if (method === "channelInventory.publishFactoryMaterial") return publishFactoryMaterialInputSchema;
   if (method === "channelInventory.previewFactoryMaterialReception") return previewFactoryMaterialReceptionInputSchema;
@@ -1060,6 +1062,7 @@ const customerBusinessRouter = router({
   archive: businessMutation("customer.archive", "customers"),
   restore: businessMutation("customer.restore", "customers"),
   transfer: businessMutation("customer.transfer", "customers"),
+  batchTransfer: businessMutation("customer.batchTransfer", "customers"),
 });
 
 const customerDemandBusinessRouter = router({

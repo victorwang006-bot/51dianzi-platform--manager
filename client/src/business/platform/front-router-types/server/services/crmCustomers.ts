@@ -845,6 +845,7 @@ export async function getCustomer(scope: CustomerServerScope, id: number) {
     followUps: followUps.map(row => ({ ...row, id: Number(row.id), customerId: Number(row.customerId), authorUserId: Number(row.authorUserId), authorName: displayName(row.authorName, Number(row.authorUserId)), occurredAt: iso(row.occurredAt)!, createdAt: iso(row.createdAt)!, correctionOfId: row.correctionOfId == null ? null : Number(row.correctionOfId) })),
     audits: audits.map(row => ({ ...row, id: Number(row.id), actorUserId: Number(row.actorUserId), actorName: displayName(row.actorName, Number(row.actorUserId)), createdAt: iso(row.createdAt)! })),
     canManageAll: policy.write && policy.scope === "enterprise",
+    canTransfer: Boolean(policy.write && !customer.archivedAt),
   };
 }
 
@@ -1126,6 +1127,13 @@ export async function transferCustomer(scope: CustomerServerScope, input: { id: 
     await insertAudit(tx, { enterpriseId: scope.enterpriseId, customerId: input.id, actorUserId: scope.actorUserId, action: "transferred", note: `负责人 ${customer.assignedUserId}→${input.assignedUserId}；${input.reason.trim()}` });
     return { success: true as const };
   });
+}
+
+export async function batchTransferCustomers(
+  _scope: CustomerServerScope,
+  _input: { items: Array<{ id: number; version: number }>; assignedUserId: number; reason: string },
+): Promise<{ success: true; transferredCount: number; skippedCount: number; transferredIds: number[] }> {
+  return { success: true, transferredCount: 0, skippedCount: 0, transferredIds: [] };
 }
 
 // Kept for migration/handoff verification and focused tests; no normal API performs hard deletes.

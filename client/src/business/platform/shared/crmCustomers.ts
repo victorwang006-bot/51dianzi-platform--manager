@@ -90,6 +90,8 @@ export type CustomerRecord = Omit<CustomerData, "assignedUserId" | "industryCode
   id: number; enterpriseId: number; assignedUserId: number; assignedName: string;
   createdByUserId: number; createdByName: string; createdAt: string; updatedAt: string;
   version: number; archivedAt: string | null; archiveReason: string | null; lastFollowUpAt: string | null;
+  /** Per-row server-authoritative transfer permission (original owner, active team leader, or enterprise manager/super admin). */
+  canTransfer?: boolean;
   /** Only picker reads attach immutable creation/frozen-team evidence; source remains business text. */
   pickerProvenance?: {
     teamId: number | null; teamName: string | null;
@@ -109,6 +111,8 @@ export type CustomerTeam = { teamId: number; name: string; members: CustomerMemb
 export type CustomerContext = {
   actorUserId: number; canManageAll: boolean; canReadAll: boolean; members: CustomerMember[];
   canReadEnterprise: boolean; canReadTeam: boolean; teams: CustomerTeam[]; defaultTeamId: number | null;
+  /** Active enterprise members with customer read+write permission eligible as transfer recipients. */
+  transferTargets?: CustomerMember[];
   /** Additive rollout guard: never infer the order-picker default from canManageAll. */
   salesOrderPicker?: {
     scope: "mine" | "team"; teamId: number | null; teamName: string | null;
@@ -124,6 +128,16 @@ export const customerUpdateSchema = z.object({
   id: z.number().int().positive(), data: customerDataSchema, version: z.number().int().positive(),
   confirmDuplicate: z.boolean().default(false),
 });
+export const customerBatchTransferSchema = z.object({
+  items: z.array(z.object({
+    id: z.number().int().positive(),
+    version: z.number().int().positive(),
+  })).min(1, "请至少选择一个客户").max(100, "单次最多转移100个客户")
+    .refine(items => new Set(items.map(item => item.id)).size === items.length, "存在重复的客户记录"),
+  assignedUserId: z.number().int().positive("请选择新的销售负责人"),
+  reason: z.string().trim().min(1, "请输入转移原因").max(500),
+});
+export type CustomerBatchTransferInput = z.infer<typeof customerBatchTransferSchema>;
 /** Real calendar dates only; CRM uses MySQL DATETIME's 1000–9999 year domain. */
 const customerUpdatedDateSchema = z.iso.date({ error: "请输入有效日期（YYYY-MM-DD）" })
   .refine(value => value >= "1000-01-01", "日期不能早于1000-01-01");

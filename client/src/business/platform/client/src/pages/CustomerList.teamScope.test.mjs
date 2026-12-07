@@ -61,7 +61,7 @@ function row(id, teamId, owner, extra = {}) {
 function currentContext() {
   return { actorUserId: runtime.actorId, canManageAll: runtime.canManageAll, canReadAll: runtime.canReadAll,
     canReadEnterprise: runtime.canReadEnterprise, canReadTeam: runtime.canReadTeam, teams: runtime.teams,
-    defaultTeamId: runtime.defaultTeamId, members: runtime.members };
+    defaultTeamId: runtime.defaultTeamId, members: runtime.members, transferTargets: [] };
 }
 function element(tag) {
   return ({ children, className, title, role, ...props }) => h(tag, { className, title, role,
@@ -87,6 +87,11 @@ const bindings = {
   freshListOptions: (options, ready) => ({ ...options, enabled: ready && options.enabled !== false }),
   useListPositionRestore: (_query, ready) => runtime.restoreCalls.push(ready),
   returnToPageSource: () => {},
+  customerFiltersRequireConfirmation: () => false,
+  confirmCustomerFilters: () => {},
+  pageMemoryContext: () => ({}),
+  customerContactSummaryQueryVerified: () => false,
+  AdminNewInformationRowBadge: () => null,
   useCustomerCreateDraftIdentity: () => ({ key: `draft:${runtime.enterpriseId}:${runtime.actorId}` }),
   useCustomerCreateDraft: () => ({ completion: null, consumeCompletion: () => {} }),
   useCustomerStars: () => ({ ready: runtime.starsReady, failed: false, targets: [], observeRows: rows => { runtime.observedRows = rows; },
@@ -99,7 +104,12 @@ const bindings = {
   CustomerCreateForm: props => { runtime.createFormProps = props; return null; },
   CustomerContactsSummary: props => h("span", {}, props.contactName), CustomerSupplyCell: () => null,
   CustomerSupplyUploadDialog: () => null, CustomerDemandDialog: () => null,
+  CustomerTransferModal: () => null,
   CustomerSupplyAction: ({ children, onClick }) => h("button", { onClick }, children),
+  useBusinessScope: () => ({ merchantId: 30061, staffPrincipal: { enterpriseId: runtime.enterpriseId, adminAccountId: 101 } }),
+  useAdminNewInformationContextRows: () => ({ query: { isError: false, refetch: () => {} }, getRow: () => ({ isNew: false, ref: () => undefined }) }),
+  useAdminNewInformationContextUnreadRefs: () => ({ available: true, customerIds: undefined, error: null, query: { isError: false }, retry: () => {} }),
+  useAdminNewInformationRowContext: () => undefined,
   useCustomerContactScope: () => ({ scope: runtime.identityReady ? { actorUserId: runtime.actorId, enterpriseId: runtime.enterpriseId, canManageAll: runtime.canManageAll } : null,
     ready: runtime.identityReady, identityKey: `${runtime.actorId}:${runtime.enterpriseId}:${runtime.identityReady}` }),
   withCustomerContactScope: (scope, input) => ({ ...input, expectedActorUserId: scope.actorUserId, expectedEnterpriseId: scope.enterpriseId }),
@@ -113,7 +123,7 @@ const bindings = {
   Table: ({ children, containerClassName, ...props }) => h("table", props, children), TableBody: element("tbody"), TableCell: element("td"),
   TableHead: element("th"), TableHeader: element("thead"), TableRow: element("tr"),
 };
-for (const icon of ["ChevronDown", "ChevronUp", "Loader2", "Plus", "Star"]) bindings[icon] = () => h("svg", {});
+for (const icon of ["ArrowRightLeft", "ChevronDown", "ChevronUp", "Loader2", "Plus", "Star"]) bindings[icon] = () => h("svg", {});
 bindings.trpc = {
   useUtils: () => runtime.utils,
   customer: {
@@ -161,7 +171,12 @@ async function render() { await act(async () => { root.render(h(CustomerList)); 
 function button(name) { const found = [...host.querySelectorAll("button")].find(item => item.textContent.trim() === name); assert.ok(found, `missing button ${name}`); return found; }
 async function click(name) { await act(async () => { button(name).dispatchEvent(new MouseEvent("click", { bubbles: true })); }); }
 function control(label) { const item = host.querySelector(`[aria-label="${label}"]`); assert.ok(item, `missing control ${label}`); return item; }
-async function choose(label, value) { await act(async () => { const select = control(label); select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); }); }
+async function choose(label, value) {
+  if (label === "客户范围" && !host.querySelector(`[aria-label="${label}"]`)) {
+    await click("更多筛选");
+  }
+  await act(async () => { const select = control(label); select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+}
 async function input(label, value) { await act(async () => { const node = control(label); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(node, value); node.dispatchEvent(new Event("input", { bubbles: true })); }); }
 function lastInput() { return runtime.listInputs.at(-1); }
 function enabled() { return runtime.listOptions.at(-1).enabled; }
@@ -175,11 +190,12 @@ function assertPaused() { assert.equal(enabled(), false); assert.equal(host.quer
 test("native single-page compiler: no additional runtime imports or top-level bindings", () => {
   const names = ast.statements.filter(node => ts.isFunctionDeclaration(node)).map(node => node.name?.text);
   assert.deepEqual(names, ["updatedDateError", "CustomerList", "gradeClass", "ErrorPanel"]);
-  assert.equal(ast.statements.filter(node => ts.isImportDeclaration(node)).length, 29);
+  assert.equal(ast.statements.filter(node => ts.isImportDeclaration(node)).length, 34);
   assert.doesNotMatch(source, /407883|409506|智捷团队1|黄紫银|莫66/);
 });
 test("SSR shows real default team, all readable team names and enterprise only with explicit permission", () => {
   teamRead(true);
+  runtime.remembered = { moreFiltersOpen: true };
   const html = renderToStaticMarkup(h(CustomerList));
   assert.match(html, /合成团队·北区/); assert.match(html, /合成团队·南区/); assert.match(html, /全企业/);
   assert.doesNotMatch(html, /我的客户|授权组员客户/);
@@ -194,7 +210,7 @@ test("ordinary member stays mine, never gains a team label or enterprise permiss
 });
 test("old mine memories migrate only scope/team/owner, preserve dates and independent drafts, and reset page", async () => {
   teamRead();
-  const applied = { ...baseFilters, keyword: "已应用", grade: "B", stage: "quoted", due: "overdue", archived: true, starredOnly: true,
+  const applied = { ...baseFilters, keyword: "已应用", grade: "B", stage: "quoted", due: "overdue", archived: false, starredOnly: true,
     updatedFrom: "2024-02-29", updatedTo: "2024-02-29", assignedUserId: "18" };
   const draft = { ...applied, keyword: "未应用", updatedFrom: "2026-11-01", updatedTo: "2026-11-16" };
   runtime.remembered = { appliedFilters: applied, draftFilters: draft, page: 5 };
@@ -223,7 +239,7 @@ test("multiple-team selection uses actual ID/name, clears both assignee states a
   assert.deepEqual([...control("按负责人筛选").options].map(option => option.text), ["全部负责人", "我", "赵示例（gamma）"]);
 });
 test("我 is a draft owner intersection, including a readable team where actor is absent, and can legitimately yield zero", async () => {
-  teamRead(); await render(); await choose("客户范围", "team:284"); await click("更多筛选");
+  teamRead(); await render(); await choose("客户范围", "team:284");
   const before = lastInput(); await choose("按负责人筛选", "me"); assert.equal(lastInput(), before);
   await click("搜索"); assert.equal(lastInput().assignedUserId, 17); assert.equal(lastInput().scope, "team"); assert.equal(lastInput().teamId, 284);
   assert.equal(enabled(), true); assert.equal(runtime.observedRows.length, 0); assert.match(host.textContent, /共\s*0\s*条/);

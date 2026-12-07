@@ -7,6 +7,7 @@ import {
   customerCreateSchema,
   customerFollowUpSchema,
   customerUpdateSchema,
+  customerBatchTransferSchema,
 } from "../../../shared/crmCustomers";
 import {
   contactsAddSchema,
@@ -32,6 +33,7 @@ import {
 import {
   addCustomerFollowUp,
   archiveCustomer,
+  batchTransferCustomers,
   checkCustomerDuplicate,
   searchCustomerOwnership,
   createCustomer,
@@ -147,4 +149,7 @@ export const customerRouter = router({
 
   transfer: customerProcedure.input(transferSchema).mutation(({ ctx, input }) =>
     transferCustomer(scopeFor(ctx), input)),
+
+  batchTransfer: customerProcedure.input(customerBatchTransferSchema).mutation(({ ctx, input }) =>
+    batchTransferCustomers(scopeFor(ctx), input)),
 });

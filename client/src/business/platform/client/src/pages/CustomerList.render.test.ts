@@ -24,9 +24,12 @@ const runtime = vi.hoisted(() => ({
   identityReady: true, restoreCalls: [] as boolean[],
   unreadIds: [] as number[], unreadAvailable: true, unreadError: null as Error | null,
   unreadOptions: [] as any[], rowsOptions: [] as any[], unreadRowIds: [] as number[], unreadRetry: vi.fn(),
+  transferTargets: [] as { userId: number; name: string; teamName?: string | null }[],
+  transfer: vi.fn(),
+  batchTransfer: vi.fn(),
 }));
 vi.mock("wouter", () => ({ useLocation: () => ["/customers", runtime.navigate], useSearch: () => "" }));
-vi.mock("sonner", () => ({ toast: { info: vi.fn(), warning: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { info: vi.fn(), warning: vi.fn(), success: vi.fn(), error: vi.fn() } }));
 vi.mock("../hooks/usePageMemory", async () => {
   const { useState } = await import("react");
   return { usePageMemory: () => runtime.identityReady,
@@ -71,7 +74,8 @@ vi.mock("../../../../api/business-trpc", () => ({ trpc: {
     context: { useQuery: () => {
       const data = { actorUserId: runtime.actorId, canManageAll: runtime.canManageAll, canReadAll: runtime.canReadAll || runtime.canManageAll,
         canReadEnterprise: runtime.canReadEnterprise ?? runtime.canManageAll, canReadTeam: runtime.canReadTeam ?? (runtime.canReadAll && !runtime.canManageAll),
-        teams: runtime.teams ?? [{ teamId: 173, name: "合成团队", members: runtime.targets }], defaultTeamId: runtime.defaultTeamId ?? 173, members: runtime.members };
+        teams: runtime.teams ?? [{ teamId: 173, name: "合成团队", members: runtime.targets }], defaultTeamId: runtime.defaultTeamId ?? 173, members: runtime.members,
+        transferTargets: runtime.transferTargets };
       return { data, isSuccess: !runtime.customerContextError, isPending: false, isLoading: false, isError: runtime.customerContextError, refetch: vi.fn().mockResolvedValue({ data, isError: runtime.customerContextError }) };
     } },
     list: { useQuery: (input: any, options: any) => { runtime.listInputs.push(input); runtime.listOptions.push(options);
@@ -83,6 +87,8 @@ vi.mock("../../../../api/business-trpc", () => ({ trpc: {
         data: { items: runtime.rows.map(row => ({ customerId: row.id, contactCount: row.id === 801 ? 8 : 1, primaryContact: { id: `synthetic-${row.id}`, legacy: false, name: row.contactName, methods: [{ type: "landline", value: row.phone }] } })) } };
     } },
     contactsList: { useQuery: () => ({ data: { contacts: [] }, isPending: false, isError: false, refetch: vi.fn() }) },
+    transfer: { useMutation: () => ({ mutateAsync: runtime.transfer, isPending: false }) },
+    batchTransfer: { useMutation: () => ({ mutateAsync: runtime.batchTransfer, isPending: false }) },
   },
 } }));
 
@@ -93,7 +99,7 @@ let root: Root;
 function row(id: number, changes: Record<string, unknown> = {}) {
   return { id, name: `合成客户${id}有限公司`, industryCode: "electronic_components", contactName: "合成较长联系人姓名完整保留", phone: "010-00000001 转 123456",
     assignedName: "合成负责人", assignedUserId: 7, enterpriseId: 31, grade: "B", stage: "following", nextFollowUpAt: "2026-11-06T08:30:00+08:00",
-    version: 4, archivedAt: null, isStarred: false, starRevision: 0, starUserId: 7, canSetStar: true, ...changes };
+    version: 4, archivedAt: null, isStarred: false, starRevision: 0, starUserId: 7, canSetStar: true, canTransfer: true, ...changes };
 }
 function summaries() {
   return { items: runtime.rows.map(row => ({ customerId: row.id, channelId: row.id === 801 ? 411 : null,
@@ -130,6 +136,9 @@ beforeEach(() => {
   runtime.identityReady = true; runtime.restoreCalls = [];
   runtime.unreadIds = []; runtime.unreadAvailable = true; runtime.unreadError = null;
   runtime.unreadOptions = []; runtime.rowsOptions = []; runtime.unreadRowIds = []; runtime.unreadRetry.mockReset();
+  runtime.transferTargets = [{ userId: 7, name: "合成负责人", teamName: "合成团队" }, { userId: 8, name: "交接新同事", teamName: "合成团队" }, { userId: 9, name: "跨组同事", teamName: "二组" }];
+  runtime.transfer.mockReset().mockResolvedValue({ id: 801, assignedUserId: 8, version: 5 });
+  runtime.batchTransfer.mockReset().mockResolvedValue({ transferredCount: 2, skippedCount: 0, targetUserId: 8, transferredIds: [801, 802] });
   runtime.delegatedRows = {};
   runtime.starContext.mockReset().mockImplementation(async () => ({ enterpriseId: runtime.enterpriseId, actorUserId: runtime.actorId, targets: runtime.targets }));
   runtime.setStar.mockReset().mockImplementation(async (input: any) => {
@@ -152,15 +161,15 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); document.body.replaceChildren(); delete document.body.dataset.adminReadability; vi.useRealTimers(); });
 
 describe("actual CustomerList supply layout and once-identity refresh", () => {
-  it("renders exactly eight headers/cols/cells, both star states, long names and complete fixed right actions", async () => {
+  it("renders exactly nine headers/cols/cells (including selection), both star states, long names and complete fixed right actions", async () => {
     await render();
-    const rows = tableRows(); expect(rows).toHaveLength(3); expect(rows.every(row => row.cells.length === 8)).toBe(true);
-    expect(host.querySelectorAll("col")).toHaveLength(8); expect(host.querySelectorAll("[colspan]")).toHaveLength(0);
-    expect(Array.from(host.querySelectorAll("thead th")).map(cell => cell.textContent)).toEqual(["客户名称", "所属行业", "联系人 / 电话", "等级 / 阶段", "负责人", "供应库存", "需求录入", "跟进"]);
-    expect(rows[0].cells[2].textContent).toContain("合成较长联系人姓名完整保留"); expect(rows[0].cells[2].textContent).toContain("010-00000001 转 123456");
-    expect(rows[0].cells[5].textContent).toContain("查看库存（123456）"); expect(rows[1].cells[5].textContent).toContain("补全客户档案");
-    expect(rows[0].cells[6].className).toContain("customer-list-demand-column");
-    expect(rows[0].cells[7].className).toContain("customer-list-actions-column");
+    const rows = tableRows(); expect(rows).toHaveLength(3); expect(rows.every(row => row.cells.length === 9)).toBe(true);
+    expect(host.querySelectorAll("col")).toHaveLength(9); expect(host.querySelectorAll("[colspan]")).toHaveLength(0);
+    expect(Array.from(host.querySelectorAll("thead th")).map(cell => cell.textContent?.trim())).toEqual(["", "客户名称", "所属行业", "联系人 / 电话", "等级 / 阶段", "负责人", "供应库存", "需求录入", "操作"]);
+    expect(rows[0].cells[3].textContent).toContain("合成较长联系人姓名完整保留"); expect(rows[0].cells[3].textContent).toContain("010-00000001 转 123456");
+    expect(rows[0].cells[6].textContent).toContain("查看库存（123456）"); expect(rows[1].cells[6].textContent).toContain("补全客户档案");
+    expect(rows[0].cells[7].className).toContain("customer-list-demand-column");
+    expect(rows[0].cells[8].className).toContain("customer-list-actions-column");
     expect(star().getAttribute("aria-pressed")).toBe("true"); expect(star(802).getAttribute("aria-pressed")).toBe("false");
     expect(rows[0].querySelector(".customer-list-name-line .customer-list-name")?.textContent).toBe(runtime.rows[0].name);
     expect(host.querySelector('.customer-list-table-scroll[role="region"][tabindex="0"]')).not.toBeNull();
@@ -298,12 +307,12 @@ describe("actual CustomerList layered filters v20", () => {
     expect(basic.contains(expanded)).toBe(false);
     expect(expanded.querySelector('[aria-label="按客户阶段筛选"]')?.textContent).toBe("报价中");
     expect(expanded.querySelector('[aria-label="按负责人筛选"]')).toBeNull();
-    expect(expanded.querySelector('[aria-label="按归档状态筛选"]')?.textContent).toBe("已归档客户");
+    expect(expanded.querySelector('[aria-label="按归档状态筛选"]')).toBeNull();
     expect(runtime.listInputs.at(-1)).toMatchObject({ keyword: "", page: 2, archived: false, starMode: "assignee" });
     await click(moreButton); await click(moreButton);
     expect(host.querySelector('[aria-label="按客户阶段筛选"]')?.textContent).toBe("报价中");
     await click(button("确定"));
-    expect(runtime.listInputs.at(-1)).toMatchObject({ keyword: "待应用", grade: "B", stage: "quoted", due: "today", archived: true, scope: "mine", page: 1, starMode: "assignee" });
+    expect(runtime.listInputs.at(-1)).toMatchObject({ keyword: "待应用", grade: "B", stage: "quoted", due: "today", archived: false, scope: "mine", page: 1, starMode: "assignee" });
   });
 
   it.each(["搜索按钮", "Enter"])("applies the same complete restored draft with %s and retains legitimate all-company scope on reset", async mode => {
@@ -316,7 +325,7 @@ describe("actual CustomerList layered filters v20", () => {
     expect(host.querySelector('#customer-list-more-filters [aria-label="按负责人筛选"]')).not.toBeNull();
     if (mode === "搜索按钮") await click(button("搜索"));
     else await act(async () => { host.querySelector(".customer-list-search")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-    expect(runtime.listInputs.at(-1)).toMatchObject({ keyword: "客户", grade: "C", stage: "quoted", scope: "all", assignedUserId: 8, due: "overdue", archived: true, page: 1, pageSize: 20, starMode: "assignee" });
+    expect(runtime.listInputs.at(-1)).toMatchObject({ keyword: "客户", grade: "C", stage: "quoted", scope: "all", assignedUserId: 8, due: "overdue", archived: false, page: 1, pageSize: 20, starMode: "assignee" });
     expect(host.querySelector<HTMLInputElement>(".customer-list-search")!.value).toBe("客户");
     if (mode === "搜索按钮" && process.env.CUSTOMER_FILTERS_FIXTURE_PATH) fixture(process.env.CUSTOMER_FILTERS_FIXTURE_PATH);
     await click(button("重置"));
@@ -431,7 +440,7 @@ describe("pureUICustomerStars starred-only filter v22", () => {
     expect(filterStar().getAttribute("aria-pressed")).toBe("false");
     await click(filterStar());
     expect(runtime.listInputs.at(-1)).toMatchObject({ keyword: "已应用", grade: "A", stage: "quoted", scope: "all", assignedUserId: 8,
-      due: "overdue", archived: true, starredOnly: true, starMode: "assignee", page: 1, pageSize: 20 });
+      due: "overdue", archived: false, starredOnly: true, starMode: "assignee", page: 1, pageSize: 20 });
     expect(host.querySelector<HTMLInputElement>(".customer-list-search")!.value).toBe("未应用草稿");
     expect(filterStar().getAttribute("aria-pressed")).toBe("true");
     expect(filterStar().title).toContain("保留其他条件");
@@ -439,7 +448,7 @@ describe("pureUICustomerStars starred-only filter v22", () => {
     expect(tableRows().map(row => row.dataset.pageMemoryRow)).toEqual(["801", "802", "803"]);
     expect(runtime.setStar).not.toHaveBeenCalled();
     await click(button("下一页")); expect(runtime.listInputs.at(-1)).toMatchObject({ page: 2, starredOnly: true });
-    await click(filterStar()); expect(runtime.listInputs.at(-1)).toMatchObject({ keyword: "已应用", grade: "A", stage: "quoted", due: "overdue", archived: true,
+    await click(filterStar()); expect(runtime.listInputs.at(-1)).toMatchObject({ keyword: "已应用", grade: "A", stage: "quoted", due: "overdue", archived: false,
       scope: "all", starredOnly: false, page: 1, assignedUserId: 8 });
     expect(host.querySelector<HTMLInputElement>(".customer-list-search")!.value).toBe("未应用草稿");
   });
@@ -514,7 +523,9 @@ describe("direct current-assignee focus stars", () => {
   it("shows A/B/C actual differing states and directly writes B with B revision, never self", async () => {
     leaderRows(); await render();
     expect(runtime.canManageAll).toBe(false);
-    expect(host.querySelector('[aria-label="客户范围"]')?.textContent).toBe("合成团队");
+    expect(host.querySelector(".customer-list-scope-chip")?.textContent).toContain("合成团队");
+    await click(button("更多筛选"));
+    expect(host.querySelector('#customer-list-more-filters [aria-label="客户范围"]')?.textContent).toBe("合成团队");
     expect([801, 802, 803].map(id => star(id).getAttribute("aria-pressed"))).toEqual(["true", "false", "true"]);
     expect(star(802).disabled).toBe(false);
     expect(runtime.listInputs.at(-1)).toMatchObject({ scope: "team", teamId: 173, starMode: "assignee", expectedEnterpriseId: 31, expectedActorUserId: 7 });
@@ -598,10 +609,11 @@ describe("authorized read-scope entry", () => {
     runtime.targets.push({ userId: 8, name: "员工B" });
     runtime.teams = [{ teamId: 173, name: "当前合成团队", members: runtime.targets }, { teamId: 284, name: "其他合成团队", members: [{ userId: 8, name: "员工B" }] }];
     await render(); expect(runtime.listInputs.at(-1)).toMatchObject({ scope: "team", teamId: 173 });
+    await click(button("更多筛选"));
     const oldScroll = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = vi.fn();
     try {
-      const control = host.querySelector<HTMLButtonElement>('[aria-label="客户范围"]')!;
+      const control = host.querySelector<HTMLButtonElement>('#customer-list-more-filters [aria-label="客户范围"]')!;
       await act(async () => { control.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
       const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(item => item.textContent?.includes("其他合成团队"))!;
       expect(option).toBeDefined(); expect(document.body.textContent).not.toContain("替员工标星");
@@ -649,8 +661,8 @@ describe("actual CustomerList updated-date filters", () => {
     expect(Array.from(expanded.children)).toEqual([
       expanded.querySelector('[aria-label="按客户阶段筛选"]'),
       expanded.querySelector('[aria-label="按负责人筛选"]'),
-      expanded.querySelector('[aria-label="按归档状态筛选"]'),
       dateGroup, button("确定", expanded),
+      expanded.querySelector('.customer-list-scope-group'),
     ]);
     expect(dateGroup.querySelector(".customer-list-caption")?.textContent).toBe("更新时间");
     expect(dateGroup.querySelectorAll('input[type="date"]')).toHaveLength(2);
@@ -685,7 +697,7 @@ describe("actual CustomerList updated-date filters", () => {
     else await click(button(mode));
     expect(runtime.listInputs.at(-1)).toEqual({ keyword: "日期客户", grade: "C", stage: "quoted", ...draftDates,
       scope: "mine", starMode: "assignee", expectedEnterpriseId: 31, expectedActorUserId: 7,
-      archived: true, due: "today", starredOnly: true, page: 1, pageSize: 20 });
+      archived: false, due: "today", starredOnly: true, page: 1, pageSize: 20 });
     expect(dateInput("开始").value).toBe(draftDates.updatedFrom); expect(dateInput("结束").value).toBe(draftDates.updatedTo);
     expect(host.querySelector("#customer-list-date-error")).toBeNull();
   });
@@ -764,7 +776,7 @@ describe("actual CustomerList updated-date filters", () => {
     await render(); noDates(runtime.listInputs.at(-1)); expect(dateInput("开始").value).toBe(""); expect(dateInput("结束").value).toBe("");
     await click(button("确定"));
     expect(runtime.listInputs.at(-1)).toEqual({ keyword: "旧对象", grade: "B", stage: "quoted", scope: "mine", starMode: "assignee",
-      expectedEnterpriseId: 31, expectedActorUserId: 7, due: "overdue", archived: true, starredOnly: false, page: 1, pageSize: 20 });
+      expectedEnterpriseId: 31, expectedActorUserId: 7, due: "overdue", archived: false, starredOnly: false, page: 1, pageSize: 20 });
     await click(button("重置")); noDates(runtime.listInputs.at(-1)); expect(button("重置").disabled).toBe(true);
   });
 
@@ -941,5 +953,84 @@ describe("CustomerList authorized unread filter", () => {
     expect(runtime.listOptions.at(-1).enabled).toBe(false); expect(tableRows()).toHaveLength(0);
     expect(host.textContent).toContain("未读筛选暂不可用"); expect(host.textContent).not.toContain("没有未读客户");
     await click(button("重试")); expect(runtime.unreadRetry).toHaveBeenCalledOnce();
+  });
+});
+
+describe("CustomerList transfer owner and Scheme A toolbar cleanup", () => {
+  it("removes archive filter, places team scope after confirm in expanded filters, and supports single + multi-select transfer with clean modal", async () => {
+    runtime.canReadAll = true;
+    runtime.rows = [
+      row(801, { assignedUserId: 7, assignedName: "合成负责人", canTransfer: true }),
+      row(802, { assignedUserId: 7, assignedName: "合成负责人", canTransfer: true }),
+      row(803, { assignedUserId: 9, starUserId: 9, assignedName: "跨组同事", canTransfer: false }),
+    ];
+    await render();
+
+    // 1. Archive filter removed; collapsed scope chip visible
+    expect(host.querySelector('[aria-label="按归档状态筛选"]')).toBeNull();
+    const scopeChip = host.querySelector<HTMLButtonElement>(".customer-list-scope-chip")!;
+    expect(scopeChip.textContent).toContain("范围：合成团队");
+    await click(scopeChip);
+    const expanded = host.querySelector("#customer-list-more-filters")!;
+    expect(expanded.querySelector('[aria-label="客户范围"]')).not.toBeNull();
+    expect(expanded.lastElementChild).toBe(expanded.querySelector('.customer-list-scope-group'));
+
+    // 2. Checkbox permission gating: row 803 (canTransfer: false) is disabled and has no row transfer action
+    const rows = tableRows();
+    const cb801 = rows[0].querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const cb802 = rows[1].querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const cb803 = rows[2].querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(cb801.disabled).toBe(false);
+    expect(cb802.disabled).toBe(false);
+    expect(cb803.disabled).toBe(true);
+    expect(rows[0].textContent).toContain("转移");
+    expect(rows[2].textContent).not.toContain("转移");
+
+    // 3. Multi-select 801 + 802 -> batch selection bar -> open clean modal -> submit batchTransfer
+    await click(cb801);
+    await click(cb802);
+    const selectionBar = host.querySelector(".customer-list-selection-bar")!;
+    expect(selectionBar.textContent).toContain("已选择 2 个客户");
+    await click(button("转移负责人 (2)", selectionBar));
+
+    const dialog = document.querySelector<HTMLElement>(".d51-transfer-modal")!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain("批量转移销售负责人（2 个客户）");
+    // Clean modal requirements: no subtitle/operator bar, no bottom blue history retention box
+    expect(dialog.textContent).not.toContain("操作人");
+    expect(dialog.textContent).not.toContain("历史跟进记录");
+    expect(dialog.textContent).not.toContain("自动保留");
+
+    // Select target colleague (userId 8: 交接新同事) and confirm
+    const targetOption = Array.from(dialog.querySelectorAll<HTMLButtonElement>(".d51-transfer-modal__staff-item"))
+      .find(item => item.textContent?.includes("交接新同事"))!;
+    expect(targetOption).toBeDefined();
+    await click(targetOption);
+    await click(button("确认转移 2 个客户", dialog));
+
+    expect(runtime.batchTransfer).toHaveBeenCalledWith({
+      items: [
+        { id: 801, version: 4 },
+        { id: 802, version: 4 },
+      ],
+      assignedUserId: 8,
+      reason: "员工离职",
+    });
+    expect(document.querySelector(".d51-transfer-modal")).toBeNull();
+
+    // 4. Single-row transfer button calls customer.transfer
+    await click(button("转移", rows[0]));
+    const singleDialog = document.querySelector<HTMLElement>(".d51-transfer-modal")!;
+    expect(singleDialog.textContent).toContain("转移销售负责人");
+    const singleTarget = Array.from(singleDialog.querySelectorAll<HTMLButtonElement>(".d51-transfer-modal__staff-item"))
+      .find(item => item.textContent?.includes("交接新同事"))!;
+    await click(singleTarget);
+    await click(button("确认转移", singleDialog));
+    expect(runtime.transfer).toHaveBeenCalledWith({
+      id: 801,
+      version: 4,
+      assignedUserId: 8,
+      reason: "员工离职",
+    });
   });
 });

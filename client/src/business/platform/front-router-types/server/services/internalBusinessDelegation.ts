@@ -86,7 +86,7 @@ export const BUSINESS_METHOD_IDS = [
   "inbound.cancelMany", "inbound.cancel", "inbound.remove",
   "customer.context", "customer.list", "customer.get", "customer.ownershipSearch", "customer.checkDuplicate",
   "customer.starContext", "customer.starState", "customer.setStar",
-  "customerDemand.quoteAccept", "customer.create", "customer.update", "customer.addFollowUp", "customer.archive", "customer.restore", "customer.transfer",
+  "customerDemand.quoteAccept", "customer.create", "customer.update", "customer.addFollowUp", "customer.archive", "customer.restore", "customer.transfer", "customer.batchTransfer",
   "customer.createMulti", "customer.contactsList", "customer.contactsSummary", "customer.contactsAdd",
   "customer.contactsEdit", "customer.contactsStop", "customer.contactsSetPrimary", "customer.updateBasic",
   "customerDemand.suggestPartNumbers", "customerDemand.quoteSave", "customerDemand.quoteWithdraw", "customerDemand.quoteList",
@@ -210,7 +210,7 @@ for (const method of [
   "customerDemand.list", "customerDemand.salesList", "customerDemand.get", "customerDemand.revisionHistory",
 ] as const) BUSINESS_METHOD_CAPABILITIES[method] = CUSTOMER_READ;
 for (const method of [
-  "customerDemand.quoteAccept", "customer.create", "customer.update", "customer.addFollowUp", "customer.archive", "customer.restore", "customer.transfer", "customerDemand.save",
+  "customerDemand.quoteAccept", "customer.create", "customer.update", "customer.addFollowUp", "customer.archive", "customer.restore", "customer.transfer", "customer.batchTransfer", "customerDemand.save",
   "customer.createMulti", "customer.contactsAdd", "customer.contactsEdit", "customer.contactsStop",
   "customer.contactsSetPrimary", "customer.updateBasic",
 ] as const) BUSINESS_METHOD_CAPABILITIES[method] = CUSTOMER;
