@@ -161,15 +161,16 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); document.body.replaceChildren(); delete document.body.dataset.adminReadability; vi.useRealTimers(); });
 
 describe("actual CustomerList supply layout and once-identity refresh", () => {
-  it("renders exactly nine headers/cols/cells (including selection), both star states, long names and complete fixed right actions", async () => {
+  it("renders exactly eight headers/cols/cells by default (hiding selection until batch mode), both star states, long names and complete fixed right actions", async () => {
     await render();
-    const rows = tableRows(); expect(rows).toHaveLength(3); expect(rows.every(row => row.cells.length === 9)).toBe(true);
-    expect(host.querySelectorAll("col")).toHaveLength(9); expect(host.querySelectorAll("[colspan]")).toHaveLength(0);
-    expect(Array.from(host.querySelectorAll("thead th")).map(cell => cell.textContent?.trim())).toEqual(["", "客户名称", "所属行业", "联系人 / 电话", "等级 / 阶段", "负责人", "供应库存", "需求录入", "操作"]);
-    expect(rows[0].cells[3].textContent).toContain("合成较长联系人姓名完整保留"); expect(rows[0].cells[3].textContent).toContain("010-00000001 转 123456");
-    expect(rows[0].cells[6].textContent).toContain("查看库存（123456）"); expect(rows[1].cells[6].textContent).toContain("补全客户档案");
-    expect(rows[0].cells[7].className).toContain("customer-list-demand-column");
-    expect(rows[0].cells[8].className).toContain("customer-list-actions-column");
+    const rows = tableRows(); expect(rows).toHaveLength(3); expect(rows.every(row => row.cells.length === 8)).toBe(true);
+    expect(host.querySelectorAll("col")).toHaveLength(8); expect(host.querySelectorAll("[colspan]")).toHaveLength(0);
+    expect(host.querySelectorAll('tbody input[type="checkbox"]')).toHaveLength(0);
+    expect(Array.from(host.querySelectorAll("thead th")).map(cell => cell.textContent?.trim())).toEqual(["客户名称", "所属行业", "联系人 / 电话", "等级 / 阶段", "负责人", "供应库存", "需求录入", "操作"]);
+    expect(rows[0].cells[2].textContent).toContain("合成较长联系人姓名完整保留"); expect(rows[0].cells[2].textContent).toContain("010-00000001 转 123456");
+    expect(rows[0].cells[5].textContent).toContain("查看库存（123456）"); expect(rows[1].cells[5].textContent).toContain("补全客户档案");
+    expect(rows[0].cells[6].className).toContain("customer-list-demand-column");
+    expect(rows[0].cells[7].className).toContain("customer-list-actions-column");
     expect(star().getAttribute("aria-pressed")).toBe("true"); expect(star(802).getAttribute("aria-pressed")).toBe("false");
     expect(rows[0].querySelector(".customer-list-name-line .customer-list-name")?.textContent).toBe(runtime.rows[0].name);
     expect(host.querySelector('.customer-list-table-scroll[role="region"][tabindex="0"]')).not.toBeNull();
@@ -957,7 +958,7 @@ describe("CustomerList authorized unread filter", () => {
 });
 
 describe("CustomerList transfer owner and Scheme A toolbar cleanup", () => {
-  it("removes archive filter, places team scope after confirm in expanded filters, and supports single + multi-select transfer with clean modal", async () => {
+  it("removes archive filter, places team scope after confirm in expanded filters, hides checkboxes by default, and supports Scheme A batch selection mode + single transfer", async () => {
     runtime.canReadAll = true;
     runtime.rows = [
       row(801, { assignedUserId: 7, assignedName: "合成负责人", canTransfer: true }),
@@ -975,7 +976,22 @@ describe("CustomerList transfer owner and Scheme A toolbar cleanup", () => {
     expect(expanded.querySelector('[aria-label="客户范围"]')).not.toBeNull();
     expect(expanded.lastElementChild).toBe(expanded.querySelector('.customer-list-scope-group'));
 
-    // 2. Checkbox permission gating: row 803 (canTransfer: false) is disabled and has no row transfer action
+    // 2. Default browse state: 8 columns, NO checkboxes rendered, batch toggle button visible
+    expect(host.querySelectorAll("col")).toHaveLength(8);
+    expect(host.querySelectorAll('table input[type="checkbox"]')).toHaveLength(0);
+    expect(host.querySelector('[data-testid="customer-batch-dock"]')).toBeNull();
+    const batchToggle = host.querySelector<HTMLButtonElement>('[data-testid="customer-batch-toggle-button"]')!;
+    expect(batchToggle.textContent).toContain("批量操作");
+    expect(batchToggle.getAttribute("aria-pressed")).toBe("false");
+    expect(tableRows()[0].textContent).toContain("转移");
+    expect(tableRows()[2].textContent).not.toContain("转移");
+
+    // 3. Enter Scheme A batch mode -> 9 columns, checkboxes visible with permission gating, floating dock appears
+    await click(batchToggle);
+    expect(batchToggle.textContent).toContain("退出批量");
+    expect(batchToggle.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelectorAll("col")).toHaveLength(9);
+    expect(host.querySelector('table')?.getAttribute("data-batch-mode")).toBe("true");
     const rows = tableRows();
     const cb801 = rows[0].querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     const cb802 = rows[1].querySelector<HTMLInputElement>('input[type="checkbox"]')!;
@@ -983,15 +999,20 @@ describe("CustomerList transfer owner and Scheme A toolbar cleanup", () => {
     expect(cb801.disabled).toBe(false);
     expect(cb802.disabled).toBe(false);
     expect(cb803.disabled).toBe(true);
-    expect(rows[0].textContent).toContain("转移");
-    expect(rows[2].textContent).not.toContain("转移");
 
-    // 3. Multi-select 801 + 802 -> batch selection bar -> open clean modal -> submit batchTransfer
-    await click(cb801);
-    await click(cb802);
-    const selectionBar = host.querySelector(".customer-list-selection-bar")!;
-    expect(selectionBar.textContent).toContain("已选择 2 个客户");
-    await click(button("转移负责人 (2)", selectionBar));
+    // Clicking customer name in batch mode toggles selection instead of navigating
+    await click(rows[0].querySelector(".customer-list-name")!);
+    expect(runtime.navigate).not.toHaveBeenCalled();
+    expect(cb801.checked).toBe(true);
+
+    // Clicking row blank area (industry cell) toggles row 802 selection
+    await click(rows[1].querySelector('[data-testid="industry-cell"]')!);
+    expect(cb802.checked).toBe(true);
+
+    const dock = host.querySelector<HTMLElement>('[data-testid="customer-batch-dock"]')!;
+    expect(dock).not.toBeNull();
+    expect(dock.textContent).toContain("已选 2 项");
+    await click(dock.querySelector('[data-testid="customer-batch-transfer-button"]')!);
 
     const dialog = document.querySelector<HTMLElement>(".d51-transfer-modal")!;
     expect(dialog).not.toBeNull();
@@ -1017,20 +1038,66 @@ describe("CustomerList transfer owner and Scheme A toolbar cleanup", () => {
       reason: "员工离职",
     });
     expect(document.querySelector(".d51-transfer-modal")).toBeNull();
+    // Completing batch transfer auto-exits batch mode and collapses checkbox column back to 8 columns
+    expect(host.querySelectorAll("col")).toHaveLength(8);
+    expect(host.querySelectorAll('table input[type="checkbox"]')).toHaveLength(0);
+    expect(host.querySelector('[data-testid="customer-batch-dock"]')).toBeNull();
 
-    // 4. Single-row transfer button calls customer.transfer
-    await click(button("转移", rows[0]));
+    // 4. Single-row transfer button calls customer.transfer directly without entering batch mode
+    await click(button("转移", tableRows()[0]));
     const singleDialog = document.querySelector<HTMLElement>(".d51-transfer-modal")!;
     expect(singleDialog.textContent).toContain("转移销售负责人");
     const singleTarget = Array.from(singleDialog.querySelectorAll<HTMLButtonElement>(".d51-transfer-modal__staff-item"))
       .find(item => item.textContent?.includes("交接新同事"))!;
     await click(singleTarget);
-    await click(button("确认转移", singleDialog));
+    await click(button("确认转移给 交接新同事", singleDialog));
     expect(runtime.transfer).toHaveBeenCalledWith({
       id: 801,
       version: 4,
       assignedUserId: 8,
       reason: "员工离职",
     });
+  });
+
+  it("supports Shift range selection, Escape exit, and hides batch entry when no customer is transferable", async () => {
+    runtime.rows = [
+      row(801, { canTransfer: true }),
+      row(802, { canTransfer: false }),
+      row(803, { canTransfer: true }),
+      row(804, { canTransfer: true }),
+    ];
+    await render();
+    await click(host.querySelector('[data-testid="customer-batch-toggle-button"]')!);
+
+    const rows = tableRows();
+    // Click row 801, then Shift+click row 804 -> selects 801, 803, 804 while skipping non-transferable 802
+    await click(rows[0].querySelector('input[type="checkbox"]')!);
+    await act(async () => {
+      rows[3].querySelector('input[type="checkbox"]')!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true }),
+      );
+    });
+    const dock = host.querySelector('[data-testid="customer-batch-dock"]')!;
+    expect(dock.textContent).toContain("已选 3 项");
+    expect(rows[0].querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
+    expect(rows[1].querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+    expect(rows[2].querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
+    expect(rows[3].querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
+
+    // Pressing Escape exits batch mode and collapses checkboxes
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(host.querySelectorAll("col")).toHaveLength(8);
+    expect(host.querySelector('[data-testid="customer-batch-dock"]')).toBeNull();
+
+    // When no rows are transferable, hide batch entry button completely
+    runtime.rows = [
+      row(801, { assignedUserId: 9, starUserId: 9, canTransfer: false }),
+      row(802, { archivedAt: "2026-11-01", canTransfer: false }),
+    ];
+    await render();
+    expect(host.querySelector('[data-testid="customer-batch-toggle-button"]')).toBeNull();
+    expect(host.querySelectorAll("col")).toHaveLength(8);
   });
 });

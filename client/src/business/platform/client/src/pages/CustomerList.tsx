@@ -3,9 +3,8 @@ import { customerFiltersRequireConfirmation, confirmCustomerFilters, pageMemoryC
 import { useCustomerCreateDraft, useCustomerCreateDraftIdentity } from "../hooks/useCustomerCreateDraft";
 import { useCustomerStars } from "../hooks/useCustomerStars";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRightLeft, ChevronDown, ChevronUp, Loader2, Plus, Star } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, ChevronUp, ListChecks, Loader2, Plus, Star, X } from "lucide-react";
 import { useLocation, useSearch } from "wouter";
-import { toast } from "sonner";
 import {
   CUSTOMER_GRADES,
   CUSTOMER_STAGE_LABELS,
@@ -137,8 +136,11 @@ export default function CustomerList() {
   );
   const [createState, setCreateState] = useState<CustomerCreateState>({ dirty: false, busy: false });
   const [demandCustomer, setDemandCustomer] = useState<{ id: number; name: string; archivedAt: string | null } | null>(null);
+  const [batchMode, setBatchMode] = useState(false);
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<number[]>([]);
   const [transferCustomers, setTransferCustomers] = useState<TransferableCustomer[] | null>(null);
+  const lastSelectedIdRef = useRef<number | null>(null);
+  const shiftKeyRef = useRef(false);
   const mountedRef = useRef(true);
   const [saveRefreshError, setSaveRefreshError] = useState("");
   const createButtonRef = useRef<HTMLButtonElement>(null);
@@ -361,28 +363,76 @@ export default function CustomerList() {
   }, [selectedCustomerIds, transferableRows]);
   const allTransferableSelected = transferableRows.length > 0 && selectedCustomers.length === transferableRows.length;
   const someTransferableSelected = selectedCustomers.length > 0 && selectedCustomers.length < transferableRows.length;
+  const hasBatchTransferable = transferableRows.length > 0;
   const selectAllRef = useRef<HTMLInputElement>(null);
+  const exitBatchMode = () => {
+    setBatchMode(false);
+    setSelectedCustomerIds([]);
+    lastSelectedIdRef.current = null;
+  };
+  const enterBatchMode = () => {
+    if (transferableRows.length === 0) return;
+    setBatchMode(true);
+    setSelectedCustomerIds([]);
+    lastSelectedIdRef.current = null;
+  };
   useEffect(() => {
     if (selectAllRef.current) selectAllRef.current.indeterminate = someTransferableSelected;
-  }, [someTransferableSelected]);
+  }, [someTransferableSelected, batchMode]);
+  useEffect(() => {
+    exitBatchMode();
+  }, [contactScope.identityKey]);
   useEffect(() => {
     setSelectedCustomerIds([]);
-  }, [contactScope.identityKey, page, appliedFilters, unreadOnly]);
-  const toggleCustomerSelection = (customerId: number) => {
-    setSelectedCustomerIds(current =>
-      current.includes(customerId) ? current.filter(id => id !== customerId) : [...current, customerId],
-    );
+    lastSelectedIdRef.current = null;
+  }, [page, appliedFilters, unreadOnly]);
+  useEffect(() => {
+    if (batchMode && result && !listQuery.isFetching && transferableRows.length === 0) {
+      exitBatchMode();
+    }
+  }, [batchMode, result, listQuery.isFetching, transferableRows.length]);
+  useEffect(() => {
+    if (!batchMode) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (transferCustomers || demandCustomer || supplyCustomer) return;
+      event.preventDefault();
+      exitBatchMode();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [batchMode, transferCustomers, demandCustomer, supplyCustomer]);
+  const toggleCustomerSelection = (customerId: number, useShiftRange = false) => {
+    if (!transferableRows.some(row => row.id === customerId)) return;
+    setSelectedCustomerIds(current => {
+      const currentlySelected = current.includes(customerId);
+      const nextSelected = !currentlySelected;
+      const anchorId = lastSelectedIdRef.current;
+      if (useShiftRange && anchorId !== null && anchorId !== customerId) {
+        const startIdx = displayedCustomerRows.findIndex(row => row.id === anchorId);
+        const endIdx = displayedCustomerRows.findIndex(row => row.id === customerId);
+        if (startIdx !== -1 && endIdx !== -1) {
+          const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+          const rangeIds = displayedCustomerRows
+            .slice(from, to + 1)
+            .filter(row => canTransferRow(row))
+            .map(row => row.id);
+          const nextSet = new Set(current);
+          for (const id of rangeIds) {
+            if (nextSelected) nextSet.add(id);
+            else nextSet.delete(id);
+          }
+          return Array.from(nextSet);
+        }
+      }
+      return nextSelected ? [...current, customerId] : current.filter(id => id !== customerId);
+    });
+    lastSelectedIdRef.current = customerId;
   };
   const toggleSelectAllTransferable = () => {
     if (allTransferableSelected) setSelectedCustomerIds([]);
     else setSelectedCustomerIds(transferableRows.map(customer => customer.id));
-  };
-  const handleToolbarTransferClick = () => {
-    if (selectedCustomers.length === 0) {
-      toast.info("请先勾选需要转移的客户，或直接点击客户行右侧的「转移」");
-      return;
-    }
-    setTransferCustomers(selectedCustomers);
+    lastSelectedIdRef.current = null;
   };
   stars.observeRows(result?.items ?? []);
   const pageCustomerIds = useMemo(() => result?.items.map(customer => customer.id) ?? [], [result?.items]);
@@ -614,7 +664,10 @@ export default function CustomerList() {
 
   return (
     <PlatformLayout>
-      <AdminPage className="customer-list-page">
+      <AdminPage
+        className={`customer-list-page${batchMode ? " customer-list-page--batch" : ""}`}
+        data-batch-mode={batchMode ? "true" : undefined}
+      >
 
       {saveRefreshError ? <div role="alert" className="customer-list-error mb-2">
         {saveRefreshError}
@@ -635,17 +688,20 @@ export default function CustomerList() {
 
       <CompactListToolbar title="客户列表" actions={
         <div className="customer-list-toolbar-actions">
-          <Button
-            type="button"
-            variant="outline"
-            data-testid="customer-transfer-button"
-            className={`customer-list-control customer-list-transfer-btn ${selectedCustomers.length > 0 ? "customer-list-transfer-btn--active" : ""}`}
-            disabled={!d51Ready || contextQuery.isPending || contextQuery.isError}
-            onClick={handleToolbarTransferClick}
-          >
-            <ArrowRightLeft className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-            {selectedCustomers.length > 0 ? `转移负责人 (${selectedCustomers.length})` : "转移负责人"}
-          </Button>
+          {hasBatchTransferable || batchMode ? (
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="customer-batch-toggle-button"
+              aria-pressed={batchMode}
+              className={`customer-list-control customer-list-batch-btn ${batchMode ? "customer-list-batch-btn--active" : ""}`}
+              disabled={!d51Ready || contextQuery.isPending || contextQuery.isError}
+              onClick={() => batchMode ? exitBatchMode() : enterBatchMode()}
+            >
+              {batchMode ? <X className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> : <ListChecks className="mr-1 h-3.5 w-3.5" aria-hidden="true" />}
+              {batchMode ? "退出批量" : "批量操作"}
+            </Button>
+          ) : null}
           <Button
             ref={createButtonRef}
             type="button"
@@ -970,28 +1026,12 @@ export default function CustomerList() {
             </div>
           ) : (
             <>
-            {selectedCustomers.length > 0 ? (
-              <div className="customer-list-selection-bar" role="status" aria-live="polite">
-                <span>已选择 <b>{selectedCustomers.length}</b> 个客户</span>
-                <div className="customer-list-selection-bar-actions">
-                  <button type="button" className="customer-list-text-action" onClick={() => setSelectedCustomerIds([])}>
-                    清空选择
-                  </button>
-                  <button
-                    type="button"
-                    className="customer-list-selection-transfer"
-                    onClick={() => setTransferCustomers(selectedCustomers)}
-                  >
-                    转移负责人 ({selectedCustomers.length})
-                  </button>
-                </div>
-              </div>
-            ) : null}
             <div ref={tableRegionRef} className="customer-list-table-scroll" data-page-memory-scroll="customer-list-table" role="region" tabIndex={0} aria-label="客户列表，可横向滚动查看全部列">
             <Table className="admin-table-readable customer-list-table" containerClassName="customer-list-table-inner" aria-label="客户列表"
-              style={{ minWidth: "var(--customer-list-table-min-width, 1370px)" }}>
+              data-batch-mode={batchMode ? "true" : undefined}
+              style={{ minWidth: batchMode ? "var(--customer-list-table-min-width-batch, 1370px)" : "var(--customer-list-table-min-width, 1332px)" }}>
               <colgroup>
-                <col className="customer-list-col-select" />
+                {batchMode ? <col className="customer-list-col-select" /> : null}
                 <col className="customer-list-col-name" />
                 <col className="customer-list-col-industry" />
                 <col className="customer-list-col-contacts" />
@@ -1003,17 +1043,19 @@ export default function CustomerList() {
               </colgroup>
               <TableHeader>
                 <TableRow className="bg-slate-50 hover:bg-slate-50">
-                  <TableHead className="customer-list-select-column text-center">
-                    <input
-                      ref={selectAllRef}
-                      type="checkbox"
-                      className="customer-list-checkbox"
-                      aria-label="全选本页可转移客户"
-                      disabled={transferableRows.length === 0}
-                      checked={allTransferableSelected}
-                      onChange={toggleSelectAllTransferable}
-                    />
-                  </TableHead>
+                  {batchMode ? (
+                    <TableHead className="customer-list-select-column text-center">
+                      <input
+                        ref={selectAllRef}
+                        type="checkbox"
+                        className="customer-list-checkbox"
+                        aria-label="全选本页可转移客户"
+                        disabled={transferableRows.length === 0}
+                        checked={allTransferableSelected}
+                        onChange={toggleSelectAllTransferable}
+                      />
+                    </TableHead>
+                  ) : null}
                   <TableHead>
                     客户名称
                   </TableHead>
@@ -1048,26 +1090,53 @@ export default function CustomerList() {
                   return (
                     <TableRow key={customer.id} ref={newInformationRow.ref} data-page-memory-row={String(customer.id)}
                       data-customer-unread={newInformationRow.isNew ? "true" : undefined}
-                      data-customer-selected={rowSelected ? "true" : undefined}>
-                      <TableCell className="customer-list-select-column text-center">
-                        <input
-                          type="checkbox"
-                          className="customer-list-checkbox"
-                          aria-label={`选择客户：${customer.name?.trim() || "未命名客户"}`}
-                          disabled={!transferable}
-                          checked={rowSelected}
-                          title={transferable ? "勾选以批量转移负责人" : "仅原负责人、本组组长或超级管理员可转移"}
-                          onChange={() => toggleCustomerSelection(customer.id)}
-                        />
-                      </TableCell>
+                      data-batch-selectable={batchMode && transferable ? "true" : undefined}
+                      data-customer-selected={batchMode && rowSelected ? "true" : undefined}
+                      onClick={batchMode && transferable ? event => {
+                        const target = event.target as HTMLElement | null;
+                        if (target?.closest("button, a, input, select, textarea, label, [role='button']")) return;
+                        toggleCustomerSelection(customer.id, event.shiftKey);
+                      } : undefined}>
+                      {batchMode ? (
+                        <TableCell className="customer-list-select-column text-center">
+                          <input
+                            type="checkbox"
+                            className="customer-list-checkbox"
+                            aria-label={`选择客户：${customer.name?.trim() || "未命名客户"}`}
+                            disabled={!transferable}
+                            checked={rowSelected}
+                            title={transferable ? "勾选以批量转移负责人（按住 Shift 可连选）" : "仅原负责人、本组组长或超级管理员可转移"}
+                            onClick={event => {
+                              event.stopPropagation();
+                              shiftKeyRef.current = event.shiftKey;
+                            }}
+                            onChange={() => {
+                              const useShift = shiftKeyRef.current;
+                              shiftKeyRef.current = false;
+                              toggleCustomerSelection(customer.id, useShift);
+                            }}
+                          />
+                        </TableCell>
+                      ) : null}
                       <TableCell>
                         <div className="customer-list-name-line">
                         <button
                           type="button"
                           className="customer-list-name min-w-0 truncate text-left font-medium hover:underline"
-                          title={`打开客户工作台：${customer.name || "未命名客户"}`}
-                          aria-label={`打开客户工作台：${customer.name || "未命名客户"}`}
-                          onClick={() => navigate(customerWorkbenchLocation(customer.id, "overview"))}
+                          title={batchMode
+                            ? (transferable ? "点击勾选/取消勾选（按住 Shift 可连选）" : "该客户当前不可批量转移")
+                            : `打开客户工作台：${customer.name || "未命名客户"}`}
+                          aria-label={batchMode
+                            ? `勾选客户：${customer.name || "未命名客户"}`
+                            : `打开客户工作台：${customer.name || "未命名客户"}`}
+                          onClick={event => {
+                            if (batchMode) {
+                              event.stopPropagation();
+                              if (transferable) toggleCustomerSelection(customer.id, event.shiftKey);
+                              return;
+                            }
+                            navigate(customerWorkbenchLocation(customer.id, "overview"));
+                          }}
                         >
                           {customer.name?.trim() || "未命名客户"}
                         </button>
@@ -1218,6 +1287,58 @@ export default function CustomerList() {
         customer={demandCustomer}
         onClose={() => setDemandCustomer(null)}
       />}
+      {batchMode ? (
+        <div
+          className="customer-list-batch-dock"
+          data-testid="customer-batch-dock"
+          role="region"
+          aria-label="批量操作栏"
+        >
+          <span className="customer-list-batch-dock__summary" aria-live="polite">
+            已选 <b>{selectedCustomers.length}</b> 项
+          </span>
+          <span className="customer-list-batch-dock__divider" aria-hidden="true" />
+          <button
+            type="button"
+            className="customer-list-batch-dock__link"
+            disabled={transferableRows.length === 0}
+            onClick={toggleSelectAllTransferable}
+          >
+            {allTransferableSelected ? "取消全选" : "全选本页"}
+          </button>
+          {selectedCustomers.length > 0 ? (
+            <button
+              type="button"
+              className="customer-list-batch-dock__link"
+              onClick={() => {
+                setSelectedCustomerIds([]);
+                lastSelectedIdRef.current = null;
+              }}
+            >
+              清空
+            </button>
+          ) : null}
+          <span className="customer-list-batch-dock__divider" aria-hidden="true" />
+          <button
+            type="button"
+            data-testid="customer-batch-transfer-button"
+            className="customer-list-batch-dock__primary"
+            disabled={selectedCustomers.length === 0}
+            onClick={() => setTransferCustomers(selectedCustomers)}
+          >
+            <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            {selectedCustomers.length > 0 ? `转移负责人 (${selectedCustomers.length})` : "转移负责人"}
+          </button>
+          <button
+            type="button"
+            className="customer-list-batch-dock__exit"
+            title="退出批量选择 (Esc)"
+            onClick={exitBatchMode}
+          >
+            退出
+          </button>
+        </div>
+      ) : null}
       {transferCustomers && transferCustomers.length > 0 ? (
         <CustomerTransferModal
           open
@@ -1225,7 +1346,7 @@ export default function CustomerList() {
           customers={transferCustomers}
           targets={transferTargets}
           onSuccess={async () => {
-            setSelectedCustomerIds([]);
+            exitBatchMode();
             await utils.customer.list.invalidate();
             void newInformationRows.query.refetch();
             void newInformationRows.retrySummary();

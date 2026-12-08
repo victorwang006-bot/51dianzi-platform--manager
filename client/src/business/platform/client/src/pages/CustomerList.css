@@ -569,8 +569,13 @@
 .customer-list-page {
   --customer-list-demand-width: 128px;
   --customer-list-actions-width: 108px;
-  --customer-list-table-min-width: 1370px;
-  --customer-list-table-max-width: 1450px;
+  --customer-list-table-min-width: 1332px;
+  --customer-list-table-max-width: 1412px;
+  --customer-list-table-min-width-batch: 1370px;
+  --customer-list-table-max-width-batch: 1450px;
+}
+.customer-list-page.customer-list-page--batch {
+  padding-bottom: 72px;
 }
 .customer-list-page .customer-list-table-scroll {
   container-type: inline-size;
@@ -579,8 +584,16 @@
 /* Use the scroll owner's actual width, not the viewport. Below the table's
  * minimum budget both right columns scroll naturally, including restored
  * positions and phone layouts. Keep all actions; never shrink or clip them. */
-@container customer-list-scroll (width < 1370px) {
+@container customer-list-scroll (width < 1332px) {
   .customer-list-page .customer-list-table :is(th, td):is(.customer-list-demand-column, .customer-list-actions-column) {
+    position: static;
+    right: auto;
+    z-index: auto;
+    box-shadow: none;
+  }
+}
+@container customer-list-scroll (width < 1370px) {
+  .customer-list-page .customer-list-table[data-batch-mode="true"] :is(th, td):is(.customer-list-demand-column, .customer-list-actions-column) {
     position: static;
     right: auto;
     z-index: auto;
@@ -592,6 +605,10 @@
   min-width: var(--customer-list-table-min-width);
   max-width: var(--customer-list-table-max-width);
   table-layout: fixed;
+}
+.customer-list-page .customer-list-table[data-batch-mode="true"] {
+  min-width: var(--customer-list-table-min-width-batch);
+  max-width: var(--customer-list-table-max-width-batch);
 }
 .customer-list-page .customer-list-col-name { width: auto; }
 .customer-list-page .customer-list-col-select { width: 38px; }
@@ -714,22 +731,22 @@
   gap: 8px;
   flex-wrap: nowrap;
 }
-.customer-list-page .customer-list-transfer-btn {
+.customer-list-page .customer-list-batch-btn {
   border-color: #cbd5e1;
   background: #ffffff;
   color: #334155;
   box-shadow: none;
 }
-.customer-list-page .customer-list-transfer-btn:hover:not(:disabled) {
+.customer-list-page .customer-list-batch-btn:hover:not(:disabled) {
   background: #f8fafc;
   color: #0f172a;
 }
-.customer-list-page .customer-list-transfer-btn--active {
+.customer-list-page .customer-list-batch-btn--active {
   border-color: #185fa5;
   background: #e8f1fb;
   color: #185fa5;
 }
-.customer-list-page .customer-list-transfer-btn--active:hover:not(:disabled) {
+.customer-list-page .customer-list-batch-btn--active:hover:not(:disabled) {
   background: #dbeafe;
   color: #0c447c;
 }
@@ -777,38 +794,100 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+.customer-list-page .customer-list-table tbody tr[data-batch-selectable="true"] {
+  cursor: pointer;
+}
+.customer-list-page .customer-list-table[data-batch-mode="true"] .customer-list-name {
+  text-decoration: none;
+}
 .customer-list-page .customer-list-table tbody tr[data-customer-selected="true"],
 .customer-list-page .customer-list-table tbody tr[data-customer-selected="true"] :is(.customer-list-demand-column, .customer-list-actions-column) {
   background: #eff6ff;
 }
-.customer-list-page .customer-list-selection-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border-bottom: 1px solid #dbeafe;
-  background: #eff6ff;
-  padding: 8px 12px;
-  font-size: var(--admin-content-font-body, 12px);
-  color: #1e3a5f;
-}
-.customer-list-page .customer-list-selection-bar-actions {
+.customer-list-page .customer-list-batch-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 50;
   display: inline-flex;
   align-items: center;
   gap: 12px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.22), 0 4px 10px -2px rgba(15, 23, 42, 0.08);
+  font-size: var(--admin-content-font-body, 12px);
+  color: #1e293b;
+  white-space: nowrap;
 }
-.customer-list-page .customer-list-selection-transfer {
-  height: 26px;
-  padding: 0 10px;
+.customer-list-page .customer-list-batch-dock__summary {
+  font-size: 13px;
+  color: #334155;
+}
+.customer-list-page .customer-list-batch-dock__summary b {
+  color: #185fa5;
+  font-weight: 600;
+}
+.customer-list-page .customer-list-batch-dock__divider {
+  width: 1px;
+  height: 16px;
+  background: #e2e8f0;
+  flex-shrink: 0;
+}
+.customer-list-page .customer-list-batch-dock__link {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 12px;
+  color: #475569;
+  cursor: pointer;
+}
+.customer-list-page .customer-list-batch-dock__link:hover:not(:disabled) {
+  color: #185fa5;
+  text-decoration: underline;
+}
+.customer-list-page .customer-list-batch-dock__link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.customer-list-page .customer-list-batch-dock__primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
   border: 1px solid #185fa5;
-  border-radius: 5px;
+  border-radius: 6px;
   background: #185fa5;
   color: #ffffff;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
 }
-.customer-list-page .customer-list-selection-transfer:hover {
+.customer-list-page .customer-list-batch-dock__primary:hover:not(:disabled) {
   background: #0c447c;
   border-color: #0c447c;
+}
+.customer-list-page .customer-list-batch-dock__primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.customer-list-page .customer-list-batch-dock__exit {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  cursor: pointer;
+}
+.customer-list-page .customer-list-batch-dock__exit:hover {
+  background: #f8fafc;
+  color: #0f172a;
 }
