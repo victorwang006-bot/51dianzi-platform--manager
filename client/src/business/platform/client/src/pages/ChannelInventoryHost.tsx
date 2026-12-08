@@ -1875,10 +1875,6 @@ export default function ChannelInventoryHost() {
           {!uploadBatchFilterValid ? <p className="ci-error" role="alert">上传批次 ID 须为正整数，未扩大展示其他库存。</p> : null}
           {readableChannelStockDenied ? <p className="ci-error" role="alert">当前渠道库存来源读取失败或权限已改变，未展示其他渠道库存。请返回渠道列表重新核验。</p> : null}
           {showDeleteSelection && deletion.selected.length ? <div className="ci-toolbar ci-selection-toolbar" role="group" aria-label="当前页批量删除"><span>已选 {deletion.selected.length} 条</span><button type="button" className="ci-button ci-danger-link" disabled={deletion.busy} onClick={() => deletion.requestDelete()}>批量删除</button><span className="ci-readonly">仅当前页，不跨页选择</span></div> : null}{deletion.feedback}
-          {referencesShown ? <div className="ci-reference-context" aria-label="当前页渠道参考" aria-busy={referenceAllowed && referenceState.key === referenceRunKey && referenceState.busy}>
-            <button type="button" className="ci-inline-link" disabled={!referenceAllowed || referenceState.key !== referenceRunKey || referenceState.busy} onClick={recheckUnmatchedReferences}>重查未匹配</button>
-            <span role="status" aria-live="polite">{referenceAllowed && referenceState.key === referenceRunKey ? referenceState.message || "保存记录（非实时）" : "当前页尚未完成权限核验，未发起重查"}</span>
-          </div> : null}
           <div className="ci-tablewrap ci-compact-tablewrap">
             <table className={`ci-table ci-compact-stock-table ci-stock-edit-table admin-table-readable${showDeleteSelection ? " ci-stock-managed-table" : ""}`} style={{ "--ci-stock-min-width": `${columnLayout.minWidth}px` } as React.CSSProperties}>
               <colgroup>
