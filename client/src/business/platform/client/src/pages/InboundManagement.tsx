@@ -1378,10 +1378,7 @@ export default function InboundManagement() {
         className="erp-ui inbound-management-page"
         aria-label="采购入库"
       >
-        <div className="i2-page-heading">
-          <h1>采购入库</h1>
-          <p>管理在途、入库、采购付款与验收记录</p>
-        </div>
+        <h1 className="sr-only">采购入库</h1>
         <AdminFilterBar
           className="inbound-toolbar"
           onKeyDown={(event) => {
@@ -1885,39 +1882,42 @@ export default function InboundManagement() {
                         </div>
                       </td>
                       <td className="inbound-numeric">
-                        {row.costTotal === undefined ||
-                        row.costTotal == null ||
-                        row.priceMissing ? (
-                          "—"
-                        ) : (
-                          <div>
-                            <div className="font-semibold tabular-nums text-slate-800">
-                              {"¥" + __i2_fmt(String(row.costTotal))}
-                            </div>
-                            {row.unitCostTaxIncluded != null &&
-                              __i2_scaled(row.costTotal, 2) != null &&
-                              __i2_scaled(row.unitCostTaxIncluded) != null &&
-                              __i2_scaled(row.costTotal, 2)! >
-                                __i2_round(
-                                  __i2_scaled(row.unitCostTaxIncluded)! *
-                                    BigInt(row.actualQty ?? row.qty),
+                        {(() => {
+                          if (row.priceMissing) return "—";
+                          const unitScaled =
+                            row.unitCostTaxIncluded != null
+                              ? __i2_scaled(row.unitCostTaxIncluded)
+                              : null;
+                          const baseCents =
+                            unitScaled != null
+                              ? __i2_round(
+                                  unitScaled * BigInt(row.actualQty ?? row.qty),
                                   10000n,
-                                ) && (
+                                )
+                              : null;
+                          const costCents =
+                            row.costTotal != null &&
+                            __i2_scaled(row.costTotal, 2) != null
+                              ? __i2_scaled(row.costTotal, 2)
+                              : baseCents;
+                          if (costCents == null) return "—";
+                          const feeCents =
+                            baseCents != null && costCents > baseCents
+                              ? costCents - baseCents
+                              : 0n;
+                          return (
+                            <div>
+                              <div className="font-semibold tabular-nums text-slate-800">
+                                {__i2_money(costCents)}
+                              </div>
+                              {feeCents > 0n && (
                                 <div className="mt-0.5 text-[11px] text-muted-foreground">
-                                  {"含费用 " +
-                                    __i2_money(
-                                      __i2_scaled(row.costTotal, 2)! -
-                                        __i2_round(
-                                          __i2_scaled(
-                                            row.unitCostTaxIncluded,
-                                          )! * BigInt(row.actualQty ?? row.qty),
-                                          10000n,
-                                        ),
-                                    )}
+                                  {"含费用 " + __i2_money(feeCents)}
                                 </div>
                               )}
-                          </div>
-                        )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td>
                         <div className="flex items-center gap-1.5 whitespace-nowrap text-[12px] text-slate-600">

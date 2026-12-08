@@ -1,5 +1,11 @@
+.admin-workspace-shell__main:has(.inbound-management-page) {
+  padding-top: 12px;
+}
+.admin-workspace-shell__main:has(.inbound-management-page) > [data-admin-navigation="current-location"] {
+  display: none !important;
+}
 .inbound-management-page .i2-page-heading {
-  padding: 0 2px 10px;
+  display: none !important;
 }
 .inbound-management-page .i2-page-heading h1 {
   font-size: 18px;
