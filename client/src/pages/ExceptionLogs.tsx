@@ -134,57 +134,40 @@ export default function ExceptionLogs() {
 
   return (
     <DashboardLayout>
-      <div className="space-y-6" data-admin-header-family="exception-logs-inline-heading" data-admin-list-page="true">
-        <div className="flex items-start justify-between gap-4 aui-page-header" data-admin-header="primary" data-admin-list-header="true">
-          <div className="aui-page-heading">
-            <h1 className="text-2xl font-semibold text-slate-900 aui-page-title" data-admin-list-title="true">异常日志</h1>
-            <p className="mt-1 text-sm text-slate-500 aui-page-description">
-              自动记录服务器错误、攻击探测、认证异常与外部服务故障。日志保留 30 天，超期自动清理。
-            </p>
+      <div className="exclog-list-page" data-admin-header-family="exception-logs-inline-heading" data-admin-list-page="true">
+        <h1 className="sr-only" data-admin-list-title="true">异常日志</h1>
+
+        {/* 紧凑态势与筛选顶栏 */}
+        <div className="exclog-topbar" data-admin-header-region="filters">
+          <div className="exclog-summary-strip" data-admin-header-region="summary" aria-label="近24小时异常统计">
+            <span className="exclog-summary-tag">近 24 小时</span>
+            {summary.map(item => (
+              <div key={item.key} className="exclog-stat">
+                <span className="exclog-stat__label">{item.label}</span>
+                <strong className={`exclog-stat__value ${item.value > 0 && item.danger ? "text-red-600" : ""}`}>
+                  {item.value}
+                </strong>
+              </div>
+            ))}
           </div>
-          <Button
-            data-admin-list-actions="true"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void query.refetch();
-              void statsQuery.refetch();
-            }}
-            disabled={isRefreshing}
-          >
-            {isRefreshing ? (
-              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="mr-1.5 h-4 w-4" />
-            )}
-            刷新
-          </Button>
-        </div>
-
-        {/* 筛选区 */}
-        <Card data-admin-header-region="filters">
-          <CardContent className="flex flex-wrap items-center gap-3 p-4">
-            <div className="flex items-center gap-2">
-              <Input
-                value={draftKeyword}
-                onChange={e => setDraftKeyword(e.target.value)}
-                onKeyDown={e => e.key === "Enter" && applyKeyword()}
-                placeholder="搜索摘要 / 路径 / IP"
-                className="w-64"
-              />
-              <Button size="sm" variant="outline" onClick={applyKeyword}>
-                <Search className="mr-1.5 h-4 w-4" />
-                搜索
-              </Button>
-            </div>
-
+          <div className="exclog-filter-row">
+            <Input
+              value={draftKeyword}
+              onChange={e => setDraftKeyword(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && applyKeyword()}
+              placeholder="搜索摘要 / 路径 / IP"
+              className="exclog-search-input"
+            />
+            <Button size="sm" variant="outline" className="exclog-btn" onClick={applyKeyword}>
+              <Search className="h-4 w-4" />搜索
+            </Button>
             <select
               value={category}
               onChange={e => {
                 setCategory(e.target.value as ExceptionCategory | "");
                 resetToFirstPage();
               }}
-              className="h-9 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-700"
+              className="exclog-select"
             >
               {CATEGORY_OPTIONS.map(opt => (
                 <option key={opt.value} value={opt.value}>
@@ -192,14 +175,13 @@ export default function ExceptionLogs() {
                 </option>
               ))}
             </select>
-
             <select
               value={withinHours}
               onChange={e => {
                 setWithinHours(Number(e.target.value));
                 resetToFirstPage();
               }}
-              className="h-9 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-700"
+              className="exclog-select"
             >
               {RANGE_OPTIONS.map(opt => (
                 <option key={opt.value} value={opt.value}>
@@ -207,7 +189,6 @@ export default function ExceptionLogs() {
                 </option>
               ))}
             </select>
-
             {ipFilter && (
               <Badge variant="outline" className="gap-1 border-red-200 bg-red-50 text-red-700">
                 IP: <span className="font-mono">{ipFilter}</span>
@@ -223,40 +204,39 @@ export default function ExceptionLogs() {
                 </button>
               </Badge>
             )}
-
             {hasFilter && (
-              <Button size="sm" variant="ghost" onClick={clearFilters}>
+              <Button size="sm" variant="ghost" className="exclog-btn" onClick={clearFilters}>
                 清除筛选
               </Button>
             )}
-
-            <div className="ml-auto text-sm text-slate-500">共 {total} 条</div>
-          </CardContent>
-        </Card>
-
-        {/* 近 24 小时态势 */}
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5" data-admin-header-region="summary">
-          {summary.map(item => (
-            <Card key={item.key}>
-              <CardContent className="p-4">
-                <div className="text-xs text-slate-500">{item.label}</div>
-                <div
-                  className={`mt-1 text-2xl font-semibold ${
-                    item.value > 0 && item.danger ? "text-red-600" : "text-slate-900"
-                  }`}
-                >
-                  {item.value}
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-400">近 24 小时</div>
-              </CardContent>
-            </Card>
-          ))}
+            <div className="exclog-filter-right">
+              <span className="exclog-total">共 {total} 条</span>
+              <Button
+                data-admin-list-actions="true"
+                variant="outline"
+                size="sm"
+                className="exclog-btn"
+                onClick={() => {
+                  void query.refetch();
+                  void statsQuery.refetch();
+                }}
+                disabled={isRefreshing}
+              >
+                {isRefreshing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                刷新
+              </Button>
+            </div>
+          </div>
         </div>
 
         {/* 高频攻击源 */}
         {stats?.topIps && stats.topIps.length > 0 && (
-          <Card className="border-red-100 bg-red-50/40" data-admin-header-region="attack-sources">
-            <CardContent className="p-4">
+          <Card className="exclog-attack-card py-0 gap-0 border-red-100 bg-red-50/40" data-admin-header-region="attack-sources">
+            <CardContent className="px-3.5 py-2.5">
               <div className="mb-2 flex items-center gap-1.5 text-sm font-medium text-red-800">
                 <ShieldAlert className="h-4 w-4" />
                 近 7 天高频攻击来源
@@ -286,7 +266,7 @@ export default function ExceptionLogs() {
         )}
 
         {/* 列表 */}
-        <Card>
+        <Card className="exclog-table-card py-0 gap-0 overflow-hidden">
           <CardContent className="p-0">
             <Table>
               <TableHeader>
@@ -413,6 +393,28 @@ export default function ExceptionLogs() {
           </div>
         )}
       </div>
+      <style>{`
+        .admin-workspace-shell__main:has(> .exclog-list-page) { padding-top: 8px; }
+        .admin-workspace-shell__main:has(> .exclog-list-page) > [data-admin-navigation="current-location"] { margin-bottom: 10px; }
+        .exclog-list-page { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+        .exclog-list-page > * { margin-block: 0 !important; min-width: 0; }
+        .exclog-topbar { display: flex; flex-direction: column; gap: 10px; padding: 10px 14px; background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
+        .exclog-summary-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; padding-bottom: 8px; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+        .exclog-summary-tag { font-size: 12px; font-weight: 500; color: #64748b; background: #f1f5f9; padding: 2px 8px; border-radius: 999px; margin-right: 14px; white-space: nowrap; }
+        .exclog-stat { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; padding-right: 16px; margin-right: 16px; border-right: 1px solid #e2e8f0; }
+        .exclog-stat:last-child { padding-right: 0; margin-right: 0; border-right: 0; }
+        .exclog-stat__label { color: #64748b; font-size: 13px; }
+        .exclog-stat__value { color: #0f172a; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .exclog-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .exclog-search-input { width: 220px; max-width: 100%; flex: 0 1 220px; height: 32px; font-size: 13px; }
+        .exclog-select { height: 32px; border-radius: 6px; border: 1px solid #e2e8f0; background: #fff; padding: 0 10px; font-size: 13px; color: #334155; }
+        .exclog-btn { height: 32px; padding-inline: 12px; gap: 5px; flex-shrink: 0; }
+        .exclog-filter-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+        .exclog-total { font-size: 12.5px; color: #64748b; white-space: nowrap; }
+        .exclog-attack-card { padding-block: 0 !important; gap: 0 !important; border-radius: 10px; }
+        .exclog-table-card { padding-block: 0 !important; gap: 0 !important; overflow: hidden; border-radius: 10px; }
+        @media (max-width: 768px) { .exclog-search-input { flex: 1 1 180px; width: auto; } .exclog-filter-right { margin-left: 0; } }
+      `}</style>
     </DashboardLayout>
   );
 }

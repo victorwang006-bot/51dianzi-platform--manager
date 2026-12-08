@@ -4,7 +4,6 @@ import {
   AdminDataPanel,
   AdminFilterBar,
   AdminPage,
-  AdminPageHeader,
   AdminPageTabs,
 } from "@/components/admin/UnifiedAdminPage";
 import { Button } from "@/components/ui/button";
@@ -700,91 +699,98 @@ export default function Organization() {
           domain === "business" ? business?.actorUserId : undefined
         }
       >
-        <AdminPageHeader title={title} />
-        <AdminPageTabs
-          className="org-domain-tabs"
-          role="tablist"
-          ariaLabel="组织领域"
-        >
-          <Button
-            role="tab"
-            aria-selected={domain === "business"}
-            variant="ghost"
-            disabled={saving}
-            onClick={() => setDomain("business")}
+        <h1 className="sr-only">{title}</h1>
+        <div className="org-unified-topbar">
+          <AdminPageTabs
+            className="org-domain-tabs"
+            role="tablist"
+            ariaLabel="组织领域"
           >
-            业务团队
-          </Button>
-          <Button
-            role="tab"
-            aria-selected={domain === "operations"}
-            variant="ghost"
-            disabled={saving}
-            onClick={() => setDomain("operations")}
-          >
-            运营团队
-          </Button>
-        </AdminPageTabs>
-        <AdminFilterBar className="org-toolbar" aria-label="组织工具栏">
-          {domain === "business" && (
-            <label className="org-merchant">
-              <span className="sr-only">业务商户</span>
-              <select
-                aria-label="业务商户"
-                value={merchantId ?? ""}
-                disabled={saving || merchantsQuery.isLoading}
-                onChange={event =>
-                  setSelectedMerchantId(
-                    event.target.value ? Number(event.target.value) : null
-                  )
-                }
-              >
-                <option value="">请选择业务商户</option>
-                {merchants.map(merchant => (
-                  <option value={merchant.id} key={merchant.id}>
-                    {merchant.companyName}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <div className="org-toolbar-actions">
-            {section === "teams" && (ready || domain === "operations") && (
-              <Button
-                disabled={!isEditable}
-                onClick={() =>
-                  open({
-                    kind: "team",
-                    id: null,
-                    name: "",
-                    notes: "",
-                    status: "active",
-                    expectedRevision: 0,
-                  })
-                }
-              >
-                创建团队
-              </Button>
-            )}
             <Button
-              variant="outline"
+              role="tab"
+              aria-selected={domain === "business"}
+              variant="ghost"
               disabled={saving}
-              onClick={() => {
-                if (domain === "operations") {
-                  void nativeQuery.refetch();
-                  if (section === "audit") void nativeAudit.refetch();
-                } else {
-                  void merchantsQuery.refetch();
-                  if (scopeClient) void businessQuery.refetch();
-                  if (section === "audit" && business?.canManage)
-                    void businessAudit.refetch();
-                }
-              }}
+              onClick={() => setDomain("business")}
             >
-              刷新
+              业务团队
             </Button>
-          </div>
-        </AdminFilterBar>
+            <Button
+              role="tab"
+              aria-selected={domain === "operations"}
+              variant="ghost"
+              disabled={saving}
+              onClick={() => setDomain("operations")}
+            >
+              运营团队
+            </Button>
+          </AdminPageTabs>
+          <AdminFilterBar className="org-toolbar" aria-label="组织工具栏">
+            {domain === "business" && (
+              <label className="org-merchant">
+                <span className="sr-only">业务商户</span>
+                <select
+                  aria-label="业务商户"
+                  value={merchantId ?? ""}
+                  disabled={saving || merchantsQuery.isLoading}
+                  onChange={event =>
+                    setSelectedMerchantId(
+                      event.target.value ? Number(event.target.value) : null
+                    )
+                  }
+                >
+                  <option value="">请选择业务商户</option>
+                  {merchants.map(merchant => (
+                    <option value={merchant.id} key={merchant.id}>
+                      {merchant.companyName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="org-toolbar-actions">
+              {section === "teams" && (ready || domain === "operations") && (
+                <Button
+                  disabled={!isEditable}
+                  onClick={() =>
+                    open({
+                      kind: "team",
+                      id: null,
+                      name: "",
+                      notes: "",
+                      status: "active",
+                      expectedRevision: 0,
+                    })
+                  }
+                >
+                  创建团队
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                disabled={saving}
+                onClick={() => {
+                  if (domain === "operations") {
+                    void nativeQuery.refetch();
+                    if (section === "audit") void nativeAudit.refetch();
+                  } else {
+                    void merchantsQuery.refetch();
+                    if (scopeClient) void businessQuery.refetch();
+                    if (section === "audit" && business?.canManage)
+                      void businessAudit.refetch();
+                  }
+                }}
+              >
+                刷新
+              </Button>
+            </div>
+          </AdminFilterBar>
+        </div>
+        <style>{`
+          .org-unified-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 12px; }
+          .org-unified-topbar > .org-domain-tabs { margin: 0 !important; flex-shrink: 0; }
+          .org-unified-topbar > .org-toolbar { margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; flex: 1 1 auto; justify-content: flex-end; }
+        `}</style>
         {domain === "business" && (
           <>
             <LoadingError

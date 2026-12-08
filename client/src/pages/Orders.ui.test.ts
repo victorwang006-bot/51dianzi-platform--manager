@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), stats: vi.fn(), refetch: vi.fn() }));
 vi.mock("@/lib/trpc", () => ({ trpc: { order: { list: { useQuery: mocks.list }, stats: { useQuery: mocks.stats } } } }));
@@ -22,17 +23,18 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
-async function render() { await act(async () => root.render(createElement(Orders))); }
+async function render() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Orders))));
+}
 function button(label: string) { const result = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label); if (!result) throw new Error(`button not found: ${label}`); return result; }
 
 describe("原站平台订单优化", () => {
-  it("明确平台订单与内部业务订单的区别，并保留含取消的金额口径", async () => {
+  it("使用紧凑顶栏展示订单统计，并保留含取消的金额口径悬浮提示", async () => {
     await render();
     expect(host.querySelector("h1")?.textContent).toBe("平台订单");
-    expect(host.textContent).toContain("销售订单");
-    expect(host.textContent).toContain("采购入库");
-    expect(host.textContent).toContain("含取消、退款订单；非实收金额");
-    expect(host.textContent).toContain("不随下方列表筛选条件改变");
+    expect(host.querySelector('[title="含取消、退款订单；非实收金额"]')).toBeTruthy();
+    expect(host.textContent).not.toContain("不随下方列表筛选条件改变");
     expect(host.textContent).toContain("¥12.00");
   });
   it("横向滚动时保留订单识别列和详情操作列", async () => {

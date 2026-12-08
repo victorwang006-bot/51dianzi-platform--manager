@@ -8,7 +8,6 @@ import {
   AdminDataPanel,
   AdminFilterBar,
   AdminPage,
-  AdminPageHeader,
 } from "@/components/admin/UnifiedAdminPage";
 import DashboardLayout from "@/components/DashboardLayout";
 import { Button } from "@/components/ui/button";
@@ -398,10 +397,7 @@ export default function Admins() {
   return (
     <DashboardLayout>
       <AdminPage className="admins-page" aria-label="用户管理">
-      <AdminPageHeader
-        title="用户管理"
-        description="普通用户创建后自动生成销售身份并默认绑定本人；可追加其他普通用户形成主管范围"
-      />
+      <h1 className="sr-only">用户管理</h1>
       <AdminFilterBar className="justify-between" aria-label="用户账户工具栏">
         <h2 className="m-0 text-[15px] font-medium">用户账户列表</h2>
           <div className="flex flex-wrap items-center gap-2">

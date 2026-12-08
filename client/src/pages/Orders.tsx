@@ -1,12 +1,11 @@
 import { useMemo, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
-import { ArrowLeft, Building2, CalendarDays, CircleDollarSign, Loader2, RefreshCw, Search, ShoppingCart, Users } from "lucide-react";
+import { ArrowLeft, Building2, Loader2, RefreshCw, Search } from "lucide-react";
 import DashboardLayout from "@/components/DashboardLayout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { trpc } from "@/lib/trpc";
 import { formatBeijingDateTimeWithSeconds } from "@shared/beijingTime";
@@ -102,57 +101,85 @@ function OrderListContent() {
   };
 
   return (
-      <div className="space-y-6 p-4 sm:p-6" data-admin-page-family="platform-orders-list" data-admin-list-page="true">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between aui-page-header" data-admin-header="primary" data-admin-list-header="true">
-          <div data-admin-list-heading="true">
-            <h1 className="text-2xl font-semibold tracking-tight aui-page-title">平台订单</h1>
-            <p className="mt-1 text-sm text-muted-foreground">商城用户下单与履约记录；与销售订单、采购入库分开管理。</p>
-          </div>
-          <Button data-admin-list-actions="true" variant="outline" onClick={() => void Promise.all([query.refetch(), statsQuery.refetch()])} disabled={isRefreshing}>
-            <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />刷新
-          </Button>
-        </div>
-
-        <Card data-admin-filterbar="primary">
-          <CardContent className="flex flex-col gap-3 pt-6 md:flex-row">
-            <div className="flex flex-1 gap-2">
-              <Input
-                value={draftKeyword}
-                onChange={event => setDraftKeyword(event.target.value)}
-                onKeyDown={event => event.key === "Enter" && submitSearch()}
-                placeholder="订单号、买家、供应商、收货人或手机号"
-              />
-              <Button onClick={submitSearch}><Search className="mr-2 h-4 w-4" />搜索</Button>
+      <div className="orders-list-page" data-admin-page-family="platform-orders-list" data-admin-list-page="true">
+        <h1 className="sr-only">平台订单</h1>
+        <div className="orders-topbar" data-admin-filterbar="primary">
+          <div className="orders-stats" aria-label="订单统计摘要" data-admin-header-region="summary">
+            <div className="orders-stat">
+              <span className="orders-stat__label">订单总数</span>
+              <strong className="orders-stat__value">{stats?.totalOrders ?? "—"}</strong>
+              <span className="orders-stat__detail">今日 {stats?.todayOrders ?? "—"}</span>
             </div>
-            <Select value={status} onValueChange={value => { setStatus(value as typeof status); setPage(1); }}>
-              <SelectTrigger className="w-full md:w-44"><SelectValue placeholder="全部状态" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部状态</SelectItem>
-                {Object.entries(statusMeta).map(([value, meta]) => (
-                  <SelectItem key={value} value={value}>{meta.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button variant="outline" onClick={() => { setDraftKeyword(""); setKeyword(""); setStatus("all"); setPage(1); }}>重置筛选</Button>
-          </CardContent>
-        </Card>
-
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-admin-header-region="summary">
-          <Card><CardContent className="flex items-center justify-between p-5"><div><p className="text-sm text-muted-foreground">订单总数</p><p className="mt-2 text-2xl font-semibold">{stats?.totalOrders ?? "—"}</p><p className="mt-1 text-xs text-muted-foreground">今日 {stats?.todayOrders ?? "—"} 单</p></div><div className="rounded-full bg-blue-50 p-3 text-blue-600"><ShoppingCart className="h-5 w-5" /></div></CardContent></Card>
-          <Card><CardContent className="flex items-center justify-between p-5"><div><p className="text-sm text-muted-foreground">订单金额总计</p><p className="mt-2 text-2xl font-semibold">{stats ? money(stats.grossAmount) : "—"}</p><p className="mt-1 text-xs text-muted-foreground">含取消、退款订单；非实收金额</p></div><div className="rounded-full bg-emerald-50 p-3 text-emerald-600"><CircleDollarSign className="h-5 w-5" /></div></CardContent></Card>
-          <Card><CardContent className="flex items-center justify-between p-5"><div><p className="text-sm text-muted-foreground">近7日订单</p><p className="mt-2 text-2xl font-semibold">{stats?.sevenDayOrders ?? "—"}</p><p className="mt-1 text-xs text-muted-foreground">最近7×24小时</p></div><div className="rounded-full bg-violet-50 p-3 text-violet-600"><CalendarDays className="h-5 w-5" /></div></CardContent></Card>
-          <Card><CardContent className="flex items-center justify-between p-5"><div><p className="text-sm text-muted-foreground">交易用户</p><p className="mt-2 text-2xl font-semibold">{stats?.buyerCount ?? "—"}</p><p className="mt-1 text-xs text-muted-foreground">供应商 {stats?.sellerCount ?? "—"} 家</p></div><div className="rounded-full bg-amber-50 p-3 text-amber-600"><Users className="h-5 w-5" /></div></CardContent></Card>
+            <div className="orders-stat" title="含取消、退款订单；非实收金额">
+              <span className="orders-stat__label">订单总额</span>
+              <strong className="orders-stat__value">{stats ? money(stats.grossAmount) : "—"}</strong>
+            </div>
+            <div className="orders-stat">
+              <span className="orders-stat__label">近7日订单</span>
+              <strong className="orders-stat__value">{stats?.sevenDayOrders ?? "—"}</strong>
+            </div>
+            <div className="orders-stat">
+              <span className="orders-stat__label">交易用户</span>
+              <strong className="orders-stat__value">{stats?.buyerCount ?? "—"}</strong>
+              <span className="orders-stat__detail">供应商 {stats?.sellerCount ?? "—"} 家</span>
+            </div>
+          </div>
+          <div className="orders-toolbar-actions">
+            <Input
+              className="orders-search-input"
+              value={draftKeyword}
+              onChange={event => setDraftKeyword(event.target.value)}
+              onKeyDown={event => event.key === "Enter" && submitSearch()}
+              placeholder="订单号、买家、供应商、收货人或手机号"
+            />
+            <Button size="sm" className="orders-btn" onClick={submitSearch}>
+              <Search className="h-4 w-4" />搜索
+            </Button>
+            {(keyword || status !== "all") && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="orders-btn"
+                onClick={() => { setDraftKeyword(""); setKeyword(""); setStatus("all"); setPage(1); }}
+              >
+                重置筛选
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              className="orders-btn"
+              data-admin-list-actions="true"
+              onClick={() => void Promise.all([query.refetch(), statsQuery.refetch()])}
+              disabled={isRefreshing}
+            >
+              <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />刷新
+            </Button>
+          </div>
         </div>
 
-        <Card data-admin-header-region="status"><CardContent className="flex flex-wrap items-center gap-2 p-4">
-          <span className="mr-2 text-sm font-medium">订单状态统计</span>
-          <button type="button" className={`rounded-full border px-3 py-1.5 text-sm transition-colors hover:border-primary ${status === "all" ? "border-primary bg-primary/5" : "border-border"}`} onClick={() => { setStatus("all"); setPage(1); }}>全部状态</button>
-          {Object.entries(statusMeta).map(([value, meta]) => <button key={value} type="button" className={`rounded-full border px-3 py-1.5 text-sm transition-colors hover:border-primary ${status === value ? "border-primary bg-primary/5" : "border-border"}`} onClick={() => { setStatus(value as keyof typeof statusMeta); setPage(1); }}>{meta.label} <span className="font-semibold">{stats?.statusCounts[value as keyof typeof statusMeta] ?? "—"}</span></button>)}
-          {statsQuery.error && <span className="text-sm text-destructive">统计暂不可用：{statsQuery.error.message}</span>}
-          <p className="w-full pt-1 text-xs text-muted-foreground">上方为当前账号可见的全量平台订单汇总，不随下方列表筛选条件改变。</p>
-        </CardContent></Card>
+        <div className="orders-status-bar" data-admin-header-region="status">
+          <button
+            type="button"
+            className={`orders-status-pill ${status === "all" ? "orders-status-pill--active" : ""}`}
+            onClick={() => { setStatus("all"); setPage(1); }}
+          >
+            全部状态
+          </button>
+          {Object.entries(statusMeta).map(([value, meta]) => (
+            <button
+              key={value}
+              type="button"
+              className={`orders-status-pill ${status === value ? "orders-status-pill--active" : ""}`}
+              onClick={() => { setStatus(value as keyof typeof statusMeta); setPage(1); }}
+            >
+              {meta.label} <span className="orders-status-pill__count">{stats?.statusCounts[value as keyof typeof statusMeta] ?? "—"}</span>
+            </button>
+          ))}
+          {statsQuery.error && <span className="text-xs text-destructive">统计暂不可用：{statsQuery.error.message}</span>}
+        </div>
 
-        <Card>
+        <Card className="orders-table-card py-0 gap-0 overflow-hidden">
           <CardContent className="p-0">
             {query.isLoading ? (
               <div className="flex min-h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
@@ -225,6 +252,29 @@ function OrderListContent() {
             <Button size="sm" variant="outline" disabled={page >= pageCount} onClick={() => setPage(value => value + 1)}>下一页</Button>
           </div>
         </div>
+        <style>{`
+          .admin-workspace-shell__main:has(> .orders-list-page) { padding-top: 8px; }
+          .admin-workspace-shell__main:has(> .orders-list-page) > [data-admin-navigation="current-location"] { margin-bottom: 10px; }
+          .orders-list-page { display: flex; flex-direction: column; gap: 10px; padding: 0; min-width: 0; }
+          .orders-list-page > * { margin-block: 0 !important; min-width: 0; }
+          .orders-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 10px 14px; background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
+          .orders-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; font-size: 13px; line-height: 1.4; min-width: 0; }
+          .orders-stat { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; padding-right: 16px; margin-right: 16px; border-right: 1px solid #e2e8f0; }
+          .orders-stat:last-child { padding-right: 0; margin-right: 0; border-right: 0; }
+          .orders-stat__label { color: #64748b; font-size: 13px; }
+          .orders-stat__value { color: #0f172a; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+          .orders-stat__detail { color: #94a3b8; font-size: 12px; }
+          .orders-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 320px; justify-content: flex-end; min-width: 0; }
+          .orders-search-input { width: 260px; max-width: 100%; flex: 0 1 260px; height: 32px; font-size: 13px; }
+          .orders-btn { height: 32px; padding-inline: 12px; gap: 5px; flex-shrink: 0; }
+          .orders-status-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; }
+          .orders-status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 999px; border: 1px solid #e2e8f0; background: #fff; color: #475569; font-size: 12.5px; line-height: 1.3; cursor: pointer; transition: all 0.15s ease; }
+          .orders-status-pill:hover { border-color: #2563eb; color: #1d4ed8; }
+          .orders-status-pill--active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; font-weight: 500; }
+          .orders-status-pill__count { font-weight: 600; font-variant-numeric: tabular-nums; }
+          .orders-table-card { padding-block: 0 !important; gap: 0 !important; overflow: hidden; border-radius: 10px; }
+          @media (max-width: 900px) { .orders-toolbar-actions { justify-content: flex-start; flex-basis: 100%; } .orders-search-input { flex: 1 1 200px; width: auto; } }
+        `}</style>
       </div>
   );
 }

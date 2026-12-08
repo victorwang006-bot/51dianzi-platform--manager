@@ -304,7 +304,7 @@ export default function Merchants() {
       </CompactListToolbar>
 
       {/* 列表 */}
-      <Card>
+      <Card className="py-0 gap-0 overflow-hidden">
         <CardContent className="p-0">
           {isLoading ? (
             <div className="p-6 space-y-3">

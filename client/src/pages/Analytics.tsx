@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Activity, BarChart3, Eye, RefreshCw, Smartphone, UserCheck, Users } from "lucide-react";
+import { Activity, Eye, RefreshCw, Smartphone, UserCheck, Users } from "lucide-react";
 import {
   CartesianGrid,
   Legend,
@@ -126,14 +126,19 @@ export default function Analytics() {
 
   return (
     <DashboardLayout>
-      <div className="space-y-5" data-admin-list-page="true">
-        <div className="flex flex-wrap items-start justify-between gap-3" data-admin-list-header="true">
-          <div data-admin-list-heading="true">
-            <div className="flex items-center gap-2 aui-page-header">
-              <BarChart3 className="h-6 w-6 text-blue-600" />
-              <h1 className="text-2xl font-semibold text-slate-900 aui-page-title">运营数据</h1>
-            </div>
-            <p className="mt-1 text-sm text-slate-500">网站、小程序和用户数据分开统计，仅后台可查看。</p>
+      <div className="analytics-list-page" data-admin-list-page="true">
+        <h1 className="sr-only">运营数据</h1>
+        <div className="analytics-topbar">
+          <div className="inline-flex rounded-lg border bg-white p-1">
+            {([
+              ["web", "网站"],
+              ["miniapp", "小程序"],
+              ["users", "用户"],
+            ] as const).map(([value, label]) => (
+              <Button key={value} size="sm" variant={section === value ? "default" : "ghost"} onClick={() => setSection(value)}>
+                {label}
+              </Button>
+            ))}
           </div>
           <div className="flex items-center gap-2" data-admin-list-actions="true">
             {[7, 30, 90].map(value => (
@@ -145,18 +150,6 @@ export default function Analytics() {
               <RefreshCw className={`h-4 w-4 ${query.isFetching ? "animate-spin" : ""}`} />
             </Button>
           </div>
-        </div>
-
-        <div className="inline-flex rounded-lg border bg-white p-1">
-          {([
-            ["web", "网站"],
-            ["miniapp", "小程序"],
-            ["users", "用户"],
-          ] as const).map(([value, label]) => (
-            <Button key={value} size="sm" variant={section === value ? "default" : "ghost"} onClick={() => setSection(value)}>
-              {label}
-            </Button>
-          ))}
         </div>
 
         {query.isLoading ? (
@@ -198,9 +191,6 @@ export default function Analytics() {
 
             {section === "miniapp" ? (
               <>
-                <Card className="border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 shadow-none">
-                  小程序打开量从1.12.15开发版开始累计，不追溯此前历史。
-                </Card>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <Metric label="打开次数" value={number.format(data.miniProgram.opens)} hint={`近${days}天进入前台次数`} icon={Smartphone} />
                   <Metric label="使用设备" value={number.format(data.miniProgram.visitors)} hint="同一设备去重" icon={Users} />
@@ -213,9 +203,6 @@ export default function Analytics() {
 
             {section === "users" ? (
               <>
-                <Card className="border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 shadow-none">
-                  注册数据来自完整用户表；登录账号按最近一次真实登录时间统计，可追溯历史。
-                </Card>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                   <Metric label="注册用户总数" value={number.format(summary.totalUsers)} hint="商城全部注册账号" icon={Users} />
                   <Metric label="今日新增注册" value={number.format(summary.todayRegistered)} hint="北京时间" icon={UserCheck} />
@@ -230,6 +217,12 @@ export default function Analytics() {
           </>
         ) : null}
       </div>
+      <style>{`
+        .admin-workspace-shell__main:has(> .analytics-list-page) { padding-top: 8px; }
+        .admin-workspace-shell__main:has(> .analytics-list-page) > [data-admin-navigation="current-location"] { margin-bottom: 10px; }
+        .analytics-list-page { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+        .analytics-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+      `}</style>
     </DashboardLayout>
   );
 }

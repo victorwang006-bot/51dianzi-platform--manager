@@ -553,8 +553,8 @@ export default function EnterpriseMembersPanel({ initialView = "members", pageHe
           {!pageHeading ? viewTabs : null}
 
           {activeView === "members" ? <section className="overflow-hidden rounded-lg border border-[#e3eaf2] bg-white" aria-labelledby="members-management-title">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf1f5] px-5 py-4">
-              <div><h2 id="members-management-title" className="text-[15px] font-semibold text-[#233548]">企业成员</h2><p className="mt-1 text-[12px] text-[#7a8998]">在“管理”中调整权限、业务范围或成员状态。</p></div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf1f5] px-5 py-3">
+              <h2 id="members-management-title" className="text-[15px] font-semibold text-[#233548]">企业成员</h2>
               <span className="text-xs text-[#7a8998]">共 {members.length} 人</span>
             </div>
             {membersQuery.isLoading ? <div className="p-8 text-center text-sm text-[#7a8998]">正在加载企业成员…</div> : (
@@ -572,7 +572,7 @@ export default function EnterpriseMembersPanel({ initialView = "members", pageHe
           {activeView === "members" ? <EnterpriseBusinessHandoffStatus isOwner={isOwner} /> : null}
 
           {activeView === "records" ? <section className="overflow-hidden rounded-lg border border-[#e3eaf2] bg-white" aria-labelledby="user-records-title">
-            <div className="border-b border-[#edf1f5] px-5 py-4"><h2 id="user-records-title" className="text-[15px] font-semibold text-[#233548]">操作记录</h2><p className="mt-1 text-[12px] text-[#7a8998]">保留邀请、授权和成员变更历史；待确认邀请可直接撤销。</p></div>
+            <div className="border-b border-[#edf1f5] px-5 py-3"><h2 id="user-records-title" className="text-[15px] font-semibold text-[#233548]">操作记录</h2></div>
             <div className="grid gap-2 border-b border-[#edf1f5] bg-[#fafcff] px-4 py-3 sm:grid-cols-[minmax(190px,1fr)_160px_130px]" data-user-record-filters>
               <Input className="crm-input h-9" value={recordKeyword} onChange={event => setRecordKeyword(event.target.value)} placeholder="搜索用户、手机号或 ID" aria-label="用户记录关键词" />
               <select className="crm-input h-9 min-w-0" value={recordEventType} onChange={event => setRecordEventType(event.target.value)} aria-label="用户记录事件类型"><option value="all">全部事件</option>{Object.entries(userRecordEventLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select>

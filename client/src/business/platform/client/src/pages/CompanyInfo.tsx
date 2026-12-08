@@ -55,15 +55,8 @@ export default function CompanyInfo() {
   return (
     <PlatformLayout>
       <div className="company-info-page">
-        <div>
-          <h1 className="admin-page-title company-info-title font-semibold">
-            企业信息
-          </h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            维护企业认证资料、评论、自提点和公司展示图。
-          </p>
-        </div>
-        <section className="mt-4 overflow-hidden rounded-lg border bg-white">
+        <h1 className="sr-only">企业信息</h1>
+        <section className="overflow-hidden rounded-lg border bg-white">
           <button
             type="button"
             data-testid="company-form-toggle"

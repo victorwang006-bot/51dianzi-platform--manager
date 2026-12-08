@@ -5,12 +5,9 @@ import {
   EyeOff,
   ImageIcon,
   Loader2,
-  MessageSquareText,
   RefreshCw,
   RotateCcw,
   Search,
-  ShieldCheck,
-  Trash2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -132,91 +129,77 @@ export default function Reviews() {
     key: ReviewStatus | "all";
     label: string;
     value: number;
-    icon: typeof MessageSquareText;
-    tone: string;
   }> = [
-    { key: "all", label: "全部记录", value: stats?.total ?? 0, icon: MessageSquareText, tone: "text-slate-700" },
-    { key: "published", label: "公开", value: stats?.published ?? 0, icon: ShieldCheck, tone: "text-emerald-600" },
-    { key: "user_deleted", label: "用户已删除", value: stats?.userDeleted ?? 0, icon: Trash2, tone: "text-slate-500" },
-    { key: "platform_hidden", label: "平台已隐藏", value: stats?.platformHidden ?? 0, icon: EyeOff, tone: "text-amber-600" },
+    { key: "all", label: "全部记录", value: stats?.total ?? 0 },
+    { key: "published", label: "公开", value: stats?.published ?? 0 },
+    { key: "user_deleted", label: "用户已删除", value: stats?.userDeleted ?? 0 },
+    { key: "platform_hidden", label: "平台已隐藏", value: stats?.platformHidden ?? 0 },
   ];
 
   return (
     <DashboardLayout>
-      <div className="space-y-6" data-admin-list-page="true">
-        <div className="flex items-start justify-between gap-4 aui-page-header" data-admin-list-header="true">
-          <div data-admin-list-heading="true">
-            <h1 className="text-2xl font-semibold text-slate-900 aui-page-title">评价管理</h1>
-            <p className="mt-1 text-sm text-slate-500">
-              查看实名评价、用户删除历史及平台处理记录；后台不可修改评价原文。
-            </p>
+      <div className="reviews-list-page" data-admin-list-page="true">
+        <h1 className="sr-only">评价管理</h1>
+        <div className="reviews-topbar">
+          <div className="reviews-status-pills" role="tablist" aria-label="评价状态筛选">
+            {summaryCards.map(card => {
+              const active = status === card.key;
+              return (
+                <button
+                  key={card.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => chooseStatus(card.key)}
+                  className={`reviews-status-pill ${active ? "reviews-status-pill--active" : ""}`}
+                >
+                  <span>{card.label}</span>
+                  <span className="reviews-status-pill__count">{card.value}</span>
+                </button>
+              );
+            })}
           </div>
-          <Button data-admin-list-actions="true" variant="outline" size="sm" onClick={refresh} disabled={busy}>
-            {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-1.5 h-4 w-4" />}
-            刷新
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {summaryCards.map(card => {
-            const Icon = card.icon;
-            const active = status === card.key;
-            return (
-              <button key={card.key} type="button" onClick={() => chooseStatus(card.key)} className="text-left">
-                <Card className={active ? "border-blue-300 ring-2 ring-blue-100" : "transition hover:border-slate-300"}>
-                  <CardContent className="flex items-center justify-between p-4">
-                    <div>
-                      <div className="text-xs text-slate-500">{card.label}</div>
-                      <div className="mt-1 text-2xl font-semibold text-slate-900">{card.value}</div>
-                    </div>
-                    <Icon className={`h-6 w-6 ${card.tone}`} />
-                  </CardContent>
-                </Card>
-              </button>
-            );
-          })}
-        </div>
-
-        <Card>
-          <CardContent className="flex flex-wrap items-center gap-3 p-4">
-            <div className="flex items-center gap-2">
-              <Input
-                value={draftKeyword}
-                onChange={event => setDraftKeyword(event.target.value)}
-                onKeyDown={event => event.key === "Enter" && applyKeyword()}
-                placeholder="搜索评价企业、被评企业或内容"
-                className="w-72"
-              />
-              <Button size="sm" variant="outline" onClick={applyKeyword}>
-                <Search className="mr-1.5 h-4 w-4" />搜索
-              </Button>
-            </div>
-            <select
-              value={status}
-              onChange={event => chooseStatus(event.target.value as ReviewStatus | "all")}
-              className="h-9 rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-700"
-            >
-              <option value="all">全部状态</option>
-              <option value="published">公开</option>
-              <option value="user_deleted">用户已删除</option>
-              <option value="platform_hidden">平台已隐藏</option>
-            </select>
+          <div className="reviews-toolbar-actions">
+            <Input
+              value={draftKeyword}
+              onChange={event => setDraftKeyword(event.target.value)}
+              onKeyDown={event => event.key === "Enter" && applyKeyword()}
+              placeholder="搜索评价企业、被评企业或内容"
+              className="reviews-search-input"
+            />
+            <Button size="sm" variant="outline" className="reviews-btn" onClick={applyKeyword}>
+              <Search className="h-4 w-4" />搜索
+            </Button>
             {(keyword || status !== "all") && (
               <Button
                 size="sm"
                 variant="ghost"
+                className="reviews-btn"
                 onClick={() => {
                   setDraftKeyword("");
                   setKeyword("");
                   chooseStatus("all");
                 }}
-              >清除筛选</Button>
+              >
+                清除筛选
+              </Button>
             )}
-            <div className="ml-auto text-sm text-slate-500">共 {total} 条</div>
-          </CardContent>
-        </Card>
+            <span className="reviews-total">共 {total} 条</span>
+            <Button
+              data-admin-list-actions="true"
+              variant="outline"
+              size="sm"
+              className="reviews-btn"
+              onClick={refresh}
+              disabled={busy}
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              刷新
+            </Button>
+          </div>
+        </div>
 
-        <Card>
+        <Card className="reviews-table-card py-0 gap-0 overflow-hidden">
           <CardContent className="p-0">
             {query.data?.available === false ? (
               <div className="py-16 text-center text-sm text-slate-500">评价数据暂不可访问，请确认前台评价迁移已完成。</div>
@@ -329,6 +312,24 @@ export default function Reviews() {
           </div>
         </div>
       )}
+      <style>{`
+        .admin-workspace-shell__main:has(> .reviews-list-page) { padding-top: 8px; }
+        .admin-workspace-shell__main:has(> .reviews-list-page) > [data-admin-navigation="current-location"] { margin-bottom: 10px; }
+        .reviews-list-page { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+        .reviews-list-page > * { margin-block: 0 !important; min-width: 0; }
+        .reviews-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 14px; background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
+        .reviews-status-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        .reviews-status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border-radius: 999px; border: 1px solid #e2e8f0; background: #fff; color: #475569; font-size: 13px; line-height: 1.3; cursor: pointer; transition: all 0.15s ease; }
+        .reviews-status-pill:hover { border-color: #2563eb; color: #1d4ed8; }
+        .reviews-status-pill--active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; font-weight: 500; }
+        .reviews-status-pill__count { font-weight: 600; font-variant-numeric: tabular-nums; }
+        .reviews-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 320px; justify-content: flex-end; min-width: 0; }
+        .reviews-search-input { width: 240px; max-width: 100%; flex: 0 1 240px; height: 32px; font-size: 13px; }
+        .reviews-btn { height: 32px; padding-inline: 12px; gap: 5px; flex-shrink: 0; }
+        .reviews-total { font-size: 12.5px; color: #64748b; white-space: nowrap; }
+        .reviews-table-card { padding-block: 0 !important; gap: 0 !important; overflow: hidden; border-radius: 10px; }
+        @media (max-width: 900px) { .reviews-toolbar-actions { justify-content: flex-start; flex-basis: 100%; } .reviews-search-input { flex: 1 1 200px; width: auto; } }
+      `}</style>
     </DashboardLayout>
   );
 }

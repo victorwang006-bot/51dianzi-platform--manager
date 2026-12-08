@@ -1,6 +1,5 @@
 import {
   EmptyState,
-  PageHeader,
   Pagination,
   StatusBadge,
   formatDateTime,
@@ -652,67 +651,58 @@ export default function Materials() {
 
   return (
     <DashboardLayout>
-      <PageHeader
-        list
-        title="物料数据库"
-        description="电子元器件物料主数据管理：型号、品牌、封装、参数与生命周期"
-        actions={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4 mr-1" /> 新增物料
-          </Button>
-        }
-      />
-
-      {/* 筛选栏 */}
-      <div className="mb-4 flex flex-col gap-3 rounded-xl border border-border bg-white p-4 sm:flex-row sm:flex-wrap sm:items-center aui-filterbar">
-        <div className="flex w-full min-w-0 items-center gap-2 sm:min-w-[260px] sm:flex-1">
-          <Input
-            value={searchInput}
-            onChange={e => setSearchInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && doSearch()}
-            placeholder="搜索型号 / 名称 / 物料编号 / 品牌"
-            className="min-w-0 flex-1 sm:max-w-sm"
-          />
-          <Button variant="outline" onClick={doSearch}>
-            <Search className="h-4 w-4 mr-1" /> 搜索
-          </Button>
-        </div>
-        <Select value={category} onValueChange={v => { setCategory(v); setPage(1); }}>
-          <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="全部分类" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">全部分类</SelectItem>
-            {(categories ?? []).map(c => (
-              <SelectItem key={c} value={c}>{c}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={lifecycle} onValueChange={v => { setLifecycle(v); setPage(1); }}>
-          <SelectTrigger className="w-full sm:w-40"><SelectValue placeholder="全部生命周期" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">全部生命周期</SelectItem>
-            <SelectItem value="active">量产</SelectItem>
-            <SelectItem value="nrnd">不推荐新设计</SelectItem>
-            <SelectItem value="eol">停产通知</SelectItem>
-            <SelectItem value="obsolete">已停产</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      {/* 列表 */}
-      <div className="bg-white rounded-xl border border-border overflow-hidden">
-        {!hasQueried ? (
-          <div className="flex flex-col items-center justify-center py-16 gap-4">
-            <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center">
-              <Search className="h-5 w-5 text-muted-foreground" />
-            </div>
-            <div className="text-center space-y-1">
-              <p className="text-sm font-medium text-foreground">输入型号 / 名称 / 物料编号 / 品牌进行搜索</p>
-              <p className="text-xs text-muted-foreground">或选择分类、生命周期筛选查看物料数据</p>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => { setShowAll(true); setPage(1); }}>
-              显示全部物料
+      <div className="materials-list-page">
+        <h1 className="sr-only">物料数据库</h1>
+        {/* 筛选与操作栏 */}
+        <div className="materials-topbar aui-filterbar">
+          <div className="materials-search-group">
+            <Input
+              value={searchInput}
+              onChange={e => setSearchInput(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && doSearch()}
+              placeholder="搜索型号 / 名称 / 物料编号 / 品牌"
+              className="materials-search-input"
+            />
+            <Button variant="outline" size="sm" className="materials-btn" onClick={doSearch}>
+              <Search className="h-4 w-4" />搜索
             </Button>
           </div>
+          <Select value={category} onValueChange={v => { setCategory(v); setPage(1); }}>
+            <SelectTrigger className="w-full sm:w-36 h-8"><SelectValue placeholder="全部分类" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">全部分类</SelectItem>
+              {(categories ?? []).map(c => (
+                <SelectItem key={c} value={c}>{c}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={lifecycle} onValueChange={v => { setLifecycle(v); setPage(1); }}>
+            <SelectTrigger className="w-full sm:w-36 h-8"><SelectValue placeholder="全部生命周期" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">全部生命周期</SelectItem>
+              <SelectItem value="active">量产</SelectItem>
+              <SelectItem value="nrnd">不推荐新设计</SelectItem>
+              <SelectItem value="eol">停产通知</SelectItem>
+              <SelectItem value="obsolete">已停产</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button size="sm" className="materials-create-btn" onClick={openCreate}>
+            <Plus className="h-4 w-4" />新增物料
+          </Button>
+        </div>
+
+        {/* 列表 */}
+        <div className="bg-white rounded-xl border border-border overflow-hidden">
+          {!hasQueried ? (
+            <div className="flex flex-col items-center justify-center py-14 gap-3">
+              <div className="w-11 h-11 rounded-full bg-muted flex items-center justify-center">
+                <Search className="h-5 w-5 text-muted-foreground" />
+              </div>
+              <p className="text-sm text-muted-foreground">输入关键词或选择筛选条件查询物料</p>
+              <Button variant="outline" size="sm" onClick={() => { setShowAll(true); setPage(1); }}>
+                显示全部物料
+              </Button>
+            </div>
         ) : isLoading ? (
           <div className="p-6 space-y-3">
             {[1, 2, 3, 4, 5].map(i => <Skeleton key={i} className="h-10" />)}
@@ -723,7 +713,7 @@ export default function Materials() {
             <Button variant="outline" size="sm" onClick={() => refetch()}>重试</Button>
           </div>
         ) : !data || data.data.length === 0 ? (
-          <EmptyState message="暂无物料数据，点击右上角新增物料" />
+          <EmptyState message="暂无物料数据" />
         ) : (
           <>
             <Table>
@@ -823,6 +813,18 @@ export default function Materials() {
             </div>
           </>
         )}
+      </div>
+      <style>{`
+        .admin-workspace-shell__main:has(> .materials-list-page) { padding-top: 8px; }
+        .admin-workspace-shell__main:has(> .materials-list-page) > [data-admin-navigation="current-location"] { margin-bottom: 10px; }
+        .materials-list-page { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+        .materials-topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); margin-bottom: 0 !important; }
+        .materials-search-group { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; max-width: 380px; min-width: 0; }
+        .materials-search-input { height: 32px; font-size: 13px; flex: 1 1 auto; min-width: 0; }
+        .materials-btn { height: 32px; padding-inline: 12px; gap: 5px; flex-shrink: 0; }
+        .materials-create-btn { height: 32px; padding-inline: 12px; gap: 4px; margin-left: auto; flex-shrink: 0; }
+        @media (max-width: 768px) { .materials-search-group { max-width: none; flex-basis: 100%; } .materials-create-btn { margin-left: 0; } }
+      `}</style>
       </div>
 
       <MaterialDialog key={dialogKey} open={dialogOpen} onOpenChange={setDialogOpen} initial={dialogInitial} />
