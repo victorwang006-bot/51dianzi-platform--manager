@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, ArrowRight, Check, CheckCircle2, Info, Search, Users } from "lucide-react";
+import { AlertCircle, ArrowRight, Check, Info, Search, Users } from "lucide-react";
 import { toast } from "sonner";
 import type { CustomerMember, CustomerRecord } from "../../../../shared/crmCustomers";
 import { trpc } from "../../../../../api/business-trpc";
@@ -9,10 +9,9 @@ import "./CustomerTransferModal.css";
 
 export const TRANSFER_REASON_PRESETS = [
   "员工离职",
-  "区域/岗位调整",
-  "工作量平衡",
-  "客户协作交接",
-  "其他原因",
+  "岗位调整",
+  "客户重新分配",
+  "临时代跟",
 ] as const;
 
 export type TransferableCustomer = Pick<CustomerRecord, "id" | "name" | "grade" | "version" | "assignedUserId" | "assignedName">;
@@ -23,6 +22,11 @@ interface CustomerTransferModalProps {
   customers: TransferableCustomer[];
   targets: CustomerMember[];
   onSuccess?: (result: { transferredCount: number; skippedCount: number; targetName: string }) => void | Promise<void>;
+}
+
+function getAvatarInitial(name?: string | null): string {
+  const cleaned = (name ?? "").trim();
+  return cleaned ? cleaned.slice(0, 1).toUpperCase() : "?";
 }
 
 export function CustomerTransferModal({
@@ -97,6 +101,7 @@ export function CustomerTransferModal({
   }, [customers, targetUserId, isSingle]);
 
   const effectiveTransferCount = Math.max(0, customers.length - sameOwnerSkipCount);
+  const canConfirm = Boolean(selectedTarget) && !submitting && (isSingle || effectiveTransferCount > 0);
 
   const handleConfirm = async () => {
     if (submitting || customers.length === 0) return;
@@ -166,40 +171,38 @@ export function CustomerTransferModal({
                 </span>
               </div>
               <div className="d51-transfer-modal__flow">
-                <div className="d51-transfer-modal__owner-pill">
+                <div className="d51-transfer-modal__owner-pill" title={`当前负责人：${sourceOwners[0]?.name ?? "—"}`}>
                   <span className="d51-transfer-modal__avatar">
-                    {(sourceOwners[0]?.name ?? "?").slice(0, 1)}
+                    {getAvatarInitial(sourceOwners[0]?.name)}
                   </span>
-                  <div className="d51-transfer-modal__owner-meta">
-                    <div className="d51-transfer-modal__owner-caption">当前负责人</div>
-                    <div className="d51-transfer-modal__owner-name" title={sourceOwners[0]?.name}>
-                      {sourceOwners[0]?.name ?? "—"}
-                    </div>
-                  </div>
+                  <span className="d51-transfer-modal__owner-name">
+                    {sourceOwners[0]?.name ?? "—"}
+                  </span>
                 </div>
-                <ArrowRight className="d51-transfer-modal__arrow" aria-hidden="true" />
+                <ArrowRight
+                  className={`d51-transfer-modal__arrow ${selectedTarget ? "d51-transfer-modal__arrow--active" : ""}`}
+                  aria-hidden="true"
+                />
                 <div
                   className={`d51-transfer-modal__owner-pill ${
                     selectedTarget ? "d51-transfer-modal__owner-pill--target" : "d51-transfer-modal__owner-pill--empty"
                   }`}
+                  title={selectedTarget ? `新负责人：${selectedTarget.name}` : "待选择新负责人"}
                 >
                   <span
                     className={`d51-transfer-modal__avatar ${
                       selectedTarget ? "d51-transfer-modal__avatar--target" : "d51-transfer-modal__avatar--empty"
                     }`}
                   >
-                    {selectedTarget ? selectedTarget.name.slice(0, 1) : "?"}
+                    {selectedTarget ? getAvatarInitial(selectedTarget.name) : "?"}
                   </span>
-                  <div className="d51-transfer-modal__owner-meta">
-                    <div className="d51-transfer-modal__owner-caption">新负责人</div>
-                    <div
-                      className={`d51-transfer-modal__owner-name ${
-                        selectedTarget ? "d51-transfer-modal__owner-name--target" : "d51-transfer-modal__owner-name--empty"
-                      }`}
-                    >
-                      {selectedTarget ? selectedTarget.name : "待选择"}
-                    </div>
-                  </div>
+                  <span
+                    className={`d51-transfer-modal__owner-name ${
+                      selectedTarget ? "d51-transfer-modal__owner-name--target" : "d51-transfer-modal__owner-name--empty"
+                    }`}
+                  >
+                    {selectedTarget ? selectedTarget.name : "待选择新负责人"}
+                  </span>
                 </div>
               </div>
             </div>
@@ -208,7 +211,7 @@ export function CustomerTransferModal({
               <div className="d51-transfer-modal__card-head" style={{ marginBottom: 0 }}>
                 <div className="d51-transfer-modal__batch-summary">
                   <Users size={14} style={{ color: "#185fa5" }} aria-hidden="true" />
-                  <span>待转移客户汇总：{customers.length} 个</span>
+                  <span>已选 {customers.length} 个客户</span>
                 </div>
                 <div className="d51-transfer-modal__grade-list">
                   {(["A", "B", "C", "D"] as const).map(grade =>
@@ -236,16 +239,21 @@ export function CustomerTransferModal({
           )}
 
           <div className="d51-transfer-modal__field">
-            <label className="d51-transfer-modal__label" htmlFor="d51-transfer-staff-search">
-              选择接手销售 <span className="d51-transfer-modal__required">*</span>
-            </label>
+            <div className="d51-transfer-modal__label-row">
+              <label className="d51-transfer-modal__label" htmlFor="d51-transfer-staff-search">
+                选择接手销售 <span className="d51-transfer-modal__required">*</span>
+              </label>
+              <span className="d51-transfer-modal__label-count">
+                {searchText.trim() ? `匹配 ${eligibleTargets.length} 人` : `共 ${eligibleTargets.length} 人`}
+              </span>
+            </div>
             <div className="d51-transfer-modal__search-wrap">
               <Search className="d51-transfer-modal__search-icon" aria-hidden="true" />
               <input
                 id="d51-transfer-staff-search"
                 type="text"
                 className="d51-transfer-modal__search-input"
-                placeholder="输入姓名搜索本企业在职销售…"
+                placeholder="输入姓名搜索在职销售…"
                 value={searchText}
                 disabled={submitting}
                 onChange={event => setSearchText(event.target.value)}
@@ -266,6 +274,7 @@ export function CustomerTransferModal({
                       role="option"
                       aria-selected={selected}
                       disabled={submitting}
+                      title={member.name}
                       className={`d51-transfer-modal__staff-item ${selected ? "d51-transfer-modal__staff-item--selected" : ""}`}
                       onClick={() => {
                         setTargetUserId(member.userId);
@@ -275,13 +284,12 @@ export function CustomerTransferModal({
                       <span className="d51-transfer-modal__staff-left">
                         <span
                           className={`d51-transfer-modal__avatar ${selected ? "d51-transfer-modal__avatar--target" : ""}`}
-                          style={{ width: 22, height: 22, fontSize: 10 }}
                         >
-                          {member.name.slice(0, 1)}
+                          {getAvatarInitial(member.name)}
                         </span>
-                        <span>{member.name}</span>
+                        <span className="d51-transfer-modal__staff-name">{member.name}</span>
                       </span>
-                      {selected ? <Check size={14} aria-hidden="true" /> : null}
+                      {selected ? <Check size={14} className="d51-transfer-modal__staff-check" aria-hidden="true" /> : null}
                     </button>
                   );
                 })
@@ -289,7 +297,7 @@ export function CustomerTransferModal({
             </div>
             {sameOwnerSkipCount > 0 && selectedTarget ? (
               <p className="d51-transfer-modal__skip-note">
-                <Info size={14} style={{ flexShrink: 0 }} aria-hidden="true" />
+                <Info size={13} style={{ flexShrink: 0 }} aria-hidden="true" />
                 <span>所选客户中有 {sameOwnerSkipCount} 个本就由 {selectedTarget.name} 负责，提交时将自动跳过。</span>
               </p>
             ) : null}
@@ -311,15 +319,14 @@ export function CustomerTransferModal({
                     className={`d51-transfer-modal__preset ${active ? "d51-transfer-modal__preset--active" : ""}`}
                     onClick={() => setSelectedPreset(preset)}
                   >
-                    {active ? <CheckCircle2 size={12} aria-hidden="true" /> : null}
-                    <span>{preset}</span>
+                    {preset}
                   </button>
                 );
               })}
             </div>
-            <textarea
+            <input
               id="d51-transfer-reason-note"
-              rows={2}
+              type="text"
               maxLength={300}
               disabled={submitting}
               value={customNote}
@@ -348,15 +355,20 @@ export function CustomerTransferModal({
           </button>
           <button
             type="button"
-            disabled={submitting}
+            disabled={!canConfirm}
+            title={!selectedTarget ? "请先选择接手销售负责人" : undefined}
             onClick={() => void handleConfirm()}
             className="d51-transfer-modal__btn d51-transfer-modal__btn--primary"
           >
             {submitting
               ? "转移中…"
               : isSingle
-                ? "确认转移"
-                : `确认转移 ${effectiveTransferCount} 个客户`}
+                ? selectedTarget
+                  ? `确认转移给 ${selectedTarget.name}`
+                  : "确认转移"
+                : selectedTarget
+                  ? `确认转移 ${effectiveTransferCount} 个客户`
+                  : "确认转移"}
           </button>
         </DialogFooter>
       </DialogContent>

@@ -506,6 +506,10 @@ function __D51CustomerTransferModal20261207(props) {
   const transferMutation = trpcClient.customer.transfer.useMutation();
   const batchTransferMutation = trpcClient.customer.batchTransfer.useMutation();
   const submitting = transferMutation.isPending || batchTransferMutation.isPending;
+  const avatarInitial = (name) => {
+    const cleaned = String(name || "").trim();
+    return cleaned ? cleaned.slice(0, 1).toUpperCase() : "?";
+  };
 
   const isSingle = customers.length === 1;
   const singleCustomer = isSingle ? customers[0] : null;
@@ -568,6 +572,7 @@ function __D51CustomerTransferModal20261207(props) {
   }, [customers, targetUserId, isSingle]);
 
   const effectiveTransferCount = Math.max(0, customers.length - sameOwnerSkipCount);
+  const canConfirm = Boolean(selectedTarget) && !submitting && (isSingle || effectiveTransferCount > 0);
 
   if (!open) return null;
 
@@ -651,27 +656,28 @@ function __D51CustomerTransferModal20261207(props) {
                 h("span", { className: "d51-transfer-modal__grade-badge d51-transfer-modal__grade-badge--" + singleCustomer.grade }, singleCustomer.grade + "\\u7EA7"),
               ),
               h("div", { className: "d51-transfer-modal__flow" },
-                h("div", { className: "d51-transfer-modal__owner-pill" },
-                  h("span", { className: "d51-transfer-modal__avatar" }, (sourceOwners[0]?.name || "?").slice(0, 1)),
-                  h("div", { className: "d51-transfer-modal__owner-meta" },
-                    h("div", { className: "d51-transfer-modal__owner-caption" }, "\\u5F53\\u524D\\u8D1F\\u8D23\\u4EBA"),
-                    h("div", { className: "d51-transfer-modal__owner-name", title: sourceOwners[0]?.name }, sourceOwners[0]?.name || "\\u2014"),
+                h("div", { className: "d51-transfer-modal__owner-pill", title: "\\u5F53\\u524D\\u8D1F\\u8D23\\u4EBA\\uFF1A" + (sourceOwners[0]?.name || "\\u2014") },
+                  h("span", { className: "d51-transfer-modal__avatar" }, avatarInitial(sourceOwners[0]?.name)),
+                  h("span", { className: "d51-transfer-modal__owner-name" }, sourceOwners[0]?.name || "\\u2014"),
+                ),
+                h("span", { className: "d51-transfer-modal__arrow " + (selectedTarget ? "d51-transfer-modal__arrow--active" : ""), "aria-hidden": "true" },
+                  h("svg", { viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round" },
+                    h("path", { d: "M3 8h10M9.5 4.5 13 8l-3.5 3.5" }),
                   ),
                 ),
-                h("span", { className: "d51-transfer-modal__arrow", "aria-hidden": "true" }, "\\u2192"),
-                h("div", { className: "d51-transfer-modal__owner-pill " + (selectedTarget ? "d51-transfer-modal__owner-pill--target" : "d51-transfer-modal__owner-pill--empty") },
-                  h("span", { className: "d51-transfer-modal__avatar " + (selectedTarget ? "d51-transfer-modal__avatar--target" : "d51-transfer-modal__avatar--empty") }, selectedTarget ? selectedTarget.name.slice(0, 1) : "?"),
-                  h("div", { className: "d51-transfer-modal__owner-meta" },
-                    h("div", { className: "d51-transfer-modal__owner-caption" }, "\\u65B0\\u8D1F\\u8D23\\u4EBA"),
-                    h("div", { className: "d51-transfer-modal__owner-name " + (selectedTarget ? "d51-transfer-modal__owner-name--target" : "d51-transfer-modal__owner-name--empty") }, selectedTarget ? selectedTarget.name : "\\u5F85\\u9009\\u62E9"),
-                  ),
+                h("div", {
+                  className: "d51-transfer-modal__owner-pill " + (selectedTarget ? "d51-transfer-modal__owner-pill--target" : "d51-transfer-modal__owner-pill--empty"),
+                  title: selectedTarget ? "\\u65B0\\u8D1F\\u8D23\\u4EBA\\uFF1A" + selectedTarget.name : "\\u5F85\\u9009\\u62E9\\u65B0\\u8D1F\\u8D23\\u4EBA",
+                },
+                  h("span", { className: "d51-transfer-modal__avatar " + (selectedTarget ? "d51-transfer-modal__avatar--target" : "d51-transfer-modal__avatar--empty") }, selectedTarget ? avatarInitial(selectedTarget.name) : "?"),
+                  h("span", { className: "d51-transfer-modal__owner-name " + (selectedTarget ? "d51-transfer-modal__owner-name--target" : "d51-transfer-modal__owner-name--empty") }, selectedTarget ? selectedTarget.name : "\\u5F85\\u9009\\u62E9\\u65B0\\u8D1F\\u8D23\\u4EBA"),
                 ),
               ),
             )
           : h("div", { className: "d51-transfer-modal__card" },
               h("div", { className: "d51-transfer-modal__card-head", style: { marginBottom: 0 } },
                 h("div", { className: "d51-transfer-modal__batch-summary" },
-                  h("span", null, "\\u5F85\\u8F6C\\u79FB\\u5BA2\\u6237\\u6C47\\u603B\\uFF1A" + customers.length + " \\u4E2A"),
+                  h("span", null, "\\u5DF2\\u9009 " + customers.length + " \\u4E2A\\u5BA2\\u6237"),
                 ),
                 h("div", { className: "d51-transfer-modal__grade-list" },
                   ["A", "B", "C", "D"].map((grade) =>
@@ -692,16 +698,34 @@ function __D51CustomerTransferModal20261207(props) {
               ),
             ),
         h("div", { className: "d51-transfer-modal__field" },
-          h("label", { className: "d51-transfer-modal__label", htmlFor: "d51-transfer-staff-search" },
-            "\\u9009\\u62E9\\u63A5\\u624B\\u9500\\u552E ",
-            h("span", { className: "d51-transfer-modal__required" }, "*"),
+          h("div", { className: "d51-transfer-modal__label-row" },
+            h("label", { className: "d51-transfer-modal__label", htmlFor: "d51-transfer-staff-search" },
+              "\\u9009\\u62E9\\u63A5\\u624B\\u9500\\u552E ",
+              h("span", { className: "d51-transfer-modal__required" }, "*"),
+            ),
+            h("span", { className: "d51-transfer-modal__label-count" },
+              searchText.trim() ? "\\u5339\\u914D " + eligibleTargets.length + " \\u4EBA" : "\\u5171 " + eligibleTargets.length + " \\u4EBA",
+            ),
           ),
           h("div", { className: "d51-transfer-modal__search-wrap" },
+            h("svg", {
+              className: "d51-transfer-modal__search-icon",
+              viewBox: "0 0 16 16",
+              fill: "none",
+              stroke: "currentColor",
+              strokeWidth: 1.6,
+              strokeLinecap: "round",
+              strokeLinejoin: "round",
+              "aria-hidden": "true",
+            },
+              h("circle", { cx: 7, cy: 7, r: 4.75 }),
+              h("path", { d: "m10.7 10.7 3 3" }),
+            ),
             h("input", {
               id: "d51-transfer-staff-search",
               type: "text",
-              className: "d51-transfer-modal__search-input d51-transfer-modal__search-input--plain",
-              placeholder: "\\u8F93\\u5165\\u59D3\\u540D\\u641C\\u7D22\\u672C\\u4F01\\u4E1A\\u5728\\u804C\\u9500\\u552E\\u2026",
+              className: "d51-transfer-modal__search-input",
+              placeholder: "\\u8F93\\u5165\\u59D3\\u540D\\u641C\\u7D22\\u5728\\u804C\\u9500\\u552E\\u2026",
               value: searchText,
               disabled: submitting,
               onChange: (ev) => setSearchText(ev.target.value),
@@ -720,14 +744,26 @@ function __D51CustomerTransferModal20261207(props) {
                     role: "option",
                     "aria-selected": selected,
                     disabled: submitting,
+                    title: member.name,
                     className: "d51-transfer-modal__staff-item " + (selected ? "d51-transfer-modal__staff-item--selected" : ""),
                     onClick: () => { setTargetUserId(member.userId); setErrorMsg(""); },
                   },
                     h("span", { className: "d51-transfer-modal__staff-left" },
-                      h("span", { className: "d51-transfer-modal__avatar " + (selected ? "d51-transfer-modal__avatar--target" : ""), style: { width: 22, height: 22, fontSize: 10 } }, String(member.name || "?").slice(0, 1)),
-                      h("span", null, member.name),
+                      h("span", { className: "d51-transfer-modal__avatar " + (selected ? "d51-transfer-modal__avatar--target" : "") }, avatarInitial(member.name)),
+                      h("span", { className: "d51-transfer-modal__staff-name" }, member.name),
                     ),
-                    selected ? h("span", { style: { fontWeight: 700, fontSize: 12 }, "aria-hidden": "true" }, "\\u2713") : null,
+                    selected ? h("svg", {
+                      className: "d51-transfer-modal__staff-check",
+                      viewBox: "0 0 16 16",
+                      width: 14,
+                      height: 14,
+                      fill: "none",
+                      stroke: "currentColor",
+                      strokeWidth: 2,
+                      strokeLinecap: "round",
+                      strokeLinejoin: "round",
+                      "aria-hidden": "true",
+                    }, h("path", { d: "M3.5 8.5 6.5 11.5 12.5 5" })) : null,
                   );
                 }),
           ),
@@ -752,9 +788,9 @@ function __D51CustomerTransferModal20261207(props) {
               }, preset);
             }),
           ),
-          h("textarea", {
+          h("input", {
             id: "d51-transfer-reason-note",
-            rows: 2,
+            type: "text",
             maxLength: 300,
             disabled: submitting,
             value: customNote,
@@ -776,10 +812,15 @@ function __D51CustomerTransferModal20261207(props) {
         }, "\\u53D6\\u6D88"),
         h("button", {
           type: "button",
-          disabled: submitting,
+          disabled: !canConfirm,
+          title: !selectedTarget ? "\\u8BF7\\u5148\\u9009\\u62E9\\u63A5\\u624B\\u9500\\u552E\\u8D1F\\u8D23\\u4EBA" : void 0,
           onClick: () => void handleConfirm(),
           className: "d51-transfer-modal__btn d51-transfer-modal__btn--primary",
-        }, submitting ? "\\u8F6C\\u79FB\\u4E2D\\u2026" : isSingle ? "\\u786E\\u8BA4\\u8F6C\\u79FB" : "\\u786E\\u8BA4\\u8F6C\\u79FB " + effectiveTransferCount + " \\u4E2A\\u5BA2\\u6237"),
+        }, submitting
+          ? "\\u8F6C\\u79FB\\u4E2D\\u2026"
+          : isSingle
+            ? selectedTarget ? "\\u786E\\u8BA4\\u8F6C\\u79FB\\u7ED9 " + selectedTarget.name : "\\u786E\\u8BA4\\u8F6C\\u79FB"
+            : selectedTarget ? "\\u786E\\u8BA4\\u8F6C\\u79FB " + effectiveTransferCount + " \\u4E2A\\u5BA2\\u6237" : "\\u786E\\u8BA4\\u8F6C\\u79FB"),
       ),
     ),
   );
@@ -973,52 +1014,6 @@ const modalCssSrc = fs.readFileSync(
 );
 
 const additiveCss = `/* customer-transfer-20261207 additive styles */
-.d51-transfer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(15, 23, 42, 0.45);
-}
-.d51-transfer-modal {
-  position: relative;
-  width: 100%;
-  max-width: 500px;
-  max-height: calc(100vh - 32px);
-  overflow-y: auto;
-  background: #ffffff;
-  border-radius: 12px;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
-}
-.d51-transfer-modal__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.d51-transfer-modal__close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: #64748b;
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-}
-.d51-transfer-modal__close:hover:not(:disabled) {
-  background: #f1f5f9;
-  color: #0f172a;
-}
-.d51-transfer-modal__search-input--plain {
-  padding-left: 12px;
-}
 ${modalCssSrc}
 /* Override legacy 8-column nth-child rules for 9-column CustomerList (checkbox column added at index 1) */
 .customer-list-page {
