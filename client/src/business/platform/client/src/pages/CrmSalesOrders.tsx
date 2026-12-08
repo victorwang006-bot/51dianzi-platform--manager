@@ -969,10 +969,6 @@ export function SalesOrdersContent({
       setEntryError("请确认已与客户确认订单");
       return;
     }
-    if (!confirmationNote.trim()) {
-      setEntryError("请填写客户确认说明");
-      return;
-    }
     const parsed = salesOrderCreateSchema.safeParse({
       demandId: selectedDemand.id,
       demandRevision: selectedDemand.demandRevision ?? 1,
@@ -2125,7 +2121,7 @@ export function SalesOrdersContent({
                           htmlFor="sales-order-confirmation"
                           className="text-xs"
                         >
-                          客户确认说明 <span className="text-red-600">*</span>
+                          客户确认说明
                         </Label>
                         <Textarea
                           id="sales-order-confirmation"

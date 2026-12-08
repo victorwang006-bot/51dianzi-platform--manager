@@ -66,7 +66,7 @@ export const salesOrderCreateSchema = z.object({
   requestId,
   items: z.array(salesOrderItemCreateSchema).min(1, "请至少确认一行订单物料").max(CRM_SALES_ORDER_MAX_ITEMS),
   dueDate: z.string().trim().refine(isCalendarDate, "交付日期无效").nullable().default(null),
-  confirmationNote: z.string().trim().min(1, "请填写客户确认说明").max(500),
+  confirmationNote: z.string().trim().max(500).default(""),
   customerConfirmed: z.boolean().refine(value => value, "请确认已与客户确认订单"),
 }).superRefine((input, ctx) => {
   const ids = new Set<number>();
@@ -447,7 +447,7 @@ const companyStockOrderShape = {
   items: z.array(companyStockSalesItemSchema).min(1).max(CRM_SALES_ORDER_MAX_ITEMS),
   salesTaxMode: z.enum(CRM_SALES_TAX_MODES),
   dueDate: z.string().trim().refine(isCalendarDate, "交付日期无效").nullable().default(null),
-  confirmationNote: z.string().trim().min(1).max(500),
+  confirmationNote: z.string().trim().max(500).default(""),
   customerConfirmed: z.literal(true),
 };
 function companyAllocationValidation(items: Array<{ allocations: Array<{ lotId: number; qty: number }> }>, ctx: z.RefinementCtx) {

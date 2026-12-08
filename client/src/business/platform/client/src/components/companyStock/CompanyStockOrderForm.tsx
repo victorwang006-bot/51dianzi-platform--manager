@@ -231,10 +231,6 @@ function CompanyStockOrderSession({
       setError("请确认已与客户确认订单");
       return;
     }
-    if (!confirmationNote.trim()) {
-      setError("请填写客户确认说明");
-      return;
-    }
     if (!previewReady || !candidateReady) {
       setError("请先核验库存与订单金额");
       return;
@@ -438,7 +434,7 @@ function CompanyStockOrderSession({
           </label>
         </div>
         <label className="block mt-3">
-          客户确认说明 <span className="text-red-600">*</span>
+          客户确认说明
           <textarea
             className="crm-input w-full"
             aria-label="公司订单客户确认说明"

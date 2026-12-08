@@ -1300,7 +1300,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
           <div>
             {order ? (
               <__sv2_Button onClick={() => setHistory(true)}>
-                修改记录 {order.audits?.length ?? 0}
+                记录 {order.audits?.length ?? 0}
               </__sv2_Button>
             ) : null}
             <button
@@ -1863,7 +1863,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                   className="crm-sales-orders-fold __sv2_note"
                   open={isNew ? true : undefined}
                 >
-                  <summary>客户确认说明{isNew ? "（必填）" : ""}</summary>
+                  <summary>客户确认说明</summary>
                   <textarea
                     className="crm-input"
                     aria-label="客户确认说明"
@@ -2299,24 +2299,6 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
           {!readonly ? (
             <>
               <__sv2_Button
-                disabled={busy || !!pending || isNew}
-                onClick={async () => {
-                  if (
-                    diffs.length &&
-                    !globalThis.confirm("重新读取将替换未保存内容，确认继续？")
-                  )
-                    return;
-                  try {
-                    await refresh();
-                    setError("已读取最新订单。");
-                  } catch (err: any) {
-                    setError(__sv2_error(err));
-                  }
-                }}
-              >
-                重新读取
-              </__sv2_Button>
-              <__sv2_Button
                 primary
                 disabled={
                   busy || !enabled || (!pending && !isNew && !diffs.length)
@@ -2479,13 +2461,13 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
           <div
             className="__sv2_sheet"
             role="dialog"
-            aria-label="修改记录时间线"
+            aria-label="记录时间线"
           >
             <header>
-              <strong>修改记录 · {order.orderNumber}</strong>
+              <strong>记录 · {order.orderNumber}</strong>
               <button
                 type="button"
-                aria-label="关闭修改记录"
+                aria-label="关闭记录"
                 className="__sv2_x"
                 onClick={() => setHistory(false)}
               >

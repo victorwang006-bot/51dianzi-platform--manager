@@ -344,8 +344,8 @@ export function __sv2_validate(f: any, o: any) {
   if (!f.customerId) errors.push("请选择客户");
   if (!f.lines.length || f.lines.length > (o ? 200 : 100))
     errors.push("请选择1至" + (o ? 200 : 100) + "行物料");
-  if (f.confirmationNote.trim().length < 1 || f.confirmationNote.length > 500)
-    errors.push("请填写客户确认说明（最多500字）");
+  if (f.confirmationNote.length > 500)
+    errors.push("客户确认说明最多500字");
   if (!o && !f.customerConfirmed)
     errors.push("请勾选客户已确认数量、销售价格与交期");
   if (!o && f.source === "demand" && !f.demand) errors.push("请选择关联需求");
