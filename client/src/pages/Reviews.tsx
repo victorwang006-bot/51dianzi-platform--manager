@@ -140,66 +140,66 @@ export default function Reviews() {
     <DashboardLayout>
       <div className="reviews-list-page" data-admin-list-page="true">
         <h1 className="sr-only">评价管理</h1>
-        <div className="reviews-topbar">
-          <div className="reviews-status-pills" role="tablist" aria-label="评价状态筛选">
-            {summaryCards.map(card => {
-              const active = status === card.key;
-              return (
-                <button
-                  key={card.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => chooseStatus(card.key)}
-                  className={`reviews-status-pill ${active ? "reviews-status-pill--active" : ""}`}
-                >
-                  <span>{card.label}</span>
-                  <span className="reviews-status-pill__count">{card.value}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="reviews-toolbar-actions">
-            <Input
-              value={draftKeyword}
-              onChange={event => setDraftKeyword(event.target.value)}
-              onKeyDown={event => event.key === "Enter" && applyKeyword()}
-              placeholder="搜索评价企业、被评企业或内容"
-              className="reviews-search-input"
-            />
-            <Button size="sm" variant="outline" className="reviews-btn" onClick={applyKeyword}>
-              <Search className="h-4 w-4" />搜索
-            </Button>
-            {(keyword || status !== "all") && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="reviews-btn"
-                onClick={() => {
-                  setDraftKeyword("");
-                  setKeyword("");
-                  chooseStatus("all");
-                }}
-              >
-                清除筛选
-              </Button>
-            )}
-            <span className="reviews-total">共 {total} 条</span>
-            <Button
-              data-admin-list-actions="true"
-              variant="outline"
-              size="sm"
-              className="reviews-btn"
-              onClick={refresh}
-              disabled={busy}
-            >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-              刷新
-            </Button>
-          </div>
-        </div>
-
         <Card className="reviews-table-card py-0 gap-0 overflow-hidden">
+          <div className="reviews-card-toolbar">
+            <div className="reviews-tabs" role="tablist" aria-label="评价状态筛选">
+              {summaryCards.map(card => {
+                const active = status === card.key;
+                return (
+                  <button
+                    key={card.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => chooseStatus(card.key)}
+                    className={`reviews-tab ${active ? "reviews-tab--active" : ""}`}
+                  >
+                    <span>{card.label}</span>
+                    <span className="reviews-tab__count">{card.value}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="reviews-toolbar-actions">
+              <Input
+                value={draftKeyword}
+                onChange={event => setDraftKeyword(event.target.value)}
+                onKeyDown={event => event.key === "Enter" && applyKeyword()}
+                placeholder="搜索评价企业、被评企业或内容"
+                className="reviews-search-input"
+              />
+              <Button size="sm" variant="outline" className="reviews-btn" onClick={applyKeyword}>
+                <Search className="h-4 w-4" />搜索
+              </Button>
+              {(keyword || status !== "all") && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="reviews-btn"
+                  onClick={() => {
+                    setDraftKeyword("");
+                    setKeyword("");
+                    chooseStatus("all");
+                  }}
+                >
+                  清除
+                </Button>
+              )}
+              <span className="reviews-total">共 {total} 条</span>
+              <Button
+                data-admin-list-actions="true"
+                variant="outline"
+                size="sm"
+                className="reviews-icon-btn"
+                aria-label="刷新"
+                title="刷新列表与统计"
+                onClick={refresh}
+                disabled={busy}
+              >
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              </Button>
+            </div>
+          </div>
           <CardContent className="p-0">
             {query.data?.available === false ? (
               <div className="py-16 text-center text-sm text-slate-500">评价数据暂不可访问，请确认前台评价迁移已完成。</div>
@@ -313,22 +313,26 @@ export default function Reviews() {
         </div>
       )}
       <style>{`
-        .admin-workspace-shell__main:has(> .reviews-list-page) { padding-top: 8px; }
-        .admin-workspace-shell__main:has(> .reviews-list-page) > [data-admin-navigation="current-location"] { margin-bottom: 10px; }
-        .reviews-list-page { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+        .admin-workspace-shell__main:has(.reviews-list-page) { padding-top: 12px; }
+        .admin-workspace-shell__main:has(.reviews-list-page) > [data-admin-navigation="current-location"] { margin-bottom: 14px; }
+        .reviews-list-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
         .reviews-list-page > * { margin-block: 0 !important; min-width: 0; }
-        .reviews-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 14px; background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
-        .reviews-status-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-        .reviews-status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border-radius: 999px; border: 1px solid #e2e8f0; background: #fff; color: #475569; font-size: 13px; line-height: 1.3; cursor: pointer; transition: all 0.15s ease; }
-        .reviews-status-pill:hover { border-color: #2563eb; color: #1d4ed8; }
-        .reviews-status-pill--active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; font-weight: 500; }
-        .reviews-status-pill__count { font-weight: 600; font-variant-numeric: tabular-nums; }
-        .reviews-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 320px; justify-content: flex-end; min-width: 0; }
-        .reviews-search-input { width: 240px; max-width: 100%; flex: 0 1 240px; height: 32px; font-size: 13px; }
-        .reviews-btn { height: 32px; padding-inline: 12px; gap: 5px; flex-shrink: 0; }
-        .reviews-total { font-size: 12.5px; color: #64748b; white-space: nowrap; }
-        .reviews-table-card { padding-block: 0 !important; gap: 0 !important; overflow: hidden; border-radius: 10px; }
-        @media (max-width: 900px) { .reviews-toolbar-actions { justify-content: flex-start; flex-basis: 100%; } .reviews-search-input { flex: 1 1 200px; width: auto; } }
+        .reviews-table-card { padding-block: 0 !important; gap: 0 !important; overflow: hidden; border-radius: 12px; border-color: var(--border, #e2e8f0); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
+        .reviews-card-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; padding: 0 20px; min-height: 52px; border-bottom: 1px solid #edf2f7; background: #fff; }
+        .reviews-tabs { display: flex; align-items: stretch; gap: 22px; overflow-x: auto; scrollbar-width: none; margin-bottom: -1px; min-width: 0; }
+        .reviews-tabs::-webkit-scrollbar { display: none; }
+        .reviews-tab { display: inline-flex; align-items: center; gap: 5px; height: 52px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #64748b; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: color 0.15s ease, border-color 0.15s ease; }
+        .reviews-tab:hover { color: #0f172a; }
+        .reviews-tab--active { color: #1d4ed8; font-weight: 600; border-bottom-color: #2563eb; }
+        .reviews-tab__count { font-size: 12px; font-weight: 500; color: #94a3b8; font-variant-numeric: tabular-nums; }
+        .reviews-tab--active .reviews-tab__count { color: #2563eb; }
+        .reviews-toolbar-actions { display: flex; align-items: center; gap: 8px; padding: 8px 0; flex-shrink: 0; margin-left: auto; }
+        .reviews-search-input { width: 248px; max-width: 100%; height: 34px; font-size: 13px; border-radius: 8px; background: #f8fafc; }
+        .reviews-search-input:focus { background: #fff; }
+        .reviews-btn { height: 34px; padding-inline: 12px; gap: 5px; border-radius: 8px; flex-shrink: 0; }
+        .reviews-icon-btn { width: 34px; height: 34px; padding: 0; border-radius: 8px; flex-shrink: 0; }
+        .reviews-total { font-size: 12.5px; color: #94a3b8; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        @media (max-width: 900px) { .reviews-card-toolbar { padding: 0 14px; } .reviews-toolbar-actions { width: 100%; margin-left: 0; padding-top: 10px; border-top: 1px solid #f1f5f9; } .reviews-search-input { flex: 1 1 180px; width: auto; } }
       `}</style>
     </DashboardLayout>
   );

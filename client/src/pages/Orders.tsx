@@ -103,83 +103,101 @@ function OrderListContent() {
   return (
       <div className="orders-list-page" data-admin-page-family="platform-orders-list" data-admin-list-page="true">
         <h1 className="sr-only">平台订单</h1>
-        <div className="orders-topbar" data-admin-filterbar="primary">
-          <div className="orders-stats" aria-label="订单统计摘要" data-admin-header-region="summary">
-            <div className="orders-stat">
-              <span className="orders-stat__label">订单总数</span>
-              <strong className="orders-stat__value">{stats?.totalOrders ?? "—"}</strong>
-              <span className="orders-stat__detail">今日 {stats?.todayOrders ?? "—"}</span>
-            </div>
-            <div className="orders-stat" title="含取消、退款订单；非实收金额">
-              <span className="orders-stat__label">订单总额</span>
-              <strong className="orders-stat__value">{stats ? money(stats.grossAmount) : "—"}</strong>
-            </div>
-            <div className="orders-stat">
-              <span className="orders-stat__label">近7日订单</span>
-              <strong className="orders-stat__value">{stats?.sevenDayOrders ?? "—"}</strong>
-            </div>
-            <div className="orders-stat">
-              <span className="orders-stat__label">交易用户</span>
-              <strong className="orders-stat__value">{stats?.buyerCount ?? "—"}</strong>
-              <span className="orders-stat__detail">供应商 {stats?.sellerCount ?? "—"} 家</span>
+        <div className="orders-metrics" aria-label="订单统计摘要" data-admin-header-region="summary">
+          <div className="orders-metric">
+            <span className="orders-metric__label">订单总数</span>
+            <div className="orders-metric__row">
+              <strong className="orders-metric__value">{stats?.totalOrders ?? "—"}</strong>
+              <span className="orders-metric__detail">今日 {stats?.todayOrders ?? "—"}</span>
             </div>
           </div>
-          <div className="orders-toolbar-actions">
-            <Input
-              className="orders-search-input"
-              value={draftKeyword}
-              onChange={event => setDraftKeyword(event.target.value)}
-              onKeyDown={event => event.key === "Enter" && submitSearch()}
-              placeholder="订单号、买家、供应商、收货人或手机号"
-            />
-            <Button size="sm" className="orders-btn" onClick={submitSearch}>
-              <Search className="h-4 w-4" />搜索
-            </Button>
-            {(keyword || status !== "all") && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="orders-btn"
-                onClick={() => { setDraftKeyword(""); setKeyword(""); setStatus("all"); setPage(1); }}
-              >
-                重置筛选
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              className="orders-btn"
-              data-admin-list-actions="true"
-              onClick={() => void Promise.all([query.refetch(), statsQuery.refetch()])}
-              disabled={isRefreshing}
-            >
-              <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />刷新
-            </Button>
+          <div className="orders-metric" title="含取消、退款订单；非实收金额">
+            <span className="orders-metric__label">订单总额</span>
+            <div className="orders-metric__row">
+              <strong className="orders-metric__value">{stats ? money(stats.grossAmount) : "—"}</strong>
+            </div>
+          </div>
+          <div className="orders-metric">
+            <span className="orders-metric__label">近7日订单</span>
+            <div className="orders-metric__row">
+              <strong className="orders-metric__value">{stats?.sevenDayOrders ?? "—"}</strong>
+            </div>
+          </div>
+          <div className="orders-metric">
+            <span className="orders-metric__label">交易用户</span>
+            <div className="orders-metric__row">
+              <strong className="orders-metric__value">{stats?.buyerCount ?? "—"}</strong>
+              <span className="orders-metric__detail">供应商 {stats?.sellerCount ?? "—"} 家</span>
+            </div>
           </div>
         </div>
 
-        <div className="orders-status-bar" data-admin-header-region="status">
-          <button
-            type="button"
-            className={`orders-status-pill ${status === "all" ? "orders-status-pill--active" : ""}`}
-            onClick={() => { setStatus("all"); setPage(1); }}
-          >
-            全部状态
-          </button>
-          {Object.entries(statusMeta).map(([value, meta]) => (
-            <button
-              key={value}
-              type="button"
-              className={`orders-status-pill ${status === value ? "orders-status-pill--active" : ""}`}
-              onClick={() => { setStatus(value as keyof typeof statusMeta); setPage(1); }}
-            >
-              {meta.label} <span className="orders-status-pill__count">{stats?.statusCounts[value as keyof typeof statusMeta] ?? "—"}</span>
-            </button>
-          ))}
-          {statsQuery.error && <span className="text-xs text-destructive">统计暂不可用：{statsQuery.error.message}</span>}
-        </div>
+        {statsQuery.error && (
+          <div className="orders-error-banner text-xs text-destructive" role="alert">
+            统计暂不可用：{statsQuery.error.message}
+          </div>
+        )}
 
         <Card className="orders-table-card py-0 gap-0 overflow-hidden">
+          <div className="orders-card-toolbar" data-admin-filterbar="primary">
+            <div className="orders-tabs" role="tablist" aria-label="订单状态筛选" data-admin-header-region="status">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={status === "all"}
+                className={`orders-tab ${status === "all" ? "orders-tab--active" : ""}`}
+                onClick={() => { setStatus("all"); setPage(1); }}
+              >
+                全部状态
+              </button>
+              {Object.entries(statusMeta).map(([value, meta]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={status === value}
+                  className={`orders-tab ${status === value ? "orders-tab--active" : ""}`}
+                  onClick={() => { setStatus(value as keyof typeof statusMeta); setPage(1); }}
+                >
+                  {meta.label} <span className="orders-tab__count">{stats?.statusCounts[value as keyof typeof statusMeta] ?? "—"}</span>
+                </button>
+              ))}
+            </div>
+            <div className="orders-toolbar-actions">
+              <Input
+                className="orders-search-input"
+                value={draftKeyword}
+                onChange={event => setDraftKeyword(event.target.value)}
+                onKeyDown={event => event.key === "Enter" && submitSearch()}
+                placeholder="订单号、买家、供应商、收货人或手机号"
+              />
+              <Button size="sm" className="orders-btn" onClick={submitSearch}>
+                <Search className="h-4 w-4" />搜索
+              </Button>
+              {(keyword || status !== "all") && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="orders-btn"
+                  onClick={() => { setDraftKeyword(""); setKeyword(""); setStatus("all"); setPage(1); }}
+                >
+                  重置筛选
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                className="orders-icon-btn"
+                data-admin-list-actions="true"
+                aria-label="刷新"
+                title="刷新列表与统计"
+                onClick={() => void Promise.all([query.refetch(), statsQuery.refetch()])}
+                disabled={isRefreshing}
+              >
+                <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+              </Button>
+            </div>
+          </div>
           <CardContent className="p-0">
             {query.isLoading ? (
               <div className="flex min-h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
@@ -253,27 +271,34 @@ function OrderListContent() {
           </div>
         </div>
         <style>{`
-          .admin-workspace-shell__main:has(> .orders-list-page) { padding-top: 8px; }
-          .admin-workspace-shell__main:has(> .orders-list-page) > [data-admin-navigation="current-location"] { margin-bottom: 10px; }
-          .orders-list-page { display: flex; flex-direction: column; gap: 10px; padding: 0; min-width: 0; }
+          .admin-workspace-shell__main:has(.orders-list-page) { padding-top: 12px; }
+          .admin-workspace-shell__main:has(.orders-list-page) > [data-admin-navigation="current-location"] { margin-bottom: 14px; }
+          .orders-list-page { display: flex; flex-direction: column; gap: 16px; padding: 0; min-width: 0; }
           .orders-list-page > * { margin-block: 0 !important; min-width: 0; }
-          .orders-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 10px 14px; background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
-          .orders-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; font-size: 13px; line-height: 1.4; min-width: 0; }
-          .orders-stat { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; padding-right: 16px; margin-right: 16px; border-right: 1px solid #e2e8f0; }
-          .orders-stat:last-child { padding-right: 0; margin-right: 0; border-right: 0; }
-          .orders-stat__label { color: #64748b; font-size: 13px; }
-          .orders-stat__value { color: #0f172a; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
-          .orders-stat__detail { color: #94a3b8; font-size: 12px; }
-          .orders-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 320px; justify-content: flex-end; min-width: 0; }
-          .orders-search-input { width: 260px; max-width: 100%; flex: 0 1 260px; height: 32px; font-size: 13px; }
-          .orders-btn { height: 32px; padding-inline: 12px; gap: 5px; flex-shrink: 0; }
-          .orders-status-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; }
-          .orders-status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 999px; border: 1px solid #e2e8f0; background: #fff; color: #475569; font-size: 12.5px; line-height: 1.3; cursor: pointer; transition: all 0.15s ease; }
-          .orders-status-pill:hover { border-color: #2563eb; color: #1d4ed8; }
-          .orders-status-pill--active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; font-weight: 500; }
-          .orders-status-pill__count { font-weight: 600; font-variant-numeric: tabular-nums; }
-          .orders-table-card { padding-block: 0 !important; gap: 0 !important; overflow: hidden; border-radius: 10px; }
-          @media (max-width: 900px) { .orders-toolbar-actions { justify-content: flex-start; flex-basis: 100%; } .orders-search-input { flex: 1 1 200px; width: auto; } }
+          .orders-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); overflow: hidden; }
+          .orders-metric { display: flex; flex-direction: column; gap: 4px; padding: 14px 20px; border-right: 1px solid #f1f5f9; min-width: 0; }
+          .orders-metric:last-child { border-right: 0; }
+          .orders-metric__label { color: #64748b; font-size: 12.5px; line-height: 1.3; }
+          .orders-metric__row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+          .orders-metric__value { color: #0f172a; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+          .orders-metric__detail { color: #94a3b8; font-size: 12px; white-space: nowrap; }
+          .orders-error-banner { padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(220, 38, 38, 0.2); background: #fef2f2; }
+          .orders-table-card { padding-block: 0 !important; gap: 0 !important; overflow: hidden; border-radius: 12px; border-color: var(--border, #e2e8f0); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
+          .orders-card-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; padding: 0 20px; min-height: 52px; border-bottom: 1px solid #edf2f7; background: #fff; }
+          .orders-tabs { display: flex; align-items: stretch; gap: 18px; overflow-x: auto; scrollbar-width: none; margin-bottom: -1px; min-width: 0; }
+          .orders-tabs::-webkit-scrollbar { display: none; }
+          .orders-tab { display: inline-flex; align-items: center; gap: 5px; height: 52px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #64748b; font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: color 0.15s ease, border-color 0.15s ease; }
+          .orders-tab:hover { color: #0f172a; }
+          .orders-tab--active { color: #1d4ed8; font-weight: 600; border-bottom-color: #2563eb; }
+          .orders-tab__count { font-size: 12px; font-weight: 500; color: #94a3b8; font-variant-numeric: tabular-nums; }
+          .orders-tab--active .orders-tab__count { color: #2563eb; }
+          .orders-toolbar-actions { display: flex; align-items: center; gap: 8px; padding: 8px 0; flex-shrink: 0; margin-left: auto; }
+          .orders-search-input { width: 248px; max-width: 100%; height: 34px; font-size: 13px; border-radius: 8px; background: #f8fafc; }
+          .orders-search-input:focus { background: #fff; }
+          .orders-btn { height: 34px; padding-inline: 12px; gap: 5px; border-radius: 8px; flex-shrink: 0; }
+          .orders-icon-btn { width: 34px; height: 34px; padding: 0; border-radius: 8px; flex-shrink: 0; }
+          @media (max-width: 1024px) { .orders-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .orders-metric:nth-child(2n) { border-right: 0; } .orders-metric:nth-child(-n+2) { border-bottom: 1px solid #f1f5f9; } }
+          @media (max-width: 900px) { .orders-card-toolbar { padding: 0 14px; } .orders-toolbar-actions { width: 100%; margin-left: 0; padding-top: 10px; border-top: 1px solid #f1f5f9; } .orders-search-input { flex: 1 1 180px; width: auto; } }
         `}</style>
       </div>
   );

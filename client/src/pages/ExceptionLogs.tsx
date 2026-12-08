@@ -138,105 +138,24 @@ export default function ExceptionLogs() {
         <h1 className="sr-only" data-admin-list-title="true">异常日志</h1>
 
         {/* 紧凑态势与筛选顶栏 */}
-        <div className="exclog-topbar" data-admin-header-region="filters">
-          <div className="exclog-summary-strip" data-admin-header-region="summary" aria-label="近24小时异常统计">
-            <span className="exclog-summary-tag">近 24 小时</span>
-            {summary.map(item => (
-              <div key={item.key} className="exclog-stat">
-                <span className="exclog-stat__label">{item.label}</span>
-                <strong className={`exclog-stat__value ${item.value > 0 && item.danger ? "text-red-600" : ""}`}>
-                  {item.value}
-                </strong>
+        <div className="exclog-metrics" data-admin-header-region="summary" aria-label="近24小时异常统计">
+          {summary.map((item, idx) => (
+            <div key={item.key} className="exclog-metric">
+              <div className="exclog-metric__head">
+                <span className="exclog-metric__label">{item.label}</span>
+                {idx === 0 && <span className="exclog-metric__tag">近 24 小时</span>}
               </div>
-            ))}
-          </div>
-          <div className="exclog-filter-row">
-            <Input
-              value={draftKeyword}
-              onChange={e => setDraftKeyword(e.target.value)}
-              onKeyDown={e => e.key === "Enter" && applyKeyword()}
-              placeholder="搜索摘要 / 路径 / IP"
-              className="exclog-search-input"
-            />
-            <Button size="sm" variant="outline" className="exclog-btn" onClick={applyKeyword}>
-              <Search className="h-4 w-4" />搜索
-            </Button>
-            <select
-              value={category}
-              onChange={e => {
-                setCategory(e.target.value as ExceptionCategory | "");
-                resetToFirstPage();
-              }}
-              className="exclog-select"
-            >
-              {CATEGORY_OPTIONS.map(opt => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            <select
-              value={withinHours}
-              onChange={e => {
-                setWithinHours(Number(e.target.value));
-                resetToFirstPage();
-              }}
-              className="exclog-select"
-            >
-              {RANGE_OPTIONS.map(opt => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            {ipFilter && (
-              <Badge variant="outline" className="gap-1 border-red-200 bg-red-50 text-red-700">
-                IP: <span className="font-mono">{ipFilter}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIpFilter("");
-                    resetToFirstPage();
-                  }}
-                  className="ml-0.5"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </Badge>
-            )}
-            {hasFilter && (
-              <Button size="sm" variant="ghost" className="exclog-btn" onClick={clearFilters}>
-                清除筛选
-              </Button>
-            )}
-            <div className="exclog-filter-right">
-              <span className="exclog-total">共 {total} 条</span>
-              <Button
-                data-admin-list-actions="true"
-                variant="outline"
-                size="sm"
-                className="exclog-btn"
-                onClick={() => {
-                  void query.refetch();
-                  void statsQuery.refetch();
-                }}
-                disabled={isRefreshing}
-              >
-                {isRefreshing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-4 w-4" />
-                )}
-                刷新
-              </Button>
+              <strong className={`exclog-metric__value ${item.value > 0 && item.danger ? "text-red-600" : ""}`}>
+                {item.value}
+              </strong>
             </div>
-          </div>
+          ))}
         </div>
 
         {/* 高频攻击源 */}
         {stats?.topIps && stats.topIps.length > 0 && (
           <Card className="exclog-attack-card py-0 gap-0 border-red-100 bg-red-50/40" data-admin-header-region="attack-sources">
-            <CardContent className="px-3.5 py-2.5">
+            <CardContent className="px-5 py-3">
               <div className="mb-2 flex items-center gap-1.5 text-sm font-medium text-red-800">
                 <ShieldAlert className="h-4 w-4" />
                 近 7 天高频攻击来源
@@ -267,6 +186,90 @@ export default function ExceptionLogs() {
 
         {/* 列表 */}
         <Card className="exclog-table-card py-0 gap-0 overflow-hidden">
+          <div className="exclog-card-toolbar" data-admin-header-region="filters">
+            <div className="exclog-filter-left">
+              <select
+                value={category}
+                onChange={e => {
+                  setCategory(e.target.value as ExceptionCategory | "");
+                  resetToFirstPage();
+                }}
+                className="exclog-select"
+              >
+                {CATEGORY_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={withinHours}
+                onChange={e => {
+                  setWithinHours(Number(e.target.value));
+                  resetToFirstPage();
+                }}
+                className="exclog-select"
+              >
+                {RANGE_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {ipFilter && (
+                <Badge variant="outline" className="gap-1 border-red-200 bg-red-50 text-red-700">
+                  IP: <span className="font-mono">{ipFilter}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIpFilter("");
+                      resetToFirstPage();
+                    }}
+                    className="ml-0.5"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {hasFilter && (
+                <Button size="sm" variant="ghost" className="exclog-btn" onClick={clearFilters}>
+                  清除筛选
+                </Button>
+              )}
+            </div>
+            <div className="exclog-filter-right">
+              <Input
+                value={draftKeyword}
+                onChange={e => setDraftKeyword(e.target.value)}
+                onKeyDown={e => e.key === "Enter" && applyKeyword()}
+                placeholder="搜索摘要 / 路径 / IP"
+                className="exclog-search-input"
+              />
+              <Button size="sm" variant="outline" className="exclog-btn" onClick={applyKeyword}>
+                <Search className="h-4 w-4" />搜索
+              </Button>
+              <span className="exclog-total">共 {total} 条</span>
+              <Button
+                data-admin-list-actions="true"
+                variant="outline"
+                size="sm"
+                className="exclog-icon-btn"
+                aria-label="刷新"
+                title="刷新日志与统计"
+                onClick={() => {
+                  void query.refetch();
+                  void statsQuery.refetch();
+                }}
+                disabled={isRefreshing}
+              >
+                {isRefreshing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+              </Button>
+            </div>
+          </div>
           <CardContent className="p-0">
             <Table>
               <TableHeader>
@@ -394,26 +397,31 @@ export default function ExceptionLogs() {
         )}
       </div>
       <style>{`
-        .admin-workspace-shell__main:has(> .exclog-list-page) { padding-top: 8px; }
-        .admin-workspace-shell__main:has(> .exclog-list-page) > [data-admin-navigation="current-location"] { margin-bottom: 10px; }
-        .exclog-list-page { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+        .admin-workspace-shell__main:has(.exclog-list-page) { padding-top: 12px; }
+        .admin-workspace-shell__main:has(.exclog-list-page) > [data-admin-navigation="current-location"] { margin-bottom: 14px; }
+        .exclog-list-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
         .exclog-list-page > * { margin-block: 0 !important; min-width: 0; }
-        .exclog-topbar { display: flex; flex-direction: column; gap: 10px; padding: 10px 14px; background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
-        .exclog-summary-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; padding-bottom: 8px; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
-        .exclog-summary-tag { font-size: 12px; font-weight: 500; color: #64748b; background: #f1f5f9; padding: 2px 8px; border-radius: 999px; margin-right: 14px; white-space: nowrap; }
-        .exclog-stat { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; padding-right: 16px; margin-right: 16px; border-right: 1px solid #e2e8f0; }
-        .exclog-stat:last-child { padding-right: 0; margin-right: 0; border-right: 0; }
-        .exclog-stat__label { color: #64748b; font-size: 13px; }
-        .exclog-stat__value { color: #0f172a; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
-        .exclog-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-        .exclog-search-input { width: 220px; max-width: 100%; flex: 0 1 220px; height: 32px; font-size: 13px; }
-        .exclog-select { height: 32px; border-radius: 6px; border: 1px solid #e2e8f0; background: #fff; padding: 0 10px; font-size: 13px; color: #334155; }
-        .exclog-btn { height: 32px; padding-inline: 12px; gap: 5px; flex-shrink: 0; }
-        .exclog-filter-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-        .exclog-total { font-size: 12.5px; color: #64748b; white-space: nowrap; }
-        .exclog-attack-card { padding-block: 0 !important; gap: 0 !important; border-radius: 10px; }
-        .exclog-table-card { padding-block: 0 !important; gap: 0 !important; overflow: hidden; border-radius: 10px; }
-        @media (max-width: 768px) { .exclog-search-input { flex: 1 1 180px; width: auto; } .exclog-filter-right { margin-left: 0; } }
+        .exclog-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); overflow: hidden; }
+        .exclog-metric { display: flex; flex-direction: column; gap: 4px; padding: 14px 20px; border-right: 1px solid #f1f5f9; min-width: 0; }
+        .exclog-metric:last-child { border-right: 0; }
+        .exclog-metric__head { display: flex; align-items: center; gap: 6px; }
+        .exclog-metric__label { color: #64748b; font-size: 12.5px; line-height: 1.3; }
+        .exclog-metric__tag { font-size: 11px; color: #64748b; background: #f1f5f9; padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
+        .exclog-metric__value { color: #0f172a; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+        .exclog-attack-card { padding-block: 0 !important; gap: 0 !important; border-radius: 12px; }
+        .exclog-table-card { padding-block: 0 !important; gap: 0 !important; overflow: hidden; border-radius: 12px; border-color: var(--border, #e2e8f0); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
+        .exclog-card-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 20px; min-height: 54px; border-bottom: 1px solid #edf2f7; background: #fff; }
+        .exclog-filter-left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .exclog-filter-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+        .exclog-search-input { width: 224px; max-width: 100%; height: 34px; font-size: 13px; border-radius: 8px; background: #f8fafc; }
+        .exclog-search-input:focus { background: #fff; }
+        .exclog-select { height: 34px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; padding: 0 10px; font-size: 13px; color: #334155; }
+        .exclog-select:focus { background: #fff; }
+        .exclog-btn { height: 34px; padding-inline: 12px; gap: 5px; border-radius: 8px; flex-shrink: 0; }
+        .exclog-icon-btn { width: 34px; height: 34px; padding: 0; border-radius: 8px; flex-shrink: 0; }
+        .exclog-total { font-size: 12.5px; color: #94a3b8; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        @media (max-width: 1024px) { .exclog-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } .exclog-metric:nth-child(3n) { border-right: 0; } .exclog-metric:nth-child(-n+3) { border-bottom: 1px solid #f1f5f9; } }
+        @media (max-width: 768px) { .exclog-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .exclog-card-toolbar { padding: 10px 14px; } .exclog-filter-right { width: 100%; margin-left: 0; } .exclog-search-input { flex: 1 1 180px; width: auto; } }
       `}</style>
     </DashboardLayout>
   );

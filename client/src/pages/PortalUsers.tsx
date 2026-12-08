@@ -240,40 +240,16 @@ export default function PortalUsers() {
   return (
     <DashboardLayout>
       <div className="portal-user-page space-y-3" data-admin-list-page="true">
-        <div className="portal-user-topbar">
-          <div aria-label="用户统计摘要" className="portal-user-stats">
-            {summaryItems.map(item => (
-              <div key={item.label} className="portal-user-stat">
-                <span className="portal-user-stat__label">{item.label}</span>
-                <strong className="portal-user-stat__value">{item.value}</strong>
-                {item.detail && <span className="portal-user-stat__detail">({item.detail})</span>}
+        <div aria-label="用户统计摘要" className="portal-user-metrics">
+          {summaryItems.map(item => (
+            <div key={item.label} className="portal-user-metric">
+              <span className="portal-user-metric__label">{item.label}</span>
+              <div className="portal-user-metric__row">
+                <strong className="portal-user-metric__value">{item.value}</strong>
+                {item.detail && <span className="portal-user-metric__detail">{item.detail}</span>}
               </div>
-            ))}
-          </div>
-          <div className="portal-user-toolbar-actions">
-            <Input
-              className="portal-user-search-input"
-              value={draftKeyword}
-              onChange={event => setDraftKeyword(event.target.value)}
-              onKeyDown={event => event.key === "Enter" && submitSearch()}
-              placeholder="用户名、姓名、手机号、邮箱或企业名称"
-            />
-            <Button size="sm" className="portal-user-search-btn" onClick={submitSearch}>
-              <Search className="h-4 w-4" />
-              搜索
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="portal-user-refresh-btn"
-              onClick={() => void Promise.all([query.refetch(), statsQuery.refetch()])}
-              disabled={isRefreshing}
-              title="刷新列表与统计"
-            >
-              <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
-              刷新
-            </Button>
-          </div>
+            </div>
+          ))}
         </div>
 
         {statsQuery.error && (
@@ -283,6 +259,36 @@ export default function PortalUsers() {
         )}
 
         <Card className="portal-user-table-card">
+          <div className="portal-user-card-toolbar">
+            <div className="portal-user-toolbar-meta">
+              <span className="portal-user-toolbar-title">用户列表</span>
+              <span className="portal-user-toolbar-count">共 {query.data?.total ?? 0} 位</span>
+            </div>
+            <div className="portal-user-toolbar-actions">
+              <Input
+                className="portal-user-search-input"
+                value={draftKeyword}
+                onChange={event => setDraftKeyword(event.target.value)}
+                onKeyDown={event => event.key === "Enter" && submitSearch()}
+                placeholder="用户名、姓名、手机号、邮箱或企业名称"
+              />
+              <Button size="sm" className="portal-user-search-btn" onClick={submitSearch}>
+                <Search className="h-4 w-4" />
+                搜索
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="portal-user-icon-btn"
+                onClick={() => void Promise.all([query.refetch(), statsQuery.refetch()])}
+                disabled={isRefreshing}
+                aria-label="刷新"
+                title="刷新列表与统计"
+              >
+                <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+              </Button>
+            </div>
+          </div>
           <CardContent className="p-0">
             {query.isLoading ? (
               <div className="flex min-h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
@@ -517,112 +523,30 @@ export default function PortalUsers() {
       </Dialog>
 
       <style>{`
-        .admin-workspace-shell__main:has(> .portal-user-page) {
-          padding-top: 8px;
-        }
-        .admin-workspace-shell__main:has(> .portal-user-page) > [data-admin-navigation="current-location"] {
-          margin-bottom: 10px;
-        }
-        .portal-user-page {
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-          padding: 0;
-          min-width: 0;
-        }
-        .portal-user-page > * {
-          margin-block: 0 !important;
-          min-width: 0;
-        }
-        .portal-user-topbar {
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          justify-content: space-between;
-          gap: 10px 20px;
-          padding: 10px 14px;
-          background: #ffffff;
-          border: 1px solid var(--border, #e2e8f0);
-          border-radius: 10px;
-          box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-        }
-        .portal-user-stats {
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          gap: 6px 0;
-          font-size: 13px;
-          line-height: 1.4;
-          min-width: 0;
-        }
-        .portal-user-stat {
-          display: inline-flex;
-          align-items: baseline;
-          gap: 6px;
-          white-space: nowrap;
-          padding-right: 16px;
-          margin-right: 16px;
-          border-right: 1px solid #e2e8f0;
-        }
-        .portal-user-stat:last-child {
-          padding-right: 0;
-          margin-right: 0;
-          border-right: 0;
-        }
-        .portal-user-stat__label {
-          color: #64748b;
-          font-size: 13px;
-        }
-        .portal-user-stat__value {
-          color: #0f172a;
-          font-size: 15px;
-          font-weight: 600;
-          font-variant-numeric: tabular-nums;
-        }
-        .portal-user-stat__detail {
-          color: #64748b;
-          font-size: 12px;
-        }
-        .portal-user-toolbar-actions {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          flex: 1 1 360px;
-          max-width: 460px;
-          margin-left: auto;
-          min-width: 0;
-        }
-        .portal-user-search-input {
-          height: 34px;
-          min-width: 0;
-          flex: 1 1 200px;
-          font-size: 13px;
-        }
-        .portal-user-search-btn,
-        .portal-user-refresh-btn {
-          height: 34px;
-          flex-shrink: 0;
-          gap: 5px;
-          padding-inline: 12px;
-        }
-        .portal-user-error-banner {
-          padding: 8px 12px;
-          border-radius: 8px;
-          border: 1px solid rgba(220, 38, 38, 0.25);
-          background: #fef2f2;
-        }
-        .portal-user-table-card {
-          padding-block: 0;
-          gap: 0;
-          overflow: hidden;
-        }
-        @media (max-width: 1120px) {
-          .portal-user-toolbar-actions {
-            flex-basis: 100%;
-            max-width: 100%;
-            margin-left: 0;
-          }
-        }
+        .admin-workspace-shell__main:has(.portal-user-page) { padding-top: 12px; }
+        .admin-workspace-shell__main:has(.portal-user-page) > [data-admin-navigation="current-location"] { margin-bottom: 14px; }
+        .portal-user-page { display: flex; flex-direction: column; gap: 16px; padding: 0; min-width: 0; }
+        .portal-user-page > * { margin-block: 0 !important; min-width: 0; }
+        .portal-user-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: #ffffff; border: 1px solid var(--border, #e2e8f0); border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); overflow: hidden; }
+        .portal-user-metric { display: flex; flex-direction: column; gap: 4px; padding: 14px 20px; border-right: 1px solid #f1f5f9; min-width: 0; }
+        .portal-user-metric:last-child { border-right: 0; }
+        .portal-user-metric__label { color: #64748b; font-size: 12.5px; line-height: 1.3; }
+        .portal-user-metric__row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+        .portal-user-metric__value { color: #0f172a; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+        .portal-user-metric__detail { color: #94a3b8; font-size: 12px; }
+        .portal-user-error-banner { padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(220, 38, 38, 0.25); background: #fef2f2; }
+        .portal-user-table-card { padding-block: 0 !important; gap: 0 !important; overflow: hidden; border-radius: 12px; border-color: var(--border, #e2e8f0); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
+        .portal-user-card-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 10px 20px; min-height: 54px; border-bottom: 1px solid #edf2f7; background: #ffffff; }
+        .portal-user-toolbar-meta { display: inline-flex; align-items: baseline; gap: 8px; }
+        .portal-user-toolbar-title { font-size: 14px; font-weight: 600; color: #0f172a; }
+        .portal-user-toolbar-count { font-size: 12.5px; color: #94a3b8; font-variant-numeric: tabular-nums; }
+        .portal-user-toolbar-actions { display: flex; align-items: center; gap: 8px; flex: 0 1 420px; justify-content: flex-end; margin-left: auto; min-width: 0; }
+        .portal-user-search-input { height: 34px; width: 280px; max-width: 100%; min-width: 0; flex: 1 1 200px; font-size: 13px; border-radius: 8px; background: #f8fafc; }
+        .portal-user-search-input:focus { background: #ffffff; }
+        .portal-user-search-btn { height: 34px; flex-shrink: 0; gap: 5px; padding-inline: 12px; border-radius: 8px; }
+        .portal-user-icon-btn { width: 34px; height: 34px; padding: 0; border-radius: 8px; flex-shrink: 0; }
+        @media (max-width: 1120px) { .portal-user-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } .portal-user-metric:nth-child(3n) { border-right: 0; } .portal-user-metric:nth-child(-n+3) { border-bottom: 1px solid #f1f5f9; } }
+        @media (max-width: 768px) { .portal-user-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .portal-user-card-toolbar { padding: 10px 14px; } .portal-user-toolbar-actions { flex-basis: 100%; margin-left: 0; } }
         @media (max-width: 900px) {
           .portal-user-table [data-slot="table-container"] {
             overflow-x: visible;
