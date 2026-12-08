@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import {
-  AlertTriangle,
   History,
   Loader2,
   MessageSquareText,
@@ -123,7 +122,6 @@ function actionDisplayName(action: string) {
 export default function PortalUsers() {
   const { user: authUser } = useAuth();
   const canManage = authUser?.permissions?.includes("portalUsers.manage") ?? false;
-  const isSuperAdmin = (authUser as { adminRole?: string } | null)?.adminRole === "super_admin";
   const [page, setPage] = useState(1);
   const [draftKeyword, setDraftKeyword] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -161,7 +159,7 @@ export default function PortalUsers() {
     { label: "普通用户", value: stats?.ordinaryUsers ?? "—" },
     { label: "ERP用户", value: stats?.erpUsers ?? "—" },
     { label: "今日注册", value: stats?.todayRegistered ?? "—", detail: todayChannelParts.join(" · ") },
-    { label: "近7日登录用户", value: stats?.sevenDayActive ?? "—" },
+    { label: "近7日登录", value: stats?.sevenDayActive ?? "—" },
   ];
 
   const refreshUserList = async () => {
@@ -241,69 +239,50 @@ export default function PortalUsers() {
 
   return (
     <DashboardLayout>
-      <div className="space-y-4 p-4 sm:p-5" data-admin-list-page="true">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between aui-page-header" data-admin-list-header="true">
-          <div data-admin-list-heading="true">
-            <h1 className="text-2xl font-semibold tracking-tight aui-page-title">用户管理</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              统计前台注册用户，并按后台权威开通状态区分普通用户与ERP用户。
-            </p>
+      <div className="portal-user-page space-y-3" data-admin-list-page="true">
+        <div className="portal-user-topbar">
+          <div aria-label="用户统计摘要" className="portal-user-stats">
+            {summaryItems.map(item => (
+              <div key={item.label} className="portal-user-stat">
+                <span className="portal-user-stat__label">{item.label}</span>
+                <strong className="portal-user-stat__value">{item.value}</strong>
+                {item.detail && <span className="portal-user-stat__detail">({item.detail})</span>}
+              </div>
+            ))}
           </div>
-          <Button
-            data-admin-list-actions="true"
-            variant="outline"
-            size="sm"
-            onClick={() => void Promise.all([query.refetch(), statsQuery.refetch()])}
-            disabled={isRefreshing}
-          >
-            <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
-            刷新
-          </Button>
-        </div>
-
-        <div
-          aria-label="用户统计摘要"
-          className="flex flex-wrap items-center gap-x-7 gap-y-2 border-y py-2 text-sm"
-        >
-          {summaryItems.map(item => (
-            <div key={item.label} className="flex items-baseline gap-2 whitespace-nowrap">
-              <span className="text-muted-foreground">{item.label}</span>
-              <strong className="text-base font-semibold text-foreground">{item.value}</strong>
-              {item.detail && <span className="text-xs text-muted-foreground">{item.detail}</span>}
-            </div>
-          ))}
-        </div>
-
-        {isSuperAdmin && stats?.erpBindingMismatch && stats.erpBindingMismatch.total > 0 && (
-          <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>
-              ERP权限与后台企业绑定存在 {stats.erpBindingMismatch.total} 项待核对：
-              后台有绑定但主站未开通 {stats.erpBindingMismatch.managerOnly} 项，
-              主站已开通但后台未绑定 {stats.erpBindingMismatch.platformOnly} 项。
-            </span>
+          <div className="portal-user-toolbar-actions">
+            <Input
+              className="portal-user-search-input"
+              value={draftKeyword}
+              onChange={event => setDraftKeyword(event.target.value)}
+              onKeyDown={event => event.key === "Enter" && submitSearch()}
+              placeholder="用户名、姓名、手机号、邮箱或企业名称"
+            />
+            <Button size="sm" className="portal-user-search-btn" onClick={submitSearch}>
+              <Search className="h-4 w-4" />
+              搜索
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="portal-user-refresh-btn"
+              onClick={() => void Promise.all([query.refetch(), statsQuery.refetch()])}
+              disabled={isRefreshing}
+              title="刷新列表与统计"
+            >
+              <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+              刷新
+            </Button>
           </div>
-        )}
+        </div>
 
         {statsQuery.error && (
-          <Card><CardContent className="p-3 text-sm text-destructive">用户统计暂不可用：{statsQuery.error.message}</CardContent></Card>
+          <div className="portal-user-error-banner text-sm text-destructive" role="alert">
+            用户统计暂不可用：{statsQuery.error.message}
+          </div>
         )}
 
-        <Card>
-          <CardContent className="p-3">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                value={draftKeyword}
-                onChange={event => setDraftKeyword(event.target.value)}
-                onKeyDown={event => event.key === "Enter" && submitSearch()}
-                placeholder="用户名、姓名、手机号、邮箱或企业名称"
-              />
-              <Button onClick={submitSearch}><Search className="mr-2 h-4 w-4" />搜索</Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
+        <Card className="portal-user-table-card">
           <CardContent className="p-0">
             {query.isLoading ? (
               <div className="flex min-h-64 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
@@ -538,6 +517,112 @@ export default function PortalUsers() {
       </Dialog>
 
       <style>{`
+        .admin-workspace-shell__main:has(> .portal-user-page) {
+          padding-top: 8px;
+        }
+        .admin-workspace-shell__main:has(> .portal-user-page) > [data-admin-navigation="current-location"] {
+          margin-bottom: 10px;
+        }
+        .portal-user-page {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          padding: 0;
+          min-width: 0;
+        }
+        .portal-user-page > * {
+          margin-block: 0 !important;
+          min-width: 0;
+        }
+        .portal-user-topbar {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px 20px;
+          padding: 10px 14px;
+          background: #ffffff;
+          border: 1px solid var(--border, #e2e8f0);
+          border-radius: 10px;
+          box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+        }
+        .portal-user-stats {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 6px 0;
+          font-size: 13px;
+          line-height: 1.4;
+          min-width: 0;
+        }
+        .portal-user-stat {
+          display: inline-flex;
+          align-items: baseline;
+          gap: 6px;
+          white-space: nowrap;
+          padding-right: 16px;
+          margin-right: 16px;
+          border-right: 1px solid #e2e8f0;
+        }
+        .portal-user-stat:last-child {
+          padding-right: 0;
+          margin-right: 0;
+          border-right: 0;
+        }
+        .portal-user-stat__label {
+          color: #64748b;
+          font-size: 13px;
+        }
+        .portal-user-stat__value {
+          color: #0f172a;
+          font-size: 15px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+        }
+        .portal-user-stat__detail {
+          color: #64748b;
+          font-size: 12px;
+        }
+        .portal-user-toolbar-actions {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex: 1 1 360px;
+          max-width: 460px;
+          margin-left: auto;
+          min-width: 0;
+        }
+        .portal-user-search-input {
+          height: 34px;
+          min-width: 0;
+          flex: 1 1 200px;
+          font-size: 13px;
+        }
+        .portal-user-search-btn,
+        .portal-user-refresh-btn {
+          height: 34px;
+          flex-shrink: 0;
+          gap: 5px;
+          padding-inline: 12px;
+        }
+        .portal-user-error-banner {
+          padding: 8px 12px;
+          border-radius: 8px;
+          border: 1px solid rgba(220, 38, 38, 0.25);
+          background: #fef2f2;
+        }
+        .portal-user-table-card {
+          padding-block: 0;
+          gap: 0;
+          overflow: hidden;
+        }
+        @media (max-width: 1120px) {
+          .portal-user-toolbar-actions {
+            flex-basis: 100%;
+            max-width: 100%;
+            margin-left: 0;
+          }
+        }
         @media (max-width: 900px) {
           .portal-user-table [data-slot="table-container"] {
             overflow-x: visible;

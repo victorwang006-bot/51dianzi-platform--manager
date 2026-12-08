@@ -19,7 +19,7 @@ describe("前台用户管控 UI 与路由契约", () => {
   it("管控操作仍按permissions授权，超级管理员角色只控制差异提示", () => {
     expect(page).toContain('authUser?.permissions?.includes("portalUsers.manage")');
     expect(page).toContain("{canManage && (");
-    expect(page).toContain('adminRole === "super_admin"');
+    expect(page).not.toContain("ERP权限与后台企业绑定存在");
     expect(router).toContain('if (role !== "super_admin")');
     expect(router).toContain("erpBindingMismatch: null");
   });

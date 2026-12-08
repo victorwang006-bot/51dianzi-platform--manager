@@ -35,21 +35,22 @@ describe("后台前台用户管理界面契约", () => {
   });
 
   it("页面以紧凑摘要展示五项统计并保留搜索、刷新和用户标签", () => {
-    for (const text of ["注册用户", "普通用户", "ERP用户", "今日注册", "近7日登录用户"]) {
+    for (const text of ["注册用户", "普通用户", "ERP用户", "今日注册", "近7日登录"]) {
       expect(page).toContain(text);
     }
     expect(page).toContain('aria-label="用户统计摘要"');
-    expect(page).toContain("gap-x-7 gap-y-2 border-y py-2");
+    expect(page).toContain("portal-user-topbar");
     expect(page).not.toContain("grid gap-4 sm:grid-cols-2 xl:grid-cols-5");
     expect(page).not.toContain("rounded-full bg-blue-50");
+    expect(page).not.toContain("data-admin-list-header");
+    expect(page).not.toContain("统计前台注册用户");
+    expect(page).not.toContain("ERP权限与后台企业绑定存在");
     expect(page).toContain("query.refetch()");
     expect(page).toContain("statsQuery.refetch()");
     expect(page).toContain("用户名、姓名、手机号、邮箱或企业名称");
     expect(page).toContain('user.userType === "erp"');
     expect(page).toContain("todayWebsiteRegistered");
     expect(page).toContain("todayMiniProgramRegistered");
-    expect(page).toContain("erpBindingMismatch.total");
-    expect(page).toContain("isSuperAdmin && stats?.erpBindingMismatch");
   });
 
   it("将纯图标操作菜单放在用户名后，并删除最右操作列和重复用户名", () => {
