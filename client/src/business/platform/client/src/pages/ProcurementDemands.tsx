@@ -71,8 +71,10 @@ function quoteProgress(demand: {
   myQuoteRoundCount?: number;
   myQuoteNeedsReconfirmation?: boolean;
 }) {
-  if ((demand.mySupplierCount ?? 0) > 0)
-    return `${demand.mySupplierCount}家 · 累计${demand.myQuoteRoundCount ?? 0}轮`;
+  if ((demand.mySupplierCount ?? 0) > 0) {
+    const rounds = demand.myQuoteRoundCount ?? 0;
+    return rounds > 0 ? `已报价 · ${rounds}轮` : "已报价";
+  }
   return demand.myQuoteNeedsReconfirmation ? "待更新" : "待报价";
 }
 function formatQty(value: number | null | undefined, unit: string | undefined) {
@@ -445,10 +447,6 @@ function ProcurementDemandsSession() {
   };
   const ordinaryFailure =
     !denied && Boolean(listQuery.error) && result !== undefined;
-  const appliedView =
-    QUOTE_VIEW_OPTIONS.find(option => option.value === view)?.label ??
-    "全部需求";
-  const unapplied = keywordInput.trim() !== keyword;
 
   return (
     <PlatformLayout>
@@ -539,24 +537,6 @@ function ProcurementDemandsSession() {
             </Button>
           </div>
         </AdminFilterBar>
-        <div
-          className="procurement-demand-conditions mb-3 flex flex-wrap items-center gap-x-4 gap-y-1"
-          aria-label="已应用采购条件"
-        >
-          <span>
-            已应用：{appliedView} ·{" "}
-            {sort === "latest" ? "最新提交" : "紧急优先"} ·{" "}
-            {keyword ? `搜索“${keyword}”` : "未限制关键词"} · 第{page}页
-          </span>
-          {unapplied && (
-            <span className="text-amber-700">
-              输入尚未应用，请按 Enter 或搜索
-            </span>
-          )}
-          <span className="admin-cell-secondary">
-            仅显示当前账号获授权的内部已提交需求；保留本页筛选、页码与返回位置
-          </span>
-        </div>
         {!denied && arrivals.count > 0 && (
           <div
             className="procurement-demand-arrivals mb-3 flex flex-wrap items-center justify-between gap-2"
@@ -757,18 +737,27 @@ function ProcurementDemandsSession() {
                       <TableCell className="procurement-demand-caption-cell procurement-demand-secondary-data">
                         {demand.salesName || "—"}
                       </TableCell>
-                      <TableCell className="procurement-demand-caption-cell procurement-demand-quote-status">
+                      <TableCell
+                        className="procurement-demand-caption-cell procurement-demand-quote-status"
+                        title={
+                          (demand.mySupplierCount ?? 0) > 0 ||
+                          (demand.currentQuoteCount ?? 0) > 0
+                            ? `本人已报 ${demand.mySupplierCount ?? 0} 家 / ${demand.myQuoteRoundCount ?? 0} 轮，当前共 ${demand.currentQuoteCount ?? 0} 份报价`
+                            : undefined
+                        }
+                      >
                         <div className="font-medium">
                           {quoteProgress(demand)}
                         </div>
                         {demand.myQuoteNeedsReconfirmation && (
                           <div className="procurement-demand-reconfirm mt-1">
-                            旧版报价待重新确认
+                            待重新确认
                           </div>
                         )}
-                        {(demand.currentQuoteCount ?? 0) > 0 && (
+                        {(demand.currentQuoteCount ?? 0) >
+                          (demand.mySupplierCount ?? 0) && (
                           <div className="admin-cell-secondary mt-1">
-                            全体当前 {demand.currentQuoteCount} 份
+                            共 {demand.currentQuoteCount} 份
                           </div>
                         )}
                       </TableCell>
