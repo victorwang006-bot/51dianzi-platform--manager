@@ -57,6 +57,95 @@
 .inbound-management-page .inbound-statistics > div:empty {
   display: none;
 }
+.aui-page.erp-ui.inbound-management-page .inbound-toolbar-filters > .i2-list-tabs {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-wrap: wrap !important;
+  gap: 4px 12px !important;
+  margin: 8px 0 0 !important;
+  padding: 0 !important;
+  border-bottom: 1px solid #e5e7eb !important;
+}
+.aui-page.erp-ui.inbound-management-page .i2-list-tabs .i2-list-tab-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.aui-page.erp-ui.inbound-management-page .i2-list-tabs .i2-tabs-paid-wrap {
+  position: relative;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.aui-page.erp-ui.inbound-management-page .inbound-toolbar .i2-list-tabs .i2-tabs-paid-wrap > button.i2-tabs-paid-btn {
+  display: inline-flex !important;
+  align-items: baseline !important;
+  gap: 6px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 6px 8px !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-bottom: 0 !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  line-height: 1.4 !important;
+  font-size: 13px !important;
+  color: #64748b !important;
+  transition: background-color 0.15s ease;
+}
+.aui-page.erp-ui.inbound-management-page .inbound-toolbar .i2-list-tabs .i2-tabs-paid-wrap > button.i2-tabs-paid-btn:hover {
+  background: #f1f5f9 !important;
+}
+.aui-page.erp-ui.inbound-management-page .i2-tabs-paid-wrap > button.i2-tabs-paid-btn > span {
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  color: #64748b !important;
+}
+.aui-page.erp-ui.inbound-management-page .i2-tabs-paid-wrap > button.i2-tabs-paid-btn > strong {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  color: #185fa5 !important;
+  font-variant-numeric: tabular-nums;
+}
+.aui-page.erp-ui.inbound-management-page .i2-tabs-paid-wrap > .i2-tabs-paid-popover {
+  position: absolute !important;
+  top: calc(100% + 6px) !important;
+  right: 0 !important;
+  left: auto !important;
+  z-index: 40;
+  min-width: 224px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.08);
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #334155;
+}
+.aui-page.erp-ui.inbound-management-page .i2-tabs-paid-popover > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+}
+.aui-page.erp-ui.inbound-management-page .i2-tabs-paid-popover > div.i2-paid-pop-divider {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid #f1f5f9;
+  color: #64748b;
+}
+.aui-page.erp-ui.inbound-management-page .i2-tabs-paid-popover strong {
+  font-weight: 600;
+  color: #1e293b;
+  font-variant-numeric: tabular-nums;
+}
 @media (max-width: 900px) {
   .inbound-management-page .i2-list-tabs {
     gap: 10px;

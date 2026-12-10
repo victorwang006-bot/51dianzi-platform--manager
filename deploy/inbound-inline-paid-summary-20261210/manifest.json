@@ -1,0 +1,16 @@
+{
+  "releaseId": "inbound-inline-paid-summary-20261210",
+  "builtAt": "2026-12-10T08:12:41.514Z",
+  "baseline": {
+    "adminHtmlSha256": "8dbe3228495518427e49a820e6375a2cc36c6ff3f2466763860f523db0b509d1",
+    "adminBwpFile": "BusinessWorkbenchPage-sales-layout-20261210-5b0b9eea614030fbeefaa570.js",
+    "adminBwpSha256": "5b0b9eea614030fbeefaa570164e7a8c8accde3d589007329e05c0284b97fe66"
+  },
+  "artifacts": {
+    "adminBwpFile": "BusinessWorkbenchPage-inbound-paid-inline-20261210-d38e4546d775eec349b43521.js",
+    "adminBwpSha256": "d38e4546d775eec349b435215f49d682f72ca90f861db354da5fcc7edbf1f65b",
+    "adminBwpBytes": 7115893,
+    "adminHtmlSha256": "6cc24597642545c57395e43e2a8a7dcd9617ef823a92532054581c86a6b420ff",
+    "adminHtmlBytes": 600792
+  }
+}

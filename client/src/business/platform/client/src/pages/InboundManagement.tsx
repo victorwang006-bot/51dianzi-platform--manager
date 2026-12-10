@@ -157,6 +157,7 @@ type InboundRow = {
   paidAmount: string;
   outstandingAmount: string | null;
   paymentPercentage: number | null;
+  linkedSalesOrderCount?: number;
   createdAt: Date;
 };
 type InboundCancelScope = { ids: number[] } | { bulkBatchId: number };
@@ -530,6 +531,26 @@ export default function InboundManagement() {
     );
   }, [initialPaidPreview, payablePreview]);
   const list = rows as unknown as InboundRow[];
+  const filteredPaidSummary = useMemo(() => {
+    let totalCents = BigInt(0);
+    let inTransitCents = BigInt(0);
+    let receivedCents = BigInt(0);
+    let cancelledCents = BigInt(0);
+    for (const row of list) {
+      const cents = __i2_scaled(row?.paidAmount ?? "0", 2) ?? BigInt(0);
+      totalCents += cents;
+      if (row.status === "in_transit") inTransitCents += cents;
+      else if (row.status === "received") receivedCents += cents;
+      else if (row.status === "cancelled") cancelledCents += cents;
+    }
+    return {
+      totalCents,
+      inTransitCents,
+      receivedCents,
+      cancelledCents,
+      orderCount: list.length,
+    };
+  }, [list]);
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageRows = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
@@ -1439,39 +1460,112 @@ export default function InboundManagement() {
               />
               <div
                 className="i2-list-tabs"
-                role="tablist"
-                aria-label="入库状态"
               >
-                {(
-                  [
-                    ["all", "全部"],
-                    ["in_transit", "在途"],
-                    ["received", "已入库"],
-                    ["cancelled", "已作废"],
-                  ] as const
-                ).map(([status, label]) => (
+                <div
+                  className="i2-list-tab-group"
+                  role="tablist"
+                  aria-label="入库状态"
+                >
+                  {(
+                    [
+                      ["all", "全部"],
+                      ["in_transit", "在途"],
+                      ["received", "已入库"],
+                      ["cancelled", "已作废"],
+                      ["sold", "已售"],
+                    ] as const
+                  ).map(([status, label]) => (
+                    <button
+                      type="button"
+                      role="tab"
+                      key={status}
+                      aria-selected={(filters.status || "all") === status}
+                      className={
+                        (filters.status || "all") === status ? "on" : ""
+                      }
+                      onClick={() => {
+                        setFilterInput((value) => ({ ...value, status }));
+                        setFilters((value) => ({ ...value, status }));
+                        setPage(1);
+                        setSelectedIds(new Set());
+                      }}
+                    >
+                      {label +
+                        (allRowsQuery.data
+                          ? " " +
+                            allRowsQuery.data.filter((row: any) =>
+                              status === "all"
+                                ? true
+                                : status === "sold"
+                                  ? row.status !== "cancelled" &&
+                                    Number(row.linkedSalesOrderCount || 0) > 0
+                                  : row.status === status,
+                            ).length
+                          : "")}
+                    </button>
+                  ))}
+                </div>
+                <div ref={paymentOverviewWrapRef} className="i2-tabs-paid-wrap">
                   <button
+                    ref={paymentOverviewTriggerRef}
                     type="button"
-                    role="tab"
-                    key={status}
-                    aria-selected={(filters.status || "all") === status}
-                    className={(filters.status || "all") === status ? "on" : ""}
-                    onClick={() => {
-                      setFilterInput((value) => ({ ...value, status }));
-                      setFilters((value) => ({ ...value, status }));
-                      setPage(1);
-                      setSelectedIds(new Set());
-                    }}
+                    className="i2-tabs-paid-btn"
+                    aria-haspopup="dialog"
+                    aria-controls="inbound-payment-overview"
+                    aria-expanded={paymentOverviewOpen}
+                    onClick={() => setPaymentOverviewOpen((value) => !value)}
                   >
-                    {label +
-                      (allRowsQuery.data
-                        ? " " +
-                          allRowsQuery.data.filter(
-                            (row) => status === "all" || row.status === status,
-                          ).length
-                        : "")}
+                    <span>当前已付</span>
+                    <strong>
+                      {isLoading
+                        ? "—"
+                        : __i2_money(filteredPaidSummary.totalCents)}
+                    </strong>
                   </button>
-                ))}
+                  {paymentOverviewOpen && (
+                    <div
+                      ref={paymentOverviewPopoverRef}
+                      id="inbound-payment-overview"
+                      className="inbound-overview-popover i2-tabs-paid-popover"
+                      role="dialog"
+                      aria-label="当前筛选已付款项明细"
+                      tabIndex={-1}
+                    >
+                      <div>
+                        <span>当前筛选</span>
+                        <strong>{filteredPaidSummary.orderCount} 单</strong>
+                      </div>
+                      <div>
+                        <span>在途已付</span>
+                        <strong>
+                          {__i2_money(filteredPaidSummary.inTransitCents)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>已入库已付</span>
+                        <strong>
+                          {__i2_money(filteredPaidSummary.receivedCents)}
+                        </strong>
+                      </div>
+                      {filteredPaidSummary.cancelledCents > BigInt(0) && (
+                        <div>
+                          <span>作废待退款</span>
+                          <strong>
+                            {__i2_money(filteredPaidSummary.cancelledCents)}
+                          </strong>
+                        </div>
+                      )}
+                      <div className="i2-paid-pop-divider">
+                        <span>全库累计已付</span>
+                        <strong>
+                          {overview
+                            ? `¥${formatInboundMoney(overview.totalPaidAmount)}`
+                            : "—"}
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
               <Button
                 type="button"
@@ -1625,70 +1719,6 @@ export default function InboundManagement() {
             </div>
           )}
         </AdminFilterBar>
-        <div className="inbound-statistics" aria-label="采购统计">
-          <div ref={paymentOverviewWrapRef} className="relative">
-            <button
-              ref={paymentOverviewTriggerRef}
-              type="button"
-              className="inbound-overview-button"
-              aria-haspopup="dialog"
-              aria-controls="inbound-payment-overview"
-              aria-expanded={paymentOverviewOpen}
-              onClick={() => setPaymentOverviewOpen((value) => !value)}
-            >
-              <span>已付款项</span>
-              <strong>
-                {overview
-                  ? `¥${formatInboundMoney(overview.totalPaidAmount)}`
-                  : "—"}
-              </strong>
-            </button>
-            {paymentOverviewOpen && (
-              <div
-                ref={paymentOverviewPopoverRef}
-                id="inbound-payment-overview"
-                className="inbound-overview-popover"
-                role="dialog"
-                aria-label="已付款项明细"
-                tabIndex={-1}
-              >
-                <div>
-                  <span>在途已付</span>
-                  <strong>
-                    ¥
-                    {overview
-                      ? formatInboundMoney(overview.inTransitPaidAmount)
-                      : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <span>已入库已付</span>
-                  <strong>
-                    ¥
-                    {overview
-                      ? formatInboundMoney(overview.receivedPaidAmount)
-                      : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <span>作废待退款</span>
-                  <strong>
-                    ¥
-                    {overview
-                      ? formatInboundMoney(overview.cancelledPaidAmount)
-                      : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <span>付款未登记</span>
-                  <strong>
-                    {overview ? `${overview.untrackedCount} 单` : "—"}
-                  </strong>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
 
         {batchMode && (
           <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#b9d2e8] bg-[#f5f9fd] px-3 py-2 text-xs text-[#12324a]">
