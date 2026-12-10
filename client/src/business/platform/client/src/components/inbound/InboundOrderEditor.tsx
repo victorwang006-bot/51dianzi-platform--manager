@@ -9,6 +9,13 @@ import { MAX_INBOUND_QTY } from "../../../../shared/inboundPayment";
 import { selectedProcurementBuyer } from "./procurementBuyerSelection";
 import { stableInboundDocuments } from "./inboundDocumentDraft";
 import { InboundDocuments } from "./InboundDocuments";
+import { CustomerCreateForm } from "../customers/CustomerCreateForm";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "../ui/dialog";
 import {
   currentYear,
   emptyForm,
@@ -115,6 +122,233 @@ function __i2_Part(props: any) {
     </div>
   );
 }
+function __i2_SupplierPicker(props: {
+  enabled: boolean;
+  onSelect: (item: any) => void;
+  onQuickCreate: (keyword: string) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = React.useState("");
+  const [keyword, setKeyword] = React.useState("");
+  const [range, setRange] = React.useState<"current_team" | "enterprise">("current_team");
+  const [page, setPage] = React.useState(1);
+  const context = trpc.customer.context.useQuery(undefined, {
+    enabled: props.enabled,
+    staleTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+  });
+  const contextReady =
+    props.enabled &&
+    context.isSuccess &&
+    !context.isFetching &&
+    !context.isError &&
+    !context.isPlaceholderData &&
+    context.isFetchedAfterMount !== false;
+  const defaults = context.data?.salesOrderPicker;
+  const rangeAllowed = range !== "enterprise" || context.data?.canReadEnterprise === true;
+  const searchReady = Boolean(contextReady && defaults && rangeAllowed && keyword && draft.trim() === keyword);
+  const query = trpc.customer.list.useQuery(
+    {
+      keyword,
+      scope: "mine",
+      salesOrderPicker: range,
+      archived: false,
+      due: "all",
+      page,
+      pageSize: 10,
+      expectedActorUserId: context.data?.actorUserId,
+    },
+    {
+      enabled: props.enabled && searchReady,
+      staleTime: 0,
+      retry: false,
+      placeholderData: undefined,
+      refetchOnMount: "always",
+    },
+  );
+  const rows =
+    searchReady &&
+    query.isSuccess &&
+    !query.isFetching &&
+    !query.isError &&
+    !query.isPlaceholderData &&
+    query.isFetchedAfterMount !== false
+      ? (query.data?.items ?? [])
+      : [];
+  const search = () => {
+    const term = draft.trim();
+    if (!term || !contextReady || !defaults || !rangeAllowed) return;
+    if (term === keyword && page === 1) void query.refetch();
+    setKeyword(term);
+    setPage(1);
+  };
+  const switchRange = (next: "current_team" | "enterprise") => {
+    if (next === "enterprise" && !context.data?.canReadEnterprise) return;
+    setRange(next);
+    setDraft("");
+    setKeyword("");
+    setPage(1);
+  };
+  const defaultLabel = defaults?.scope === "team" ? defaults.teamName || "当前团队" : "本人";
+  return (
+    <div className="i2-supplier-picker">
+      <div className="i2-supplier-toolbar">
+        <label className="i2-supplier-range">
+          <span>范围</span>
+          <select
+            className="crm-input"
+            aria-label="供应商搜索范围"
+            value={range}
+            disabled={!contextReady || !defaults}
+            onChange={ev => switchRange(ev.target.value === "enterprise" ? "enterprise" : "current_team")}
+          >
+            <option value="current_team">{defaultLabel}</option>
+            {context.data?.canReadEnterprise && <option value="enterprise">全企业</option>}
+          </select>
+        </label>
+        <input
+          className="crm-input i2-supplier-search"
+          aria-label="搜索系统供应商"
+          placeholder="输入供应商名称、联系人或电话后搜索"
+          value={draft}
+          onChange={ev => setDraft(ev.target.value)}
+          onKeyDown={ev => {
+            if (ev.key === "Enter") {
+              ev.preventDefault();
+              search();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="crm-btn"
+          disabled={!draft.trim() || !contextReady || !defaults || !rangeAllowed}
+          onClick={search}
+        >
+          搜索
+        </button>
+        <button
+          type="button"
+          className="crm-btn"
+          disabled={!props.enabled}
+          onClick={() => props.onQuickCreate(draft.trim())}
+        >
+          录入
+        </button>
+        <button type="button" className="crm-btn" onClick={props.onClose}>
+          收起
+        </button>
+      </div>
+      <div className="i2-supplier-table-wrap">
+        <table className="i2-supplier-table" aria-label="系统供应商列表">
+          <thead>
+            <tr>
+              <th>供应商名称</th>
+              <th>联系人 / 联系方式</th>
+              <th>负责人 / 团队</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {context.isError || (searchReady && query.isError) ? (
+              <tr>
+                <td colSpan={4} role="alert">
+                  {context.error?.message || query.error?.message || "供应商读取失败"}{" "}
+                  <button
+                    type="button"
+                    className="crm-btn"
+                    onClick={() => {
+                      if (context.isError) void context.refetch();
+                      else if (searchReady) void query.refetch();
+                    }}
+                  >
+                    重试
+                  </button>
+                </td>
+              </tr>
+            ) : context.isFetching || (searchReady && query.isFetching) ? (
+              <tr>
+                <td colSpan={4}>正在检索供应商…</td>
+              </tr>
+            ) : contextReady && !defaults ? (
+              <tr>
+                <td colSpan={4} role="alert">
+                  供应商范围暂不可用，请刷新重试。
+                </td>
+              </tr>
+            ) : !searchReady ? (
+              <tr>
+                <td colSpan={4} className="i2-supplier-muted">
+                  输入关键词搜索系统内供应商，或点击右上角“录入”新增
+                </td>
+              </tr>
+            ) : !rows.length ? (
+              <tr>
+                <td colSpan={4}>
+                  <span>当前范围无匹配供应商</span>
+                  <button
+                    type="button"
+                    className="crm-btn"
+                    style={{ marginLeft: 10 }}
+                    onClick={() => props.onQuickCreate(keyword || draft.trim())}
+                  >
+                    录入{keyword ? `“${keyword}”` : "供应商"}
+                  </button>
+                </td>
+              </tr>
+            ) : (
+              rows.map((item: any) => (
+                <tr key={item.id}>
+                  <td>{item.name}</td>
+                  <td>
+                    {item.contactName || "—"}
+                    {item.phone ? <div className="i2-supplier-sub">{item.phone}</div> : null}
+                  </td>
+                  <td>
+                    {item.assignedName || "—"}
+                    <div className="i2-supplier-sub">{item.pickerProvenance?.teamName || "—"}</div>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="crm-btn"
+                      disabled={Boolean(item.archivedAt)}
+                      onClick={() => {
+                        if (searchReady && !item.archivedAt) props.onSelect(item);
+                      }}
+                    >
+                      选择
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="i2-supplier-pager">
+        <button
+          type="button"
+          className="crm-btn"
+          disabled={!searchReady || page <= 1 || query.isFetching}
+          onClick={() => setPage(p => p - 1)}
+        >
+          上一页
+        </button>
+        <span>{page}</span>
+        <button
+          type="button"
+          className="crm-btn"
+          disabled={!searchReady || page * 10 >= (query.data?.total ?? 0) || query.isFetching}
+          onClick={() => setPage(p => p + 1)}
+        >
+          下一页
+        </button>
+      </div>
+    </div>
+  );
+}
 export function InboundOrderEditor(props: any) {
   const { form, setForm, row, draft, buyerScope, buyerError } = props;
   const editing = !!row,
@@ -160,6 +394,9 @@ export function InboundOrderEditor(props: any) {
   const [more, setMore] = React.useState<any>({});
   const [expanded, setExpanded] = React.useState<any>(false);
   const [historyOpen, setHistoryOpen] = React.useState<any>(false);
+  const [supplierPickerOpen, setSupplierPickerOpen] = React.useState<any>(false);
+  const [supplierCreateOpen, setSupplierCreateOpen] = React.useState<any>(false);
+  const [supplierCreateSeed, setSupplierCreateSeed] = React.useState<any>("");
   const [importOpen, setImportOpen] = React.useState<any>(false);
   const [confirmOpen, setConfirmOpen] = React.useState<any>(false);
   const [reason, setReason] = React.useState<any>("");
@@ -350,7 +587,7 @@ export function InboundOrderEditor(props: any) {
       return fail("业务身份尚未核验，请稍后重试。");
     if (draft.isBlocked())
       return fail("请等待附件上传完成，并重试或删除失败附件。");
-    if (!form.supplierName.trim()) return fail("请输入供应商名称。");
+    if (!form.supplierName.trim()) return fail("请从系统中选择或录入供应商。");
     if (!validInboundDate(form.inboundDate))
       return fail("请选择有效的入库或预计到货日期。");
     if (!editing && !selectedProcurementBuyer(buyerScope, form.buyerUserId)!)
@@ -763,6 +1000,7 @@ export function InboundOrderEditor(props: any) {
   React.useEffect(() => {
     const key = (ev: any) => {
       if (ev.key === "Escape") {
+        if (supplierCreateOpen) return;
         if (confirmOpen) setConfirmOpen(false);
         else if (historyOpen) setHistoryOpen(false);
         else close();
@@ -770,7 +1008,7 @@ export function InboundOrderEditor(props: any) {
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [busy, confirmOpen, historyOpen, uncertain]);
+  }, [busy, confirmOpen, historyOpen, supplierCreateOpen, uncertain]);
   const h = (key: any, label: any, options: any = {}) => (
     <label className="i2-field">
       <span>
@@ -942,12 +1180,38 @@ export function InboundOrderEditor(props: any) {
             <main>
               {card(
                 "供应商与单据",
+                <>
                 <div className="i2-fields">
-                  {h("supplierName", "供应商名称", {
-                    required: true,
-                    maxLength: 128,
-                    disabled: locked,
-                  })}
+                  <div className="i2-field">
+                    <span>
+                      供应商名称<em>*</em>
+                    </span>
+                    <div
+                      className={"crm-input i2-input i2-supplier-trigger" + (locked ? " is-disabled" : "")}
+                      role="button"
+                      tabIndex={locked ? -1 : 0}
+                      aria-label="选择供应商"
+                      title={form.supplierName || "请从系统中选择供应商"}
+                      onClick={() => {
+                        if (!locked) setSupplierPickerOpen((v: boolean) => !v);
+                      }}
+                      onKeyDown={(ev: any) => {
+                        if (!locked && (ev.key === "Enter" || ev.key === " ")) {
+                          ev.preventDefault();
+                          setSupplierPickerOpen((v: boolean) => !v);
+                        }
+                      }}
+                    >
+                      <span className={form.supplierName ? "i2-supplier-val" : "i2-supplier-placeholder"}>
+                        {form.supplierName || "请选择供应商"}
+                      </span>
+                      {!locked && (
+                        <span className="i2-supplier-action">
+                          {form.supplierName ? "更换" : "选择"}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                   {h("supplierContact", "供应商联系人", {
                     maxLength: 64,
                     disabled: locked,
@@ -1011,7 +1275,27 @@ export function InboundOrderEditor(props: any) {
                       <button onClick={props.retryBuyers}>重新获取</button>
                     </p>
                   )}
-                </div>,
+                </div>
+                {supplierPickerOpen && !locked && (
+                  <__i2_SupplierPicker
+                    enabled={props.enabled && !locked}
+                    onClose={() => setSupplierPickerOpen(false)}
+                    onQuickCreate={kw => {
+                      setSupplierCreateSeed(kw);
+                      setSupplierCreateOpen(true);
+                    }}
+                    onSelect={item => {
+                      setForm((f: any) => ({
+                        ...f,
+                        supplierName: item.name || "",
+                        supplierContact: item.contactName || "",
+                        supplierPhone: item.phone || "",
+                      }));
+                      setSupplierPickerOpen(false);
+                    }}
+                  />
+                )}
+                </>,
               )}
               {card(
                 "采购物料",
@@ -1862,6 +2146,68 @@ export function InboundOrderEditor(props: any) {
           </div>
         </div>
       )}
+      {supplierCreateOpen ? (
+        <Dialog
+          open={true}
+          onOpenChange={(v: any) => {
+            if (!v) setSupplierCreateOpen(false);
+          }}
+        >
+          <DialogContent
+            className="i2-supplier-create-modal w-[min(960px,95vw)] !max-w-[960px] max-h-[90vh] p-0 overflow-hidden flex flex-col gap-0"
+            showCloseButton={false}
+            onPointerDownOutside={(e: any) => e.preventDefault()}
+          >
+            <div className="i2-supplier-create-head">
+              <DialogHeader>
+                <DialogTitle>录入供应商</DialogTitle>
+              </DialogHeader>
+              <button
+                type="button"
+                aria-label="关闭录入供应商弹窗"
+                className="i2-x"
+                onClick={() => setSupplierCreateOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="i2-supplier-create-body">
+              <CustomerCreateForm
+                initialName={supplierCreateSeed}
+                showSaveAndContinue={false}
+                onCollapse={() => setSupplierCreateOpen(false)}
+                onDiscarded={() => setSupplierCreateOpen(false)}
+                onStateChange={() => {}}
+                onSaved={({ id, name }) => {
+                  const nextName = (name || supplierCreateSeed || "").trim();
+                  setForm((f: any) => ({
+                    ...f,
+                    supplierName: nextName || f.supplierName,
+                  }));
+                  setSupplierCreateOpen(false);
+                  setSupplierPickerOpen(false);
+                  setSupplierCreateSeed("");
+                  void utils.customer?.list?.invalidate?.();
+                  if (id && utils.customer?.get?.fetch) {
+                    void utils.customer.get
+                      .fetch({ id })
+                      .then((detail: any) => {
+                        const c = detail?.customer;
+                        if (!c) return;
+                        setForm((f: any) => ({
+                          ...f,
+                          supplierContact: c.contactName || f.supplierContact,
+                          supplierPhone: c.phone || f.supplierPhone,
+                        }));
+                      })
+                      .catch(() => {});
+                  }
+                }}
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </div>
   );
 }
