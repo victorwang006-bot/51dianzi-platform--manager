@@ -846,3 +846,113 @@
     display: none;
   }
 }
+
+
+.__sv2_part_head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.__sv2_part_head small {
+  margin-top: 0 !important;
+  font-size: 11px;
+}
+.__sv2_slip_inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+.__sv2_slip_badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.__sv2_slip_unlinked {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  color: #94a3b8;
+  font-size: 11px;
+}
+.__sv2_slip_editor {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  flex-wrap: wrap;
+}
+.__sv2_items input.__sv2_slip_input {
+  width: 148px !important;
+  min-width: 120px !important;
+  height: 27px !important;
+  padding: 0 7px !important;
+  text-align: left !important;
+  font-size: 12px !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.__sv2_slip_pick_btn {
+  height: 27px !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+}
+.__sv2_inline_lot_picker {
+  margin-top: 6px;
+  padding: 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+.__sv2_lot_picker_list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 170px;
+  overflow: auto;
+}
+.__sv2_lot_opt {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  background: #fff;
+  cursor: pointer;
+}
+.__sv2_lot_opt:hover {
+  border-color: #93c5fd;
+  background: #f0f9ff;
+}
+.__sv2_lot_opt.on {
+  border-color: #185fa5;
+  background: #eff6ff;
+}
+.__sv2_lot_opt_title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.__sv2_lot_opt_title strong {
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.__sv2_lot_opt_right {
+  text-align: right;
+  white-space: nowrap;
+  font-size: 12px;
+}

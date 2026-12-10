@@ -162,6 +162,18 @@ export function __sv2_form(o: any) {
       orderItemId: i.id,
       qty: String(i.orderedQty),
       price: __sv2_trim(i.unitPrice),
+      inboundOrderId:
+        i.inboundOrderId ??
+        (o.companyStockAllocations ?? []).find(
+          (x: any) => x.orderItemId === i.id && x.inboundOrderId != null,
+        )?.inboundOrderId ??
+        null,
+      inboundSlipNo:
+        i.inboundSlipNo ??
+        (o.companyStockAllocations ?? []).find(
+          (x: any) => x.orderItemId === i.id && x.inboundSlipNo,
+        )?.inboundSlipNo ??
+        "",
       allocations: (o.companyStockAllocations ?? [])
         .filter((x: any) => x.orderItemId === i.id)
         .map((x: any) => ({ ...x, qty: String(x.qty - x.releasedQty) })),
@@ -462,6 +474,10 @@ export function __sv2_diffs(o: any, f: any) {
         __sv2_money(old.lines[k]?.price, 4),
         __sv2_money(l.price, 4),
       );
+    const prevSlip = String(old.lines[k]?.inboundSlipNo ?? "").trim();
+    const nextSlip = String(l.inboundSlipNo ?? "").trim();
+    if (prevSlip !== nextSlip)
+      push(prefix + "入库单号", prevSlip || "未关联", nextSlip || "未关联");
   });
   (o.shipments ?? []).forEach((s: any, idx: number) => {
     const nextDate = f.shipmentDates?.[s.id] ?? __sv2_date(s.createdAt);

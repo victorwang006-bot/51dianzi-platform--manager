@@ -439,7 +439,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
           value={keyword}
           maxLength={128}
           onChange={setKeyword}
-          placeholder="订单号、需求号、项目、客户、型号"
+          placeholder="订单号、入库单号、客户、型号"
           onKeyDown={(e: any) => {
             if (e.key === "Enter") {
               setSearch(keyword.trim());
@@ -485,7 +485,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                 {__sv2_money(net)}
               </b>
               <small>
-                已核算 {profitRows.length}/{filtered.length} 行
+                已核算 {profitRows.length}/{filtered.length}
               </small>
             </div>
           </>
@@ -528,7 +528,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
               {[
                 "订单号 / 日期",
                 "客户",
-                "料号 / 品牌",
+                "料号 / 入库单号",
                 "数量 / 单价",
                 "订单金额",
                 ...(showProfit ? ["毛利 / 提成", "净利润"] : []),
@@ -544,10 +544,16 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
           <tbody>
             {filtered.map((o: any) => {
               const d = details[o.id] ?? o,
-                i = d.items?.[0],
-                open = (action: any) =>
-                  setSession({ id: o.id, key: scope + ":" + o.id, action }),
-                cancel = o.status === "cancelled",
+                  i = d.items?.[0],
+                  firstSlip =
+                    i?.inboundSlipNo ||
+                    (d.companyStockAllocations ?? []).find(
+                      (x: any) => x.orderItemId === i?.id && x.inboundSlipNo,
+                    )?.inboundSlipNo ||
+                    "",
+                  open = (action: any) =>
+                    setSession({ id: o.id, key: scope + ":" + o.id, action }),
+                  cancel = o.status === "cancelled",
                 ro = cancel || completed(o),
                 profit = !cancel ? __sv2_orderProfit(d) : null;
               return (
@@ -587,6 +593,11 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                             .join(" · ")
                         : "—"}
                     </small>
+                    {firstSlip ? (
+                      <small>
+                        <span className="__sv2_slip_badge">{firstSlip}</span>
+                      </small>
+                    ) : null}
                   </td>
                   <td className="__sv2_n">
                     {o.orderedQty} 件
@@ -704,7 +715,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                   </td>
                   <td className="__sv2_actions">
                     <button type="button" onClick={() => open("edit")}>
-                      {cancel ? "查看" : completed(o) ? "编辑" : "查看"}
+                      {cancel ? "查看" : "编辑"}
                     </button>
                     {!ro ? (
                       <>
@@ -793,6 +804,8 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
     [lotSearch, setLotSearch] = React.useState<any>(""),
     [lotKeyword, setLotKeyword] = React.useState<any>(""),
     [lotPage, setLotPage] = React.useState<any>(1),
+    [slipPickerIdx, setSlipPickerIdx] = React.useState<any>(null),
+    [slipQuery, setSlipQuery] = React.useState<any>(""),
     [pending, setPending] = React.useState<any>(session.recovery ?? null),
     [busy, setBusy] = React.useState<any>(false),
     [payOpen, setPayOpen] = React.useState<any>(session.action === "payment"),
@@ -912,7 +925,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
   const lots = trpc.crmSalesOrder.companyStockCandidates.useQuery(
     {
       customerId: form.customerId ?? 1,
-      keyword: lotKeyword,
+      keyword: slipPickerIdx !== null ? slipQuery : lotKeyword,
       page: lotPage,
       pageSize: 20,
       ...(!isNew && order?.companyStockAllocations?.length
@@ -927,7 +940,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
       enabled:
         enabled &&
         !!form.customerId &&
-        (form.source === "company_stock" || shipOpen) &&
+        (form.source === "company_stock" || shipOpen || slipPickerIdx !== null) &&
         !readonly,
       retry: false,
       staleTime: 10000,
@@ -1154,6 +1167,8 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
               orderItemId: l.orderItemId,
               orderedQty: Number(l.qty),
               unitPrice: l.price.trim(),
+              inboundOrderId: l.inboundOrderId ?? null,
+              inboundSlipNo: String(l.inboundSlipNo ?? "").trim() || null,
             })),
             expenses: form.expenses.map((e: any) => ({
               title: e.title.trim(),
@@ -1595,7 +1610,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                   {isNew && form.source === "company_stock" ? (
                     <div className="__sv2_lotbar">
                       <__sv2_Input
-                        label="输入料号搜索库存"
+                        label="输入料号或入库单号搜索库存"
                         value={lotSearch}
                         disabled={locked || !form.customerId}
                         onChange={(v: any) => {
@@ -1604,7 +1619,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                           setLotPage(1);
                           setPicker("new");
                         }}
-                        placeholder="输入料号，选择批次自动带出品牌 / DC"
+                        placeholder="输入料号或入库单号搜索库存"
                       />
                       <__sv2_Button
                         disabled={locked || !form.customerId}
@@ -1639,7 +1654,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                             setLotKeyword(v);
                             setLotPage(1);
                           }}
-                          placeholder="料号 / 品牌 / DC"
+                          placeholder="入库单号 / 料号 / 品牌"
                         />
                       ) : null}
                       {lots.isError ? (
@@ -1658,9 +1673,15 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                             onClick={() => addLot(l)}
                           >
                             <strong>{l.partNumber}</strong>
+                            {l.inboundSlipNo ? (
+                              <span className="__sv2_slip_badge">
+                                {l.inboundSlipNo}
+                              </span>
+                            ) : null}
                             <span>
-                              {l.brand} / DC {l.dc || "—"} / 批次 #{l.lotId} /
-                              入库 #{l.inboundOrderId}
+                              {[l.brand, l.dc ? "DC " + l.dc : ""]
+                                .filter(Boolean)
+                                .join(" · ") || "—"}
                             </span>
                             <b>可售 {l.availableQty}</b>
                           </button>
@@ -1687,7 +1708,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                     <table className="__sv2_table __sv2_items">
                       <thead>
                         <tr>
-                          <th>型号 / 品牌 / 批次</th>
+                          <th>型号 / 入库单号</th>
                           <th>可售</th>
                           <th>已出</th>
                           <th>销售数量</th>
@@ -1706,26 +1727,181 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                             return (
                               <tr key={l.orderItemId ?? k}>
                                 <td>
-                                  <strong>{l.partNumber}</strong>
-                                  <small>
-                                    {[l.brand, l.pkg, l.dc ? "DC " + l.dc : ""]
-                                      .filter(Boolean)
-                                      .join(" / ")}
-                                  </small>
+                                  <div className="__sv2_part_head">
+                                    <strong>{l.partNumber}</strong>
+                                    <small>
+                                      {[l.brand, l.pkg, l.dc]
+                                        .filter(Boolean)
+                                        .join(" · ")}
+                                    </small>
+                                  </div>
+                                  {!isNew ? (
+                                    !locked ? (
+                                      <>
+                                        <div className="__sv2_slip_editor">
+                                          <input
+                                            className="crm-input __sv2_slip_input"
+                                            aria-label={
+                                              "第" + (k + 1) + "行入库单号"
+                                            }
+                                            maxLength={64}
+                                            value={l.inboundSlipNo ?? ""}
+                                            placeholder="输入或选择入库单号"
+                                            onFocus={() => {
+                                              setSlipPickerIdx(k);
+                                              setSlipQuery(
+                                                l.inboundSlipNo ||
+                                                  l.partNumber ||
+                                                  "",
+                                              );
+                                            }}
+                                            onChange={(e: any) => {
+                                              const v = e.target.value;
+                                              setSlipPickerIdx(k);
+                                              setSlipQuery(v);
+                                              const trimmed = v.trim();
+                                              const cands = [
+                                                ...(lots.data?.inboundMatches ??
+                                                  []),
+                                                ...(lots.data?.items ?? []).map(
+                                                  (it: any) => ({
+                                                    inboundOrderId:
+                                                      it.inboundOrderId,
+                                                    slipNo: it.inboundSlipNo,
+                                                    partNumber: it.partNumber,
+                                                  }),
+                                                ),
+                                              ];
+                                              const exact = trimmed
+                                                ? cands.find(
+                                                    (c: any) =>
+                                                      String(
+                                                        c.slipNo ?? "",
+                                                      ).toLowerCase() ===
+                                                      trimmed.toLowerCase(),
+                                                  )
+                                                : null;
+                                              changeLine(k, {
+                                                inboundSlipNo: v,
+                                                inboundOrderId: exact
+                                                  ? exact.inboundOrderId
+                                                  : null,
+                                              });
+                                            }}
+                                          />
+                                          <button
+                                            type="button"
+                                            className="__sv2_btn __sv2_slip_pick_btn"
+                                            onClick={() => {
+                                              if (slipPickerIdx === k) {
+                                                setSlipPickerIdx(null);
+                                              } else {
+                                                setSlipPickerIdx(k);
+                                                setSlipQuery("");
+                                              }
+                                            }}
+                                          >
+                                            {slipPickerIdx === k
+                                              ? "收起"
+                                              : "选择"}
+                                          </button>
+                                        </div>
+                                        {slipPickerIdx === k ? (
+                                          <div className="__sv2_inline_lot_picker">
+                                            {lots.isFetching ? (
+                                              <small className="__sv2_muted">
+                                                查询入库单…
+                                              </small>
+                                            ) : (
+                                              <div className="__sv2_lot_picker_list">
+                                                {(
+                                                  lots.data?.inboundMatches ??
+                                                  []
+                                                ).length ? (
+                                                  (
+                                                    lots.data?.inboundMatches ??
+                                                    []
+                                                  ).map((m: any) => (
+                                                    <button
+                                                      type="button"
+                                                      key={m.inboundOrderId}
+                                                      className={
+                                                        "__sv2_lot_opt" +
+                                                        (l.inboundSlipNo ===
+                                                        m.slipNo
+                                                          ? " on"
+                                                          : "")
+                                                      }
+                                                      onClick={() => {
+                                                        changeLine(k, {
+                                                          inboundOrderId:
+                                                            m.inboundOrderId,
+                                                          inboundSlipNo:
+                                                            m.slipNo,
+                                                        });
+                                                        setSlipPickerIdx(null);
+                                                      }}
+                                                    >
+                                                      <div>
+                                                        <div className="__sv2_lot_opt_title">
+                                                          <strong>
+                                                            {m.slipNo}
+                                                          </strong>
+                                                        </div>
+                                                        <small>
+                                                          {[
+                                                            m.partNumber,
+                                                            m.brand,
+                                                          ]
+                                                            .filter(Boolean)
+                                                            .join(" · ")}
+                                                        </small>
+                                                      </div>
+                                                      <div className="__sv2_lot_opt_right">
+                                                        <b>
+                                                          余 {m.availableQty}
+                                                        </b>
+                                                      </div>
+                                                    </button>
+                                                  ))
+                                                ) : (
+                                                  <small className="__sv2_muted">
+                                                    暂无匹配入库单，可直接输入单号保存
+                                                  </small>
+                                                )}
+                                              </div>
+                                            )}
+                                          </div>
+                                        ) : null}
+                                      </>
+                                    ) : (
+                                      <div className="__sv2_slip_inline">
+                                        {l.inboundSlipNo ? (
+                                          <span className="__sv2_slip_badge">
+                                            {l.inboundSlipNo}
+                                          </span>
+                                        ) : (
+                                          <span className="__sv2_slip_unlinked">
+                                            未关联
+                                          </span>
+                                        )}
+                                      </div>
+                                    )
+                                  ) : null}
                                   {(l.allocations ?? []).map(
                                     (x: any, j: any) => (
                                       <div
                                         className="__sv2_allocation"
                                         key={x.lotId}
                                       >
-                                        <small>
-                                          批次 #{x.lotId}
-                                          {isNew
-                                            ? " · 可售 " + x.availableQty
-                                            : " · 预留 " + (x.reservedQty ?? 0)}
-                                        </small>
                                         {isNew ? (
                                           <>
+                                            {x.inboundSlipNo ? (
+                                              <span className="__sv2_slip_badge">
+                                                {x.inboundSlipNo}
+                                              </span>
+                                            ) : null}
+                                            <small>余 {x.availableQty}</small>
                                             <__sv2_Input
                                               label={
                                                 "第" +
@@ -1763,7 +1939,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                                                 })
                                               }
                                             >
-                                              移除批次
+                                              移除
                                             </button>
                                           </>
                                         ) : null}
@@ -1772,10 +1948,9 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                                   )}
                                   {cost != null ? (
                                     <small className="__sv2_blue">
-                                      单件成本（含采购费用）
-                                      {__sv2_money(cost, 4)}
+                                      成本 {__sv2_money(cost, 4)}
                                       {priceValid
-                                        ? " · 单件差价 " +
+                                        ? " · 差价 " +
                                           __sv2_money(
                                             __sv2_micro(l.price) -
                                               __sv2_micro(cost),
@@ -1796,7 +1971,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                                         setLotPage(1);
                                       }}
                                     >
-                                      ＋ 分配更多同物料批次
+                                      ＋ 加批次
                                     </button>
                                   ) : null}
                                 </td>
@@ -1966,7 +2141,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                 />
                 {preview.isError ? (
                   <small className="__sv2_muted">
-                    利润预估暂不可用，保存后以服务器结果为准。
+                    利润以保存后为准
                   </small>
                 ) : null}
                 <section className="aui-data-panel __sv2_card">
