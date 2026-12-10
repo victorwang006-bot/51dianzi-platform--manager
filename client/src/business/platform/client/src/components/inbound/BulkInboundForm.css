@@ -1,0 +1,6 @@
+.inbound-bulk-layout { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+.inbound-bulk-main { min-width: 0; }
+.inbound-bulk-summary { width: 260px; position: sticky; top: 0; }
+.inbound-bulk-package-table th:nth-child(2), .inbound-bulk-package-table td:nth-child(2) { min-width: 280px; }
+.inbound-bulk-package-table td:nth-child(2) input { min-width: 268px; }
+@media (max-width: 900px) { .inbound-bulk-layout { grid-template-columns: minmax(0, 1fr); } .inbound-bulk-summary { width: 100%; position: static; } }

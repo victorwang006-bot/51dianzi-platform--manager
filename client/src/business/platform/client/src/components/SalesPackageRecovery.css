@@ -1,0 +1,5 @@
+.sales-package-recovery .sales-package-pool { margin-top: 12px; border-top: 1px solid #e3e8ef; padding-top: 10px; }
+.sales-package-pool-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 12px; color: #475569; }
+.sales-package-pool-heading span { color: #1b7f4b; }
+.sales-package-progress { height: 8px; margin: 8px 0; border-radius: 4px; background: #e8eef5; overflow: hidden; }
+.sales-package-progress i { display: block; height: 100%; border-radius: inherit; background: #185fa5; }

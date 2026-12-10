@@ -1004,6 +1004,7 @@ const importInventoryBusinessRouter = router({
 });
 
 const inboundBusinessRouter = router({
+  updatePackageTotal: businessMutation("inbound.updatePackageTotal", "inventory"),
   revise: businessMutation("inbound.revise", "inventory"),
   costs: businessQuery("inbound.costs", "inventory"),
   history: businessQuery("inbound.history", "inventory"),

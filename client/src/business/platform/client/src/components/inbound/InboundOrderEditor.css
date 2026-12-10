@@ -876,3 +876,10 @@
   flex: 1 1 auto;
   background: #f8fafc;
 }
+
+.inb2 .i2-package-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px; padding-bottom: 10px; }
+.inb2 .i2-package-controls .i2-field { min-width: 170px; }
+.inb2 .i2-package-controls .i2-note { flex-basis: 100%; margin-top: 0; }
+.inb2 .i2-package-items .i2-part .i2-input { min-width: 180px; }
+.inb2 .i2-tax { flex-wrap: wrap; justify-content: flex-end; }
+.inb2 .i2-title:has(.i2-tax) { flex-wrap: wrap; }

@@ -47,11 +47,14 @@ export const inboundBulkCreateSchema=z.object({
   unitCostBasis:z.enum(INBOUND_PRICE_BASES),
   taxRate:z.number().min(0).max(MAX_INBOUND_TAX_RATE).multipleOf(0.1),
   acceptMissingPrices:z.boolean().default(false),
+  pricingMode:z.enum(["unit","package"]).optional().default("unit"),
+  packageTotalCost:z.number().positive("请填写大于 0 的整批打包总价").max(MAX_INBOUND_UNIT_COST).optional(),
   documents:inboundDocumentsSchema.optional(),
   rows:z.array(inboundBulkRowSchema).min(1,"请录入物料").max(INBOUND_BULK_MAX_ROWS,`每批最多${INBOUND_BULK_MAX_ROWS}行`),
 }).superRefine((value,ctx)=>{
   const missing=value.rows.filter(r=>r.unitCost===null);
-  if(missing.length&&!value.acceptMissingPrices)ctx.addIssue({code:z.ZodIssueCode.custom,path:["acceptMissingPrices"],message:`有${missing.length}条物料未填写价格，请确认按0元录入`});
+  if(value.pricingMode==="package"&&value.packageTotalCost==null)ctx.addIssue({code:z.ZodIssueCode.custom,path:["packageTotalCost"],message:"请填写大于 0 的整批打包总价"});
+  if(value.pricingMode!=="package"&&missing.length&&!value.acceptMissingPrices)ctx.addIssue({code:z.ZodIssueCode.custom,path:["acceptMissingPrices"],message:`有${missing.length}条物料未填写价格，请确认按0元录入`});
   const seen=new Set<number>();value.rows.forEach((row,index)=>{
     if(seen.has(row.sourceRow))ctx.addIssue({code:z.ZodIssueCode.custom,path:["rows",index,"sourceRow"],message:"行号重复"});seen.add(row.sourceRow);
     if(value.status==="received"&&!row.location)ctx.addIssue({code:z.ZodIssueCode.custom,path:["rows",index,"location"],message:"请填仓位"});
@@ -59,4 +62,4 @@ export const inboundBulkCreateSchema=z.object({
 });
 export type InboundBulkRow=z.infer<typeof inboundBulkRowSchema>;
 export type InboundBulkCreateInput=z.infer<typeof inboundBulkCreateSchema>;
-export type InboundBulkCreateResult={success:true;replayed:boolean;batchId:number;count:number;missingPriceCount:number;items:{sourceRow:number;id:number;slipNo:string;status:"in_transit"|"received"}[]};
+export type InboundBulkCreateResult={success:true;replayed:boolean;batchId:number;count:number;missingPriceCount:number;packagePoolId?:number;packagePoolCode?:string;items:{sourceRow:number;id:number;slipNo:string;status:"in_transit"|"received"}[]};

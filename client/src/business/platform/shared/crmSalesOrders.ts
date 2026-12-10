@@ -1,3 +1,4 @@
+import type { SalesOrderPackageRecoverySummary } from "./inboundPackagePricing";
 import { z } from "zod";
 import type { calculateSalesProfit } from "./salesProfit";
 
@@ -528,7 +529,7 @@ type ConfirmedTaxProfitResult = ReturnType<typeof calculateSalesProfit>;
 export type CompanyStockSalesProfitResult = Omit<ConfirmedTaxProfitResult, "profitBreakdown"> & {
   profitBreakdown: Omit<ConfirmedTaxProfitResult["profitBreakdown"], "salesTaxMode"> & { salesTaxMode: SalesTaxMode | null };
 };
-export type SalesProfitBreakdown = CompanyStockSalesProfitResult["profitBreakdown"];
+export type SalesProfitBreakdown = CompanyStockSalesProfitResult["profitBreakdown"] & { packageRecovery?: SalesOrderPackageRecoverySummary };
 export type SalesCommissionPreview = CompanyStockSalesProfitResult["commissionPreview"];
 
 export function canonicalCompanyStockCreatePayload(input: SalesOrderCompanyStockCreateInput | SalesOrderCompanyStockPreviewInput) {

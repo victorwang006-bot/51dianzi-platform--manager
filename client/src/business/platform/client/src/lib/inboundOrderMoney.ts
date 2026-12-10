@@ -65,6 +65,7 @@ export function __i2_error(error: any) {
       const names: Record<string, string> = {
         qty: "数量",
         unitCost: "单价",
+        packageTotalCost: "打包总价",
         taxRate: "税率",
         costs: "采购费用",
         amount: "金额",
@@ -180,11 +181,15 @@ export function __i2_historyDiff(event: any, moneyVisible: any) {
     note: "备注",
     unitCostTaxIncluded: "含税单价",
     costTotal: "采购总成本",
+    packageTotalCostTaxIncluded: "打包总价（含税）",
+    packageTotalCostTaxExcluded: "打包总价（未税）",
     unitCostWithFees: "单位成本（含费用）",
     supplierFeeTotal: "供应商费用",
   };
   const amounts = [
     "unitCostTaxIncluded",
+    "packageTotalCostTaxIncluded",
+    "packageTotalCostTaxExcluded",
     "costTotal",
     "unitCostWithFees",
     "supplierFeeTotal",

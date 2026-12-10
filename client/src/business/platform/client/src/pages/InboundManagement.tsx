@@ -5,6 +5,7 @@ import {
   uppercasePartNumber,
   type InboundPhoto,
 } from "../lib/inboundOrderEditorModel";
+import { inboundPackageFormValues } from "../lib/inboundPackagePricing";
 import { InboundOrderEditor } from "../components/inbound/InboundOrderEditor";
 import {
   __i2_fmt,
@@ -145,6 +146,16 @@ type InboundRow = {
   procurementRegion?: string | null;
   priceMissing?: boolean | number;
   bulkBatchId?: number | null;
+  packagePoolId?: number | null;
+  packagePoolCode?: string | null;
+  packagePricingBasis?: string | null;
+  packageTaxRate?: string | number | null;
+  packageTotalCostTaxIncluded?: string | null;
+  packageTotalCostTaxExcluded?: string | null;
+  packagePoolVersion?: number | null;
+  packagePoolItemCount?: number | null;
+  packagePrimaryInboundOrderId?: number | null;
+  isPackagePrimaryRow?: boolean;
   note: string | null;
   receivedAt: Date | null;
   cancelledAt: Date | null;
@@ -956,11 +967,7 @@ export default function InboundManagement() {
       brand: row.brand || "",
       qty: String(row.qty),
       unitCost: row.unitCost != null ? String(Number(row.unitCost)) : "",
-      unitCostBasis:
-        row.unitCostBasis === CNY_TAX_EXCLUDED
-          ? CNY_TAX_EXCLUDED
-          : CNY_TAX_INCLUDED,
-      taxRate: row.taxRate != null ? String(Number(row.taxRate)) : "",
+      ...inboundPackageFormValues(row),
       prodYear: row.prodYear || String(currentYear),
       supplierName: row.supplierName || "",
       supplierContact: row.supplierContact || "",

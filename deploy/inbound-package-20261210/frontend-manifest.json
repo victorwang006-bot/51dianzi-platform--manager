@@ -1,0 +1,71 @@
+{
+  "oldBwpName": "BusinessWorkbenchPage-inbound-supplier-20261210-269237a7e9073260ee531ad2.js",
+  "oldBwpSha256": "269237a7e9073260ee531ad2ccc798021881a526803641a75a8d38ad6be69cd1",
+  "newBwpName": "BusinessWorkbenchPage-inbound-package-20261210-6637f6b438e3c7df0ee48d73.js",
+  "newBwpSha256": "6637f6b438e3c7df0ee48d733b13592c7ff80af78d9f9d6de6d1908cb6eaac9c",
+  "oldHtmlSha256": "0990810d6727ee02ea3d90c7edda50b54d5374fb697dba00e2632e1e40aa9e16",
+  "newHtmlSha256": "ae101bf7307ce45bb5a0e93168d65cee158cf0a2357e142363f6e908d0d4d0b3",
+  "replacedHtmlReferences": 68,
+  "nativePatchRecords": [
+    {
+      "label": "bulk-source-compiled-native",
+      "start": 2482598,
+      "end": 2541909
+    },
+    {
+      "label": "dialog-source-compiled-native",
+      "start": 2590185,
+      "end": 2640265
+    },
+    {
+      "label": "list-edit-pool-hydration",
+      "start": 2680761,
+      "end": 2680761
+    },
+    {
+      "label": "default-form-pricing-fields",
+      "start": 2641316,
+      "end": 2642166
+    },
+    {
+      "label": "money-audit-__i2_error",
+      "start": 2576479,
+      "end": 2577877
+    },
+    {
+      "label": "money-audit-__i2_historyDiff",
+      "start": 2579388,
+      "end": 2580518
+    },
+    {
+      "label": "sales-recovery-component-0",
+      "start": 4121691,
+      "end": 4121691
+    },
+    {
+      "label": "sales-recovery-component-1",
+      "start": 5418435,
+      "end": 5418435
+    },
+    {
+      "label": "sales-package-estimate-freshness-0",
+      "start": 4152478,
+      "end": 4152495
+    },
+    {
+      "label": "sales-package-estimate-freshness-1",
+      "start": 5449222,
+      "end": 5449239
+    },
+    {
+      "label": "sales-details-recovery-call-0",
+      "start": 4185556,
+      "end": 4185556
+    },
+    {
+      "label": "sales-details-recovery-call-1",
+      "start": 5482300,
+      "end": 5482300
+    }
+  ]
+}

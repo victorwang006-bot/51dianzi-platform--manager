@@ -33,6 +33,8 @@ export const emptyForm = () => ({
   brand: "",
   qty: "",
   unitCost: "",
+  pricingMode: "unit" as "unit" | "package",
+  packageTotalCost: "",
   unitCostBasis: CNY_TAX_INCLUDED as InboundPriceBasis,
   taxRate: String(DEFAULT_INBOUND_TAX_RATE),
   prodYear: String(currentYear),

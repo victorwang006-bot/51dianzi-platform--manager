@@ -1,3 +1,4 @@
+import { SalesPackageRecovery } from "../components/SalesPackageRecovery";
 import * as React from "react";
 import { trpc as typedTrpc } from "../../../../api/business-trpc";
 import { useAuth } from "../../../../api/business-auth";
@@ -1123,7 +1124,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
       form.lines.every((l: any) => Number(l.qty) === l.orderedQty) &&
       form.salesTaxMode === order.salesTaxMode,
     financeBase =
-      !isNew && sameQty
+      !isNew && sameQty && !(order?.profitBreakdown?.packageRecovery && diffs.length)
         ? order
         : previewInput &&
             preview.isSuccess &&
@@ -2196,6 +2197,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                   totals={totals}
                   estimated={estimated}
                 />
+                <SalesPackageRecovery recovery={order?.profitBreakdown?.packageRecovery} />
                 {preview.isError ? (
                   <small className="__sv2_muted">
                     利润以保存后为准

@@ -4,6 +4,9 @@ import { trpc } from "../../../../../api/business-trpc";
 import { InboundDocuments } from "./InboundDocuments";
 import { stableInboundDocuments, useInboundDocumentDraft, type AccessInboundDocument, type InboundDocumentReference, type UploadInboundDocument } from "./inboundDocumentDraft";
 import { toast } from "sonner";
+import { inboundEntryFigures, packageTotalError, convertInboundPriceBasis, type InboundEntrySummary, type InboundPricingMode } from "../../lib/inboundPackagePricing";
+import { __i2_money } from "../../lib/inboundOrderMoney";
+import "./BulkInboundForm.css";
 import { attachImportedProcurementBuyer, defaultProcurementBuyer, procurementBuyerDraftError, procurementBuyerOptionLabel, selectedProcurementBuyer, type ProcurementBuyerScope, type ProcurementBuyerDraftRow, type ProcurementBuyerInboundRow } from "./procurementBuyerSelection";
 import {
   INBOUND_BULK_FIELDS,
@@ -47,6 +50,10 @@ type ProcurementBulkCreateInput = Omit<InboundBulkCreateInput, "rows"> & { rows:
 type RequestState = "idle" | "saving" | "uncertain";
 
 type BulkInboundFormProps = {
+  defaultSupplierName?: string;
+  defaultSupplierContact?: string;
+  onSummaryChange?: (summary: InboundEntrySummary) => void;
+  embeddedSummary?: boolean;
   documentOwnerScope?: string;
   documentResponseFence?: string;
   documentEnabled?: boolean;
@@ -119,7 +126,11 @@ function fieldErrorKey(rowKey: string, field: InboundBulkField) {
  * Batch inbound entry content only. It is intentionally rendered inside the
  * existing inbound modal, rather than opening a second page-level dialog.
  */
-export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", documentResponseFence = "", documentEnabled = true, uploadDocument, accessDocument, onAuthorizationError, isCurrentDocumentScope, buyerScope, defaultBuyerUserId = "", buyerError = "", onRetryBuyers, buyerRetrying = false, onSuccess, onCancel, onDirtyChange, onBusyChange }: BulkInboundFormProps) {
+export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierContact = "", onSummaryChange, embeddedSummary = false, documentOwnerScope = "local-bulk-draft", documentResponseFence = "", documentEnabled = true, uploadDocument, accessDocument, onAuthorizationError, isCurrentDocumentScope, buyerScope, defaultBuyerUserId = "", buyerError = "", onRetryBuyers, buyerRetrying = false, onSuccess, onCancel, onDirtyChange, onBusyChange }: BulkInboundFormProps) {
+  const [pricingMode, setPricingMode] = useState<InboundPricingMode>("unit");
+  const [packageTotalCost, setPackageTotalCost] = useState("");
+  const [supplierOverride, setSupplierName] = useState<string | null>(null);
+  const supplierName = supplierOverride ?? defaultSupplierName;
   const [status, setStatus] = useState<InboundStatus>("in_transit");
   const [inboundDate, setInboundDate] = useState(beijingToday);
   const [unitCostBasis, setUnitCostBasis] = useState<InboundPriceBasis>(CNY_TAX_INCLUDED);
@@ -190,7 +201,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
     onBusyChange?.(false);
   }, [onBusyChange, onDirtyChange]);
 
-  const snapshot = () => JSON.stringify({ status, inboundDate, unitCostBasis, taxRate, drafts, buyerScope, batchBuyerId: batchBuyer?.userId ?? null, documents: stableInboundDocuments(documentDraft.documents) });
+  const snapshot = () => JSON.stringify({ pricingMode, packageTotalCost, supplierName, status, inboundDate, unitCostBasis, taxRate, drafts, buyerScope, batchBuyerId: batchBuyer?.userId ?? null, documents: stableInboundDocuments(documentDraft.documents) });
 
   const markChanged = () => {
     if (locked) return false;
@@ -359,6 +370,8 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
     if (!/^\d+(?:\.\d+)?$/.test(taxRate.trim()) || !Number.isFinite(numericTaxRate) || numericTaxRate < 0 || numericTaxRate > 13 || Math.round(numericTaxRate * 10) !== numericTaxRate * 10) {
       return "税率须为 0%–13%，最多 1 位小数";
     }
+    if (pricingMode === "package" && packageTotalError(packageTotalCost)) return packageTotalError(packageTotalCost);
+    if (supplierName.length > 128) return "供应商名称不能超过 128 字";
     if (!drafts.length) return "请先导入数据或新增一行";
     return "";
   };
@@ -375,7 +388,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
     }
     // The shared schema may strip unknown fields during a rolling release;
     // validate all existing fields, then explicitly attach trusted numeric IDs.
-    const normalized = drafts.map(row => ({ ...row, buyerUserId: batchBuyer.userId, operator: batchBuyer.name }));
+    const normalized = drafts.map(row => ({ ...row, unitCost: pricingMode === "package" ? "" : row.unitCost, supplierName: row.supplierName.trim() || supplierName.trim(), supplierContact: row.supplierContact.trim() || defaultSupplierContact, buyerUserId: batchBuyer.userId, operator: batchBuyer.name }));
     const result = validateInboundBulkDraft(normalized as unknown as InboundBulkDraftRow[], status);
     const nextErrors: Record<string, string> = {};
     for (const error of result.errors) nextErrors[fieldErrorKey(error.rowKey, error.field)] = error.message;
@@ -384,7 +397,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
       setFormError(`请修正 ${Object.keys(nextErrors).length} 处数据后再确认录入`);
       return null;
     }
-    return { ...result, missingPriceRows: drafts.filter(row => !row.unitCost.trim()), rows: result.rows.map(row => {
+    return { ...result, missingPriceRows: pricingMode === "package" ? [] : drafts.filter(row => !row.unitCost.trim()), rows: result.rows.map(row => {
       return { ...row, buyerUserId: batchBuyer.userId, operator: batchBuyer.name };
     }) };
   };
@@ -448,6 +461,8 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
       unitCostBasis,
       taxRate: Number(taxRate),
       acceptMissingPrices: false,
+      pricingMode,
+      ...(pricingMode === "package" ? { packageTotalCost: Number(packageTotalCost) } : {}),
       documents: stableInboundDocuments(documentDraft.documents),
       rows: result.rows,
     });
@@ -468,6 +483,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
       unitCostBasis,
       taxRate: Number(taxRate),
       acceptMissingPrices: true,
+      pricingMode: "unit",
       documents: stableInboundDocuments(documentDraft.documents),
       rows: confirmation.rows,
     });
@@ -496,8 +512,22 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
     setter(value);
   };
 
+  const visibleFields = INBOUND_BULK_FIELDS.filter(field => field.key !== "operator" && !(pricingMode === "package" && field.key === "unitCost") && (showOptionalColumns || PRIORITY_FIELDS.has(field.key)));
+  const summary = useMemo(() => inboundEntryFigures(drafts.map(row => ({ ...row, qty: row.qty.replace(/,/g, ""), unitCost: row.unitCost.replace(/,/g, "") })), unitCostBasis, taxRate, [], pricingMode, packageTotalCost), [drafts, unitCostBasis, taxRate, pricingMode, packageTotalCost]);
+  useEffect(() => { onSummaryChange?.(summary); }, [summary, onSummaryChange]);
+  const switchBasis = (value: InboundPriceBasis) => {
+    if (value === unitCostBasis || !markChanged()) return;
+    if (pricingMode === "package" && packageTotalCost.trim()) {
+      const converted = convertInboundPriceBasis(packageTotalCost, value, taxRate);
+      if (converted == null) { setFormError("请先填写有效总价和税率"); return; }
+      setPackageTotalCost(converted);
+    }
+    setUnitCostBasis(value);
+  };
+
   return (
-    <section className="erp-ui space-y-3" data-testid="inbound-bulk-form" aria-label="批量入库">
+    <section className="erp-ui inbound-bulk-layout" data-testid="inbound-bulk-form" aria-label="批量入库">
+      <div className="inbound-bulk-main space-y-3">
       {buyerError && <ErpHelperText tone="danger">{buyerError}{onRetryBuyers && <> <button type="button" className="text-[#185FA5]" disabled={locked || buyerRetrying} onClick={onRetryBuyers}>重新获取</button></>}</ErpHelperText>}
       <div data-bulk-step="导入明细" className="inbound-entry-card">
         <div className="inbound-entry-card-title">1. 导入明细</div>
@@ -524,6 +554,16 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
       <div data-bulk-step="本批设置" className="inbound-entry-card">
         <div className="inbound-entry-card-title">2. 本批设置</div>
         <div className="inbound-form-controls grid gap-3 px-3 pb-3 md:grid-cols-4">
+          <div className="md:col-span-2">
+            <label className="erp-field-label mb-1.5 block">计价方式</label>
+            <ErpSegmentedControl ariaLabel="本批计价方式" value={pricingMode} disabled={locked} options={[{ value: "unit", label: "按单价" }, { value: "package", label: "整批打包价" }]} onChange={value => setBatchField(setPricingMode, value)} variant="buttons" />
+          </div>
+          <label className="erp-field-label block md:col-span-2">本批默认供应商
+            <input aria-label="本批默认供应商" className="crm-input mt-1.5 w-full" disabled={locked} maxLength={128} value={supplierName} placeholder="继承顶部供应商，可在个别行覆盖" onChange={event => setBatchField(setSupplierName, event.target.value)} />
+          </label>
+          {pricingMode === "package" && <label className="erp-field-label block md:col-span-2">打包总价（{unitCostBasis === CNY_TAX_INCLUDED ? "含税" : "未税"}） <span className="text-[#C63C3C]">*</span>
+            <input aria-label="整批打包总价" inputMode="decimal" className="crm-input mt-1.5 w-full" disabled={locked} value={packageTotalCost} placeholder="输入本批货款总额，不按行重复" onChange={event => setBatchField(setPackageTotalCost, event.target.value)} />
+          </label>}
           <div>
             <label className="erp-field-label mb-1.5 block">批量状态 <span className="text-[#C63C3C]">*</span></label>
             <ErpSegmentedControl
@@ -546,7 +586,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
               value={unitCostBasis}
               disabled={locked}
               options={[{ value: CNY_TAX_INCLUDED, label: "含税" }, { value: CNY_TAX_EXCLUDED, label: "未税" }]}
-              onChange={value => setBatchField(setUnitCostBasis, value)}
+              onChange={switchBasis}
               variant="buttons"
               className="inbound-price-choice"
             />
@@ -569,7 +609,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
           <div className="flex gap-2">{drafts.length > 0 && <button type="button" className="crm-btn crm-btn-sm" disabled={locked} onClick={() => setMappingOpen(value => !value)}>{mappingOpen ? "收起对应" : "修改对应"}</button>}{mappingOpen && <button type="button" className="crm-btn crm-btn-sm crm-btn-primary" disabled={locked || !buyerScope || nonBlankSourceRows > INBOUND_BULK_MAX_ROWS} onClick={buildPreview}>预览</button>}</div>
         </div>
         <div hidden={!mappingOpen} className={mappingOpen ? "grid gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-3" : "hidden"}>
-          {INBOUND_BULK_FIELDS.filter(field => field.key !== "operator").map(field => <label key={field.key} className="flex items-center gap-2 text-[12px] text-slate-600">
+          {INBOUND_BULK_FIELDS.filter(field => field.key !== "operator" && !(pricingMode === "package" && field.key === "unitCost")).map(field => <label key={field.key} className="flex items-center gap-2 text-[12px] text-slate-600">
             <span className="w-24 shrink-0 truncate">{field.label}{field.required ? " *" : ""}</span>
             <select aria-label={`${field.label}对应列`} className={`crm-input h-8 min-w-0 flex-1 text-[12px] ${mappingErrors.some(error => error.includes(field.label)) ? "border-[#C63C3C]" : ""}`} disabled={locked} value={mapping[field.key] ?? ""} onChange={event => changeMapping(field.key, event.target.value)}>
               <option value="">不导入</option>
@@ -589,17 +629,17 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
           </div>
         </div>
         <div className="inbound-bulk-table-scroll overflow-auto">
-          <table className={`crm-table text-[12px] ${showOptionalColumns ? "min-w-[1480px]" : "min-w-[960px]"}`}>
+          <table className={`crm-table text-[12px] ${pricingMode === "package" ? "inbound-bulk-package-table" : ""} ${showOptionalColumns ? "min-w-[1480px]" : pricingMode === "package" ? "min-w-[880px]" : "min-w-[960px]"}`}>
             <thead><tr>
               <th className="sticky left-0 z-30 w-[72px] min-w-[72px] bg-[#FAFAFA]">行</th>
-              {INBOUND_BULK_FIELDS.filter(field => field.key !== "operator" && (showOptionalColumns || PRIORITY_FIELDS.has(field.key))).map(field => <th key={field.key} className={field.key === "partNumber" ? "sticky left-[72px] z-20 min-w-[180px] bg-[#FAFAFA]" : undefined}>{field.key === "unitCost" ? priceHeader : field.label}{field.required || (field.key === "location" && status === "received") ? " *" : ""}</th>)}
+              {visibleFields.map(field => <th key={field.key} className={field.key === "partNumber" ? "sticky left-[72px] z-20 min-w-[180px] bg-[#FAFAFA]" : undefined}>{field.key === "unitCost" ? priceHeader : field.label}{field.required || (field.key === "location" && status === "received") ? " *" : ""}</th>)}
               <th className="sticky right-0 z-20 bg-[#FAFAFA]">操作</th>
             </tr></thead>
             <tbody>
-              {!drafts.length && <tr><td colSpan={INBOUND_BULK_FIELDS.filter(field => field.key !== "operator" && (showOptionalColumns || PRIORITY_FIELDS.has(field.key))).length + 2} className="py-8 text-center text-[#8A94A3]">上传文件或新增行</td></tr>}
+              {!drafts.length && <tr><td colSpan={visibleFields.length + 2} className="py-8 text-center text-[#8A94A3]">上传文件或新增行</td></tr>}
               {drafts.map(row => <tr key={row.rowKey}>
                 <td className="sticky left-0 z-20 w-[72px] min-w-[72px] whitespace-nowrap bg-white text-[12px] text-[#6B7280]">第{row.sourceRow}行</td>
-                {INBOUND_BULK_FIELDS.filter(field => field.key !== "operator" && (showOptionalColumns || PRIORITY_FIELDS.has(field.key))).map(field => {
+                {visibleFields.map(field => {
                   const error = field.key === "operator" ? procurementBuyerDraftError(row, buyerScope) || cellErrors[fieldErrorKey(row.rowKey, field.key)] : cellErrors[fieldErrorKey(row.rowKey, field.key)];
                   const missingPrice = field.key === "unitCost" && showMissingPriceFocus && !row.unitCost.trim();
                   return <td key={field.key} className={`${field.key === "partNumber" ? "sticky left-[72px] z-10 min-w-[180px] bg-white" : "min-w-[122px]"} p-1.5 align-top`}>
@@ -616,7 +656,8 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
                       data-missing-price={missingPrice || undefined}
                       disabled={locked}
                       maxLength={field.maxLength}
-                      value={row[field.key]}
+                      value={field.key === "supplierName" ? row.supplierName || supplierName : row[field.key]}
+                      placeholder={field.key === "supplierName" ? "继承本批供应商；可单独覆盖" : undefined}
                       onChange={event => updateDraft(row.rowKey, field.key, event.target.value)}
                     />}
                     {error && <div className="mt-1 max-w-[140px] text-[11px] leading-4 text-[#C63C3C]">{error}</div>}
@@ -654,6 +695,17 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
         {onCancel && <button type="button" className="crm-btn" disabled={locked} onClick={onCancel}>取消</button>}
         <button type="button" className="crm-btn crm-btn-primary" disabled={locked || documentDraft.blocked || !drafts.length || !buyerScope} onClick={requestSubmit}>{requestState === "saving" ? "录入中…" : "确认录入"}</button>
       </div>
+      </div>
+      {!embeddedSummary && <aside className="inbound-bulk-summary inbound-entry-card" aria-label="本批成本与付款汇总">
+        <div className="inbound-entry-card-title">本批成本与付款</div>
+        <div className="p-3 space-y-3 text-[13px]">
+          <div className="flex justify-between gap-2"><span>{pricingMode === "package" ? "整批货款（含税）" : "货款（含税）"}</span><b>{summary.valid ? __i2_money(summary.goods) : "—"}</b></div>
+          <div className="flex justify-between gap-2 border-t pt-3"><span>应付供应商</span><b className="text-[#185FA5]">{summary.valid ? __i2_money(summary.payable) : "—"}</b></div>
+          <div className="flex justify-between gap-2"><span>已付</span><b>¥0.00</b></div>
+          <div className="flex justify-between gap-2"><span>待付</span><b>{summary.valid ? __i2_money(summary.payable) : "—"}</b></div>
+          <p className="text-[12px] text-[#64748B]">{drafts.length} 行物料{pricingMode === "package" ? "共用一批总价，仅在主单登记整批货款；其他行不重复应付。" : "，保存后可登记付款。"}</p>
+        </div>
+      </aside>}
     </section>
   );
 }

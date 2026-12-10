@@ -164,4 +164,10 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
     expect(host.textContent).toContain("PN");
     expect(host.textContent).toContain("¥14.81");
   });
+  it("package recovery is details-only; list has no package/mixed badges", async () => {
+    runtime.order.profitBreakdown = { costAmount: "20", netProfit: "14.8074", packageRecovery: { mode: "mixed", pools: [{ poolId: 1, poolCode: "TEST-POOL" }] } };
+    await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
+    expect(host.textContent).not.toContain("打包"); expect(host.textContent).not.toContain("混合"); expect(host.textContent).not.toContain("回本进度");
+  });
+
 });

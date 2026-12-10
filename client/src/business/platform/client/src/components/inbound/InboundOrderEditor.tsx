@@ -35,6 +35,7 @@ import {
   __i2_figures,
   __i2_historyDiff,
 } from "../../lib/inboundOrderMoney";
+import { inboundEntryFigures, packageTotalError, convertInboundPriceBasis, type InboundEntrySummary } from "../../lib/inboundPackagePricing";
 import "./InboundOrderEditor.css";
 // 与原页面相同：线上扩展接口尚未完整同步到前端 AppRouter 声明。
 const trpc = typedTrpc as any;
@@ -357,7 +358,10 @@ export function InboundOrderEditor(props: any) {
   const visibleMoney =
     !editing ||
     Object.prototype.hasOwnProperty.call(row, "unitCostTaxIncluded") ||
-    Object.prototype.hasOwnProperty.call(row, "costTotal");
+    Object.prototype.hasOwnProperty.call(row, "costTotal") ||
+    Object.prototype.hasOwnProperty.call(row, "packageTotalCostTaxIncluded");
+  const packageMode = editing ? row.packagePoolId != null : form.pricingMode === "package";
+  const packagePrimary = !editing || !packageMode || row.isPackagePrimaryRow !== false && (row.packagePrimaryInboundOrderId == null || Number(row.packagePrimaryInboundOrderId) === Number(row.id));
   const api = trpc.inbound,
     utils = trpc.useUtils();
   const costQuery = api.costs.useQuery(
@@ -381,6 +385,7 @@ export function InboundOrderEditor(props: any) {
   const create = api.create.useMutation({ retry: false });
   const bulk = api.bulkCreate.useMutation({ retry: false });
   const revise = api.revise.useMutation({ retry: false });
+  const updatePackageTotal = api.updatePackageTotal.useMutation({ retry: false });
   const details = api.updateDetails.useMutation({ retry: false });
   const update = api.update.useMutation({ retry: false });
   const saveDocs = api.saveDocuments.useMutation({ retry: false });
@@ -398,6 +403,7 @@ export function InboundOrderEditor(props: any) {
   const [supplierCreateOpen, setSupplierCreateOpen] = React.useState<any>(false);
   const [supplierCreateSeed, setSupplierCreateSeed] = React.useState<any>("");
   const [importOpen, setImportOpen] = React.useState<any>(false);
+  const [importSummary, setImportSummary] = React.useState<InboundEntrySummary | null>(null);
   const [confirmOpen, setConfirmOpen] = React.useState<any>(false);
   const [reason, setReason] = React.useState<any>("");
   const [error, setError] = React.useState<any>("");
@@ -405,6 +411,7 @@ export function InboundOrderEditor(props: any) {
   const [uncertain, setUncertain] = React.useState<any>(null);
   const [partial, setPartial] = React.useState<any>(false);
   const revisionRequest = React.useRef<any>(null);
+  const packageRequest = React.useRef<any>(null);
   const enriched = React.useRef<any>(new Set());
   const original = React.useRef<any>({
     ...form,
@@ -431,17 +438,14 @@ export function InboundOrderEditor(props: any) {
     (f: any) => f.amount.trim() !== "" || f.note.trim() !== "",
   );
   const items = [form, ...additional];
-  const figures = __i2_figures(
-    items,
-    form.unitCostBasis,
-    form.taxRate || "0",
-    usedFees,
-  );
+  const figures = inboundEntryFigures(items, form.unitCostBasis, form.taxRate || "0", usedFees, packageMode ? "package" : "unit", form.packageTotalCost || "", packagePrimary);
+  const summaryFigures = importOpen && importSummary ? importSummary : figures;
   const oldQty = received
     ? String(row.actualQty ?? row.qty)
     : String(row?.qty ?? form.qty);
-  const oldGoods =
-    row?.unitCostTaxIncluded == null
+  const oldGoods = packageMode && editing
+    ? __i2_scaled(row.packageTotalCostTaxIncluded, 2)
+    : row?.unitCostTaxIncluded == null
       ? null
       : __i2_round(
           (__i2_scaled(row.unitCostTaxIncluded)! || 0n) * BigInt(oldQty || "0"),
@@ -451,15 +455,16 @@ export function InboundOrderEditor(props: any) {
     (sum: any, f: any) => sum + (__i2_scaled(f.amount, 2)! || 0n),
     0n,
   );
-  const oldTotal =
-    costQuery.data?.order?.costTotal != null
+  const oldTotal = packageMode
+    ? oldGoods == null ? null : oldGoods + oldFeeTotal
+    : costQuery.data?.order?.costTotal != null
       ? __i2_scaled(costQuery.data.order.costTotal, 2)!
       : row?.costTotal != null
         ? __i2_scaled(row.costTotal, 2)!
         : oldGoods == null
           ? null
           : oldGoods + oldFeeTotal;
-  const oldUnit =
+  const oldUnit = packageMode ? null :
     row?.unitCostWithFees != null
       ? __i2_scaled(row.unitCostWithFees)!
       : oldGoods != null && BigInt(oldQty || "0")
@@ -467,7 +472,7 @@ export function InboundOrderEditor(props: any) {
           __i2_round(oldFeeTotal * 10000n, BigInt(oldQty))
         : null;
   const paymentMode = form.paymentMode;
-  let paid = editing
+  let paid = importOpen ? 0n : editing
     ? row.paidAmount == null
       ? null
       : __i2_scaled(row.paidAmount, 2)!
@@ -478,7 +483,7 @@ export function InboundOrderEditor(props: any) {
           ? __i2_scaled(form.paymentAmount, 2)!
           : __i2_round(figures.goods * BigInt(form.paymentPercent || "0"), 100n)
         : 0n;
-  const due = paid == null ? null : figures.payable - paid;
+  const due = paid == null ? null : summaryFigures.payable - paid;
   const payStatus =
     editing && !row.paymentTrackedAt && row.paymentCategory === "untracked"
       ? "未登记"
@@ -496,7 +501,7 @@ export function InboundOrderEditor(props: any) {
   const stockNow = row?.remainingQty ?? row?.currentQty;
   const qtyChanged = editing && form.qty !== original.current.qty;
   const priceChanged =
-    editing &&
+    editing && !packageMode &&
     String(__i2_scaled(form.unitCost)!) !==
       String(__i2_scaled(original.current.unitCost)!);
   const feeChanged =
@@ -507,7 +512,9 @@ export function InboundOrderEditor(props: any) {
     editing &&
     (form.unitCostBasis !== original.current.unitCostBasis ||
       form.taxRate !== original.current.taxRate);
-  const reviseNeeded = qtyChanged || priceChanged || feeChanged || taxChanged;
+  const packageChanged = editing && packageMode && (String(__i2_scaled(form.packageTotalCost)) !== String(__i2_scaled(original.current.packageTotalCost)) || taxChanged);
+  const regularReviseNeeded = qtyChanged || priceChanged || feeChanged || (!packageMode && taxChanged);
+  const reviseNeeded = regularReviseNeeded || packageChanged;
   const detailKeys = [
     "supplierName",
     "supplierContact",
@@ -535,6 +542,7 @@ export function InboundOrderEditor(props: any) {
     if (uncertain || partial) return;
     setError("");
     revisionRequest.current = null;
+    packageRequest.current = null;
     setForm((f: any) => ({ ...f, [key]: value }));
   };
   const setItem = (index: any, key: any, value: any) =>
@@ -557,6 +565,13 @@ export function InboundOrderEditor(props: any) {
     if (value === form.unitCostBasis) return;
     const rate = __i2_scaled(form.taxRate, 1)!;
     if (rate == null) return fail("请先填写有效税率。");
+    if (packageMode) {
+      const total = convertInboundPriceBasis(form.packageTotalCost || "", value, form.taxRate);
+      if (form.packageTotalCost?.trim() && total == null) return fail("请先填写有效打包总价。");
+      setForm((f: any) => ({ ...f, packageTotalCost: total ?? f.packageTotalCost, unitCostBasis: value }));
+      setError(""); revisionRequest.current = null; packageRequest.current = null;
+      return;
+    }
     const convert = (item: any) => {
       const price = __i2_scaled(item.unitCost)!;
       return {
@@ -594,6 +609,7 @@ export function InboundOrderEditor(props: any) {
       return fail(buyerError || "请选择当前可用范围内的采购员。");
     if (items.length > INBOUND_BULK_MAX_ROWS)
       return fail("单批最多 " + INBOUND_BULK_MAX_ROWS + " 行物料。");
+    if (packageMode && visibleMoney && packageTotalError(form.packageTotalCost || "")) return fail(packageTotalError(form.packageTotalCost || ""));
     for (let i = 0; i < items.length; i++) {
       const it = items[i],
         tag = "第" + (i + 1) + "行物料：";
@@ -610,15 +626,15 @@ export function InboundOrderEditor(props: any) {
         return fail(tag + "直接入库时必须填写仓位（“更多”中）。");
       }
       if (
-        it.unitCost.trim() &&
+        !packageMode && it.unitCost.trim() &&
         (__i2_scaled(it.unitCost)! == null ||
           __i2_scaled(it.unitCost)! > 999999999000000n)
       )
         return fail(tag + "单价必须为非负数，最大999,999,999，最多6位小数。");
-      if (editing && original.current.unitCost.trim() && !it.unitCost.trim())
+      if (!packageMode && editing && original.current.unitCost.trim() && !it.unitCost.trim())
         return fail(tag + "原单已有采购单价，不能留空。");
       if (
-        usedFees.length &&
+        !packageMode && usedFees.length &&
         (!it.unitCost.trim() || __i2_scaled(it.unitCost)! === 0n)
       )
         return fail(tag + "填写采购费用时所有物料单价必须大于0。");
@@ -650,7 +666,7 @@ export function InboundOrderEditor(props: any) {
         );
     }
     if (
-      items.some((it: any) => it.unitCost.trim()) &&
+      visibleMoney && (packageMode || items.some((it: any) => it.unitCost.trim())) &&
       (!/^\d+(\.\d)?$/.test(form.taxRate) ||
         __i2_scaled(form.taxRate, 1)! > 130n)
     )
@@ -676,7 +692,7 @@ export function InboundOrderEditor(props: any) {
           (BigInt(stockOut) + BigInt(stockReserved)) +
           "件）。",
       );
-    if (received && taxChanged)
+    if (received && taxChanged && !packageMode)
       return fail(
         "当前改单接口不支持税率或含税口径变更，请等待后端升级；数量、单价和费用可以修改。",
       );
@@ -689,7 +705,7 @@ export function InboundOrderEditor(props: any) {
       return fail("当前资料接口尚不支持已入库单日期/DC变更，请等待后端升级。");
     if (!editing && items.length > 1 && paymentMode !== "unpaid")
       return fail(
-        "多物料批量接口暂不接收初始付款。请选择未付款，创建后逐单登记；单条录入仍支持初始付款。",
+        "多物料请先选择未付款，保存后登记付款；打包货款只在主单登记一次。",
       );
     if (!editing && paymentMode !== "unpaid") {
       if (!figures.valid || paid == null || paid <= 0n || paid > figures.goods)
@@ -713,6 +729,7 @@ export function InboundOrderEditor(props: any) {
   const photosPayload = form.photos.map(
     ({ key, name, mimeType, size }: any) => ({ key, name, mimeType, size }),
   );
+  const indexSupplier = (it: any) => ({ name: (it === form ? form.supplierName : it.supplierName?.trim() || form.supplierName).trim(), contact: (it === form ? form.supplierContact : it.supplierContact?.trim() || form.supplierContact).trim() });
   const makePayload = (): any => {
     const buyer = selectedProcurementBuyer(buyerScope, form.buyerUserId)!;
     const shared = {
@@ -745,9 +762,7 @@ export function InboundOrderEditor(props: any) {
         partNumber: uppercasePartNumber(form.partNumber).trim(),
         brand: form.brand.trim() || undefined,
         qty: Number(form.qty),
-        unitCost: form.unitCost.trim() ? Number(form.unitCost) : undefined,
-        unitCostBasis: form.unitCost.trim() ? form.unitCostBasis : undefined,
-        taxRate: form.unitCost.trim() ? Number(form.taxRate) : undefined,
+        ...(packageMode ? { pricingMode: "package", packageTotalCost: Number(form.packageTotalCost), unitCostBasis: form.unitCostBasis, taxRate: Number(form.taxRate) } : { unitCost: form.unitCost.trim() ? Number(form.unitCost) : undefined, unitCostBasis: form.unitCost.trim() ? form.unitCostBasis : undefined, taxRate: form.unitCost.trim() ? Number(form.taxRate) : undefined }),
         prodYear: form.prodYear.trim(),
         packageType: form.packageType.trim() || undefined,
         lotNumber: form.lotNumber.trim() || undefined,
@@ -767,7 +782,9 @@ export function InboundOrderEditor(props: any) {
       inboundDate: form.inboundDate,
       unitCostBasis: form.unitCostBasis,
       taxRate: Number(form.taxRate),
-      acceptMissingPrices: items.some((it: any) => !it.unitCost.trim()),
+      pricingMode: packageMode ? "package" : "unit",
+      ...(packageMode ? { packageTotalCost: Number(form.packageTotalCost) } : {}),
+      acceptMissingPrices: !packageMode && items.some((it: any) => !it.unitCost.trim()),
       clientRequestId: props.requestId,
       documents: stableInboundDocuments(draft.documents),
       costs: costsPayload.length ? costsPayload : undefined,
@@ -776,12 +793,12 @@ export function InboundOrderEditor(props: any) {
         partNumber: uppercasePartNumber(it.partNumber).trim(),
         brand: it.brand.trim(),
         qty: Number(it.qty),
-        unitCost: it.unitCost.trim() ? Number(it.unitCost) : null,
+        unitCost: !packageMode && it.unitCost.trim() ? Number(it.unitCost) : null,
         prodYear: it.prodYear.trim(),
         buyerUserId: buyer.userId,
         operator: buyer.name,
-        supplierName: form.supplierName.trim(),
-        supplierContact: form.supplierContact.trim(),
+        supplierName: indexSupplier(it).name,
+        supplierContact: indexSupplier(it).contact,
         procurementRegion: "",
         location: it.location.trim(),
         note: form.note.trim(),
@@ -794,6 +811,13 @@ export function InboundOrderEditor(props: any) {
       utils.inbound.overview.invalidate(),
       costQuery.refetch(),
       histQuery.refetch(),
+      ...(editing && packageMode && (packageChanged || feeChanged)
+        ? [
+            Promise.resolve().then(() => utils.crmSalesOrder.invalidate()),
+            Promise.resolve().then(() => utils.personalCommission.invalidate()),
+            Promise.resolve().then(() => utils.personalPerformance.invalidate()),
+          ]
+        : []),
     ]);
   };
   const save = async () => {
@@ -829,8 +853,8 @@ export function InboundOrderEditor(props: any) {
                 const it = items[order.sourceRow - 1];
                 const patch = {
                   id: order.id,
-                  supplierName: f.supplierName.trim(),
-                  supplierContact: f.supplierContact.trim(),
+                  supplierName: indexSupplier(it).name,
+                  supplierContact: indexSupplier(it).contact,
                   supplierPhone: f.supplierPhone.trim(),
                   supplierOrderNo: f.supplierOrderNo.trim(),
                   operator: selectedProcurementBuyer(buyerScope, f.buyerUserId)!
@@ -855,13 +879,7 @@ export function InboundOrderEditor(props: any) {
                     partNumber: uppercasePartNumber(it.partNumber).trim(),
                     brand: it.brand.trim() || undefined,
                     qty: Number(it.qty),
-                    unitCost: it.unitCost.trim()
-                      ? Number(it.unitCost)
-                      : undefined,
-                    unitCostBasis: it.unitCost.trim()
-                      ? f.unitCostBasis
-                      : undefined,
-                    taxRate: it.unitCost.trim() ? Number(f.taxRate) : undefined,
+                    ...(!packageMode ? { unitCost: it.unitCost.trim() ? Number(it.unitCost) : undefined, unitCostBasis: it.unitCost.trim() ? f.unitCostBasis : undefined, taxRate: it.unitCost.trim() ? Number(f.taxRate) : undefined } : {}),
                     prodYear: it.prodYear.trim(),
                     inboundDate: f.inboundDate,
                   };
@@ -887,7 +905,12 @@ export function InboundOrderEditor(props: any) {
             : "已生成 " + result.count + " 张入库单",
         );
       } else {
-        if (reviseNeeded && received) {
+        if (packageChanged) {
+          if (!packageRequest.current) packageRequest.current = { inboundOrderId: row.id, packageTotalCost: Number(form.packageTotalCost), unitCostBasis: form.unitCostBasis, taxRate: Number(form.taxRate), reason: reason.trim(), ...((costQuery.data?.packagePool?.version ?? row.packagePoolVersion) > 0 ? { version: Number(costQuery.data?.packagePool?.version ?? row.packagePoolVersion) } : {}), requestId: "pkg-" + newRequestId().slice(0, 50) };
+          await updatePackageTotal.mutateAsync(packageRequest.current);
+          revised = true;
+        }
+        if (regularReviseNeeded && received) {
           if (!costQuery.data)
             throw new Error("费用明细尚未加载完成，请重试。");
           if (!revisionRequest.current)
@@ -903,7 +926,7 @@ export function InboundOrderEditor(props: any) {
           await revise.mutateAsync(revisionRequest.current);
           revised = true;
         }
-        if (!received && !cancelled && (reviseNeeded || detailsChanged)) {
+        if (!received && !cancelled && (regularReviseNeeded || detailsChanged)) {
           // In-transit updates are atomic: no separate revision/details transaction.
           const data = {
             ...makePayload(),
@@ -911,11 +934,7 @@ export function InboundOrderEditor(props: any) {
             partNumber: uppercasePartNumber(form.partNumber).trim(),
             brand: form.brand.trim() || undefined,
             qty: Number(form.qty),
-            unitCost: form.unitCost.trim() ? Number(form.unitCost) : undefined,
-            unitCostBasis: form.unitCost.trim()
-              ? form.unitCostBasis
-              : undefined,
-            taxRate: form.taxRate.trim() ? Number(form.taxRate) : undefined,
+            ...(!packageMode ? { unitCost: form.unitCost.trim() ? Number(form.unitCost) : undefined, unitCostBasis: form.unitCost.trim() ? form.unitCostBasis : undefined, taxRate: form.taxRate.trim() ? Number(form.taxRate) : undefined } : {}),
             prodYear: form.prodYear.trim(),
             inboundDate: form.inboundDate,
           };
@@ -945,7 +964,7 @@ export function InboundOrderEditor(props: any) {
         setPartial(true);
         setConfirmOpen(false);
         fail(
-          "数量/单价/采购费用修订已成功，但供应商等资料未保存：" +
+          (packageChanged ? "打包总价修订已成功，但其他修改未保存：" : "数量/单价/采购费用修订已成功，但供应商等资料未保存：") +
             msg +
             " 请关闭并重新打开单据，仅补充未保存的资料。不要再次提交同一修订。",
         );
@@ -979,7 +998,7 @@ export function InboundOrderEditor(props: any) {
       setReason("");
       setConfirmOpen(true);
     } else if (
-      !editing &&
+      !editing && !packageMode &&
       items.some((it: any) => !it.unitCost.trim()) &&
       !window.confirm(
         "存在未录价格物料。将保留缺价标记，后续可补录价格，确认继续？",
@@ -1036,6 +1055,7 @@ export function InboundOrderEditor(props: any) {
           key={val}
           type="button"
           className={value === val ? "on" : ""}
+          aria-pressed={value === val}
           onClick={() => onChange(val)}
           disabled={disabled}
         >
@@ -1072,7 +1092,7 @@ export function InboundOrderEditor(props: any) {
       ? __i2_scaled(row.payableAmount, 2)!
       : oldGoods == null
         ? null
-        : oldGoods +
+        : (packageMode && !packagePrimary ? 0n : oldGoods) +
           originalFees
             .filter((f: any) => f.payee === "supplier")
             .reduce(
@@ -1094,6 +1114,7 @@ export function InboundOrderEditor(props: any) {
       __i2_fmt(original.current.unitCost, 6),
       __i2_fmt(form.unitCost, 6),
     ]);
+  if (packageChanged) rowsDiff.push(["打包总价", __i2_fmt(original.current.packageTotalCost), __i2_fmt(form.packageTotalCost)]);
   if (feeChanged)
     rowsDiff.push([
       "采购费用",
@@ -1103,13 +1124,13 @@ export function InboundOrderEditor(props: any) {
   if (visibleMoney && reviseNeeded)
     rowsDiff.push(
       ["采购总成本", __i2_money(oldTotal), __i2_money(figures.total)],
-      [
+      ...(!packageMode ? [[
         "单位成本（含费用）",
         oldUnit == null ? "—" : "¥" + __i2_fmt(__i2_decimal(oldUnit, 6), 4),
         figures.unit == null
           ? "—"
           : "¥" + __i2_fmt(__i2_decimal(figures.unit, 6), 4),
-      ],
+      ]] : []),
     );
   if (visibleMoney && reviseNeeded)
     rowsDiff.push(
@@ -1120,6 +1141,7 @@ export function InboundOrderEditor(props: any) {
     created_received: "创建并直接入库",
     created_in_transit: "创建在途单",
     revised: "修改数量 / 单价 / 采购费用",
+    package_price_revised: "修改打包总价",
     created: "创建入库单",
     received: "确认入库",
     updated: "修改在途单",
@@ -1300,13 +1322,18 @@ export function InboundOrderEditor(props: any) {
               {card(
                 "采购物料",
                 <>
-                  <table className="i2-table i2-items">
+                  {visibleMoney && <div className="i2-package-controls">
+                    <div className="i2-field"><span>计价方式</span>{segment(packageMode ? "package" : "unit", [["unit", "按单价"], ["package", "整单打包价"]], (v: any) => set("pricingMode", v), locked || editing)}</div>
+                    {packageMode && h("packageTotalCost", "整单打包总价", { inputMode: "decimal", placeholder: "本单全部物料货款总额", disabled: !costEditable })}
+                    {packageMode && <p className="i2-note">{editing ? `共用成本池 ${row.packagePoolCode || ""}，修改总价将同步关联单据。` : "整单货款只计一次，不按物料重复应付。"}</p>}
+                  </div>}
+                  <table className={"i2-table i2-items" + (packageMode ? " i2-package-items" : "")}>
                     <colgroup>
-                      <col style={{ width: "24%" }} />
-                      <col style={{ width: "15%" }} />
-                      <col style={{ width: "11%" }} />
-                      <col style={{ width: "12%" }} />
-                      {visibleMoney && (
+                      <col style={{ width: packageMode ? "44%" : "24%" }} />
+                      <col style={{ width: packageMode ? "18%" : "15%" }} />
+                      <col style={{ width: packageMode ? "14%" : "11%" }} />
+                      <col style={{ width: packageMode ? "16%" : "12%" }} />
+                      {visibleMoney && !packageMode && (
                         <>
                           <col style={{ width: "14%" }} />
                           <col style={{ width: "16%" }} />
@@ -1326,7 +1353,7 @@ export function InboundOrderEditor(props: any) {
                         <th>
                           数量<em>*</em>
                         </th>
-                        {visibleMoney && (
+                        {visibleMoney && !packageMode && (
                           <>
                             <th>单价 (¥)</th>
                             <th>小计 (¥)</th>
@@ -1348,7 +1375,7 @@ export function InboundOrderEditor(props: any) {
                               ["brand", "品牌", "如：ST"],
                               ["prodYear", "年份/DC", String(currentYear)],
                               ["qty", "数量", "0"],
-                              ...(visibleMoney
+                              ...(visibleMoney && !packageMode
                                 ? [["unitCost", "单价", "0.00"]]
                                 : []),
                             ].map(([key, label, placeholder]: any) => (
@@ -1428,7 +1455,7 @@ export function InboundOrderEditor(props: any) {
                                 )}
                               </td>
                             ))}
-                            {visibleMoney && (
+                            {visibleMoney && !packageMode && (
                               <td>
                                 <div className="i2-subtotal">
                                   {figures.parts[index].amount == null
@@ -1473,12 +1500,13 @@ export function InboundOrderEditor(props: any) {
                           </tr>
                           {more[index] && (
                             <tr>
-                              <td colSpan={visibleMoney ? 7 : 5}>
+                              <td colSpan={visibleMoney && !packageMode ? 7 : 5}>
                                 <div className="i2-extra i2-fields">
                                   {[
                                     ["packageType", "封装"],
                                     ["lotNumber", "批次 / Lot No."],
                                     ["location", "仓位"],
+                                    ...(!editing && index > 0 ? [["supplierName", "供应商（可覆盖）"], ["supplierContact", "供应商联系人（可覆盖）"]] : []),
                                   ].map(([key, label]: any) => (
                                     <label className="i2-field" key={key}>
                                       <span>
@@ -1493,7 +1521,8 @@ export function InboundOrderEditor(props: any) {
                                         aria-label={
                                           "物料" + (index + 1) + " " + label
                                         }
-                                        maxLength={64}
+                                        maxLength={key === "supplierName" ? 128 : 64}
+                                        placeholder={key === "supplierName" ? form.supplierName : key === "supplierContact" ? form.supplierContact : undefined}
                                         value={it[key]}
                                         disabled={locked}
                                         onChange={(ev: any) =>
@@ -1517,7 +1546,7 @@ export function InboundOrderEditor(props: any) {
                       onClick={() =>
                         setAdditional((rows: any) => [
                           ...rows,
-                          { ...emptyForm(), supplierName: form.supplierName },
+                          { ...emptyForm(), supplierName: "", supplierContact: "" },
                         ])
                       }
                     >
@@ -1543,11 +1572,11 @@ export function InboundOrderEditor(props: any) {
                       Excel 导入 / 粘贴批量入库 {importOpen ? "收起" : "›"}
                     </button>
                   )}
-                  {importOpen && props.importer}
+                  {importOpen && React.isValidElement(props.importer) && React.cloneElement(props.importer as React.ReactElement<any>, { defaultSupplierName: form.supplierName, defaultSupplierContact: form.supplierContact, onSummaryChange: setImportSummary, embeddedSummary: true })}
                 </>,
                 visibleMoney && (
                   <div className="i2-tax">
-                    <span>单价</span>
+                    <span>{packageMode ? "总价" : "单价"}</span>
                     {segment(
                       form.unitCostBasis,
                       [
@@ -1555,7 +1584,7 @@ export function InboundOrderEditor(props: any) {
                         ["CNY_TAX_EXCLUDED", "未税"],
                       ],
                       switchBasis,
-                      locked || received || cancelled,
+                      locked || (received && !packageMode) || cancelled,
                     )}
                     <label>
                       <input
@@ -1563,7 +1592,7 @@ export function InboundOrderEditor(props: any) {
                         aria-label="税率"
                         value={form.taxRate}
                         onChange={(ev: any) => set("taxRate", ev.target.value)}
-                        disabled={locked || received || cancelled}
+                        disabled={locked || (received && !packageMode) || cancelled}
                       />
                       <span>%</span>
                     </label>
@@ -1727,7 +1756,7 @@ export function InboundOrderEditor(props: any) {
                     </button>
                   </>,
                   <span className="i2-note">
-                    {items.length > 1
+                    {packageMode ? "费用计入成本池，不计算物料单价" : items.length > 1
                       ? "按货款金额分摊到各物料"
                       : "计入物料单位成本"}
                   </span>,
@@ -1816,49 +1845,49 @@ export function InboundOrderEditor(props: any) {
             <aside className="i2-summary">
               {visibleMoney &&
                 card(
-                  "成本汇总",
+                  importOpen ? "本批成本与付款" : "成本汇总",
                   <>
                     <div className="i2-srow">
-                      <span>货款（含税）</span>
-                      <b>{figures.valid ? __i2_money(figures.goods) : "—"}</b>
+                      <span>{summaryFigures.pricingMode === "package" ? "整批货款（含税）" : "货款（含税）"}</span>
+                      <b>{summaryFigures.valid ? __i2_money(summaryFigures.goods) : "—"}</b>
                     </div>
                     <div className="i2-srow">
                       <span>采购费用</span>
                       <b>
-                        {__i2_money(figures.all)}
-                        {editing && delta(figures.all, oldFeeTotal)}
+                        {__i2_money(summaryFigures.all)}
+                        {editing && delta(summaryFigures.all, oldFeeTotal)}
                       </b>
                     </div>
                     <div className="i2-srow i2-total">
                       <span>采购总成本</span>
-                      <b>{figures.valid ? __i2_money(figures.total) : "—"}</b>
+                      <b>{summaryFigures.valid ? __i2_money(summaryFigures.total) : "—"}</b>
                     </div>
                     {editing && (
                       <div className="i2-total-delta">
-                        {figures.valid && delta(figures.total, oldTotal)}
+                        {summaryFigures.valid && delta(summaryFigures.total, oldTotal)}
                       </div>
                     )}
-                    {figures.unit != null && (
+                    {summaryFigures.unit != null && (
                       <div className="i2-unit">
                         <span>单位成本（含费用）</span>
                         <b>
-                          ¥{__i2_fmt(__i2_decimal(figures.unit, 6), 4)}
-                          {editing && delta(figures.unit, oldUnit, 6)}
+                          ¥{__i2_fmt(__i2_decimal(summaryFigures.unit, 6), 4)}
+                          {editing && delta(summaryFigures.unit, oldUnit, 6)}
                         </b>
                       </div>
                     )}
-                    {items.length > 1 && (
+                    {(summaryFigures.itemCount > 1 || packageMode) && (
                       <div className="i2-unit">
-                        {items.length} 种物料 ·{" "}
-                        {__i2_fmt(figures.qty.toString(), 0)} 件<br />
-                        费用按货款金额比例分摊
+                        {importOpen ? summaryFigures.itemCount : editing && packageMode ? row.packagePoolItemCount || 1 : items.length} 种物料 ·{" "}
+                        {__i2_fmt(summaryFigures.qty.toString(), 0)} 件<br />
+                        {summaryFigures.pricingMode === "package" ? "共用一批总价，不按行重复应付" : "费用按货款金额比例分摊"}
                       </div>
                     )}
                     <div className="i2-pay">
                       <div>
                         <span>应付供应商</span>
                         <strong>
-                          {figures.valid ? __i2_money(figures.payable) : "—"}
+                          {summaryFigures.valid ? __i2_money(summaryFigures.payable) : "—"}
                         </strong>
                       </div>
                       <div>
@@ -1868,7 +1897,7 @@ export function InboundOrderEditor(props: any) {
                       <div>
                         <span>{due != null && due < 0n ? "超付" : "待付"}</span>
                         <strong>
-                          {figures.valid
+                          {summaryFigures.valid
                             ? __i2_money(due != null && due < 0n ? -due : due)
                             : "—"}
                         </strong>
@@ -1876,13 +1905,13 @@ export function InboundOrderEditor(props: any) {
                     </div>
                     <div className="i2-paystate">
                       <span className="i2-chip ok">{payStatus}</span>
-                      {editing && !cancelled && (
+                      {editing && !cancelled && (packagePrimary || summaryFigures.payable > 0n) && (
                         <button onClick={() => props.openPayment(row)}>
                           登记付款 ›
                         </button>
                       )}
                     </div>
-                    {!editing && (
+                    {!editing && !importOpen && (
                       <>
                         <label className="i2-field">
                           <span>
@@ -1953,6 +1982,7 @@ export function InboundOrderEditor(props: any) {
                         )}
                       </>
                     )}
+                    {packageMode && editing && !packagePrimary && <p className="i2-note">整批货款在主单登记，本行仅应付本行供应商费用。</p>}
                     {received && (
                       <div className="i2-stock">
                         <div>
@@ -1977,7 +2007,7 @@ export function InboundOrderEditor(props: any) {
                       第三方费用仅计成本；供应商费用计入应付。
                       {!editing && paymentMode !== "unpaid"
                         ? " 全额付款仅含货款，供应商费用另计。"
-                        : received
+                        : received && !packageMode
                           ? " 修改税率/口径需后端扩展。"
                           : ""}
                     </p>
@@ -2018,6 +2048,7 @@ export function InboundOrderEditor(props: any) {
                 draft.blocked ||
                 props.photoBusy ||
                 !props.enabled ||
+                importOpen ||
                 (!editing &&
                   !selectedProcurementBuyer(buyerScope, form.buyerUserId)!)
               }
