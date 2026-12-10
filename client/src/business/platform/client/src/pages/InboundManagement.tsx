@@ -254,8 +254,25 @@ export default function InboundManagement() {
     businessStorageScope() === storageScope &&
     staffPrincipal.frontendUserId === frontUser.id;
   const buyerDefaultInitialized = useRef(false);
-  const [filterInput, setFilterInput] = useState(emptyFilters());
-  const [filters, setFilters] = useState(emptyFilters());
+  const readUrlSlipNo = () => {
+    try {
+      return typeof window !== "undefined"
+        ? (new URLSearchParams(window.location.search).get("slipNo") || "").trim()
+        : "";
+    } catch {
+      return "";
+    }
+  };
+  const initialUrlSlipNo = readUrlSlipNo();
+  const autoOpenedSlipRef = useRef<string | null>(null);
+  const [filterInput, setFilterInput] = useState(() => ({
+    ...emptyFilters(),
+    ...(initialUrlSlipNo ? { slipNo: initialUrlSlipNo } : {}),
+  }));
+  const [filters, setFilters] = useState(() => ({
+    ...emptyFilters(),
+    ...(initialUrlSlipNo ? { slipNo: initialUrlSlipNo } : {}),
+  }));
   const [page, setPage] = useState(1);
   const [formOpen, setFormOpen] = useState(false);
   const [entryMode, setEntryMode] = useState<"single" | "bulk">("single");
@@ -516,6 +533,15 @@ export default function InboundManagement() {
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageRows = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  useEffect(() => {
+    const slip = readUrlSlipNo();
+    if (!slip || autoOpenedSlipRef.current === slip || !list.length) return;
+    const matched = list.find((row) => row.slipNo === slip);
+    if (matched) {
+      autoOpenedSlipRef.current = slip;
+      setDetailRow(matched);
+    }
+  }, [list]);
   // Never inspect the returned full array, hidden pages, preview rows or bulk proof rows.
   const notificationListReady =
     activeInboundIdentity &&
@@ -1340,6 +1366,15 @@ export default function InboundManagement() {
     setFilters(emptyFilters());
     setShowAdvancedFilters(false);
     setPage(1);
+    try {
+      if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("slipNo")) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("slipNo");
+        window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // ignore URL cleanup errors
+    }
   };
   const documentsOnlyEdit = Boolean(editingRow && documentDraft.documentsOnly);
   const immutableEdit = editingRow?.status === "received";

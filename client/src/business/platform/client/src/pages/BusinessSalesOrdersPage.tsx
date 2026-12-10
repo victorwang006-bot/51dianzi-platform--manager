@@ -46,6 +46,21 @@ import {
 import "./BusinessSalesOrdersPage.css";
 // 与采购页面的动态接口方式一致，保留线上新增 revise 和扩展响应。
 const trpc = typedTrpc as any;
+function __sv2_inboundHref(slipNo: string) {
+  return "/workbench/inbound?slipNo=" + encodeURIComponent(String(slipNo ?? "").trim());
+}
+function __sv2_openInboundSlip(slipNo: string, e?: any) {
+  const slip = String(slipNo ?? "").trim();
+  if (!slip || typeof window === "undefined") return;
+  if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button === 1)) {
+    return;
+  }
+  if (e?.preventDefault) e.preventDefault();
+  if (e?.stopPropagation) e.stopPropagation();
+  const target = __sv2_inboundHref(slip);
+  window.history.pushState({}, "", target);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
 function __sv2_Input({ label, value, onChange, ...rest }: any) {
   return (
     <input
@@ -586,16 +601,18 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                         ? " +" + (d.items.length - 1) + "项"
                         : ""}
                     </div>
-                    <small>
-                      {i
-                        ? [i.brand, i.dc ? "DC " + i.dc : ""]
-                            .filter(Boolean)
-                            .join(" · ")
-                        : "—"}
-                    </small>
                     {firstSlip ? (
                       <small>
-                        <span className="__sv2_slip_badge">{firstSlip}</span>
+                        <a
+                          href={__sv2_inboundHref(firstSlip)}
+                          className="__sv2_slip_link"
+                          onClick={(e: any) =>
+                            __sv2_openInboundSlip(firstSlip, e)
+                          }
+                          title={"查看入库单 " + firstSlip}
+                        >
+                          {firstSlip}
+                        </a>
                       </small>
                     ) : null}
                   </td>
@@ -1805,6 +1822,26 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                                               ? "收起"
                                               : "选择"}
                                           </button>
+                                          {String(l.inboundSlipNo ?? "").trim() ? (
+                                            <a
+                                              href={__sv2_inboundHref(
+                                                l.inboundSlipNo,
+                                              )}
+                                              className="__sv2_link"
+                                              onClick={(e: any) =>
+                                                __sv2_openInboundSlip(
+                                                  l.inboundSlipNo,
+                                                  e,
+                                                )
+                                              }
+                                              title={
+                                                "跳转到采购入库查看 " +
+                                                l.inboundSlipNo
+                                              }
+                                            >
+                                              查看
+                                            </a>
+                                          ) : null}
                                         </div>
                                         {slipPickerIdx === k ? (
                                           <div className="__sv2_inline_lot_picker">
@@ -1877,9 +1914,23 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                                     ) : (
                                       <div className="__sv2_slip_inline">
                                         {l.inboundSlipNo ? (
-                                          <span className="__sv2_slip_badge">
+                                          <a
+                                            href={__sv2_inboundHref(
+                                              l.inboundSlipNo,
+                                            )}
+                                            className="__sv2_slip_link"
+                                            onClick={(e: any) =>
+                                              __sv2_openInboundSlip(
+                                                l.inboundSlipNo,
+                                                e,
+                                              )
+                                            }
+                                            title={
+                                              "查看入库单 " + l.inboundSlipNo
+                                            }
+                                          >
                                             {l.inboundSlipNo}
-                                          </span>
+                                          </a>
                                         ) : (
                                           <span className="__sv2_slip_unlinked">
                                             未关联
