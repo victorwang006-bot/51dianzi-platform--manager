@@ -26,12 +26,15 @@ export function BusinessPagination({ label, page, pageSize, total, fetching, onP
   fetching: boolean;
   onPage(page: number): void;
 }) {
-  return <div className="pc-pagination" aria-label={`${label}分页`}>
-    <span>共 {total} 笔 · 第 {page} / {Math.max(1, Math.ceil(total / pageSize))} 页</span>
-    <Button size="sm" variant="outline" aria-label={`${label}上一页`}
-      disabled={page <= 1 || fetching} onClick={() => onPage(Math.max(1, page - 1))}>上一页</Button>
-    <Button size="sm" variant="outline" aria-label={`${label}下一页`}
-      disabled={page * pageSize >= total || fetching} onClick={() => onPage(page + 1)}>下一页</Button>
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  return <div className="pc-pagination pc-compact-pagination" aria-label={`${label}分页`}>
+    <span className="pc-pagination-meta">共 {total} 笔 · 第 {page} / {totalPages} 页</span>
+    <div className="pc-pagination-actions">
+      <Button size="sm" variant="outline" aria-label={`${label}上一页`}
+        disabled={page <= 1 || fetching} onClick={() => onPage(Math.max(1, page - 1))}>上一页</Button>
+      <Button size="sm" variant="outline" aria-label={`${label}下一页`}
+        disabled={page * pageSize >= total || fetching} onClick={() => onPage(page + 1)}>下一页</Button>
+    </div>
   </div>;
 }
 
@@ -40,4 +43,16 @@ export function BusinessStatus({ children, pending = false }: {
   pending?: boolean;
 }) {
   return <span className={`pc-business-status${pending ? " pc-business-status--pending" : ""}`}>{children}</span>;
+}
+
+export type DotTone = "success" | "warning" | "neutral" | "info";
+
+export function BusinessDotStatus({ children, tone = "neutral" }: {
+  children: React.ReactNode;
+  tone?: DotTone;
+}) {
+  return <span className={`pc-dot-status pc-dot-status--${tone}`}>
+    <span className="pc-dot-indicator" aria-hidden="true" />
+    <span>{children}</span>
+  </span>;
 }

@@ -1,16 +1,590 @@
-.personal-center .pc-company-select {
-  min-width: 160px;
-  max-width: min(100%, 360px);
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid #e2e8f0;
+/* Personal Center Compact Redesign — aligned with InboundManagement.v2.css & AdminUnifiedSystem.css */
+.personal-center {
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  color: #303642;
+  gap: 10px;
+}
+
+/* Align outer Profile tabs ([个人资料] [业绩与提成] [权益]) to Figure 2 underline tabs */
+.personal-center .pc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid #e2e8f0;
+  border-radius: 0;
+  background: transparent;
+}
+.personal-center .pc-tabs button {
+  position: relative;
+  min-height: 34px;
+  padding: 6px 2px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  border-radius: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.personal-center .pc-tabs button:hover {
+  color: #1e293b;
+}
+.personal-center .pc-tabs button[aria-selected="true"] {
+  background: transparent;
+  color: #185fa5;
+  font-weight: 600;
+  border-bottom-color: #185fa5;
+}
+.personal-center .pc-tabs button:focus-visible {
+  outline: 2px solid #185fa5;
+  outline-offset: 2px;
+}
+
+.personal-center .pc-panel {
+  gap: 10px;
+}
+
+/* Main Business Panel */
+.personal-center .pc-v2-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Row 1: Compact Filter Bar (36px) */
+.personal-center .pc-v2-filterbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-height: 34px;
+}
+.personal-center .pc-v2-filter-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.personal-center .pc-v2-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.personal-center .pc-v2-field label {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.personal-center .pc-v2-field input[type="month"] {
+  width: 136px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #cbd5e1;
   border-radius: 6px;
   background: #fff;
-  color: #334155;
+  color: #1e293b;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.personal-center .pc-company-select {
+  min-width: 180px;
+  max-width: min(100%, 300px);
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #1e293b;
   font: inherit;
   font-size: 13px;
 }
-.personal-center .pc-company-select:focus-visible { outline: 2px solid #185fa5; outline-offset: 2px; }
+.personal-center .pc-company-select:focus-visible,
+.personal-center .pc-v2-field input:focus-visible {
+  outline: 2px solid #185fa5;
+  outline-offset: 1px;
+  border-color: #185fa5;
+}
+.personal-center .pc-v2-refresh-btn {
+  height: 32px;
+  padding: 0 10px;
+  border-color: #cbd5e1;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #334155;
+  gap: 4px;
+}
+.personal-center .pc-v2-refresh-btn svg {
+  width: 13px;
+  height: 13px;
+}
+.personal-center .pc-v2-filter-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.personal-center .pc-v2-pending-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid #fde68a;
+  border-radius: 999px;
+  background: #fffbeb;
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.personal-center .pc-v2-tz-hint {
+  color: #94a3b8;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Row 2: Compact Single-Row 5-Slot KPI Strip (~66px) */
+.personal-center .pc-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+.personal-center .pc-kpi-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 14px;
+}
+.personal-center .pc-kpi-cell + .pc-kpi-cell {
+  border-left: 1px solid #f1f5f9;
+}
+.personal-center .pc-kpi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.personal-center .pc-kpi-label {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.personal-center .pc-kpi-value {
+  color: #1e293b;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.personal-center .pc-kpi-value--primary {
+  color: #185fa5;
+}
+.personal-center .pc-kpi-value--success {
+  color: #15803d;
+}
+.personal-center .pc-kpi-value--pending {
+  color: #b45309;
+}
+.personal-center .pc-kpi-sub {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.personal-center .pc-kpi-badge-pending {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.personal-center .pc-business-commission-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 50%;
+  background: #fff;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.personal-center .pc-business-commission-help:hover {
+  border-color: #185fa5;
+  color: #185fa5;
+}
+.personal-center .pc-kpi-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 10px;
+  z-index: 30;
+  width: 240px;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #475569;
+  font-size: 11px;
+  line-height: 1.5;
+  box-shadow: 0 6px 18px rgb(15 23 42 / 10%);
+}
+
+/* Row 3: Unified Figure 2 Data Card */
+.personal-center .pc-v2-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+  min-width: 0;
+}
+.personal-center .pc-v2-card-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #fff;
+}
+.personal-center .pc-v2-bar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.personal-center .pc-v2-view-tabs {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.personal-center .pc-v2-view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.personal-center .pc-v2-view-tab:hover {
+  color: #1e293b;
+}
+.personal-center .pc-v2-view-tab.is-active {
+  color: #185fa5;
+  font-weight: 600;
+  border-bottom-color: #185fa5;
+}
+.personal-center .pc-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.personal-center .pc-v2-view-tab.is-active .pc-tab-count {
+  background: #eaf2fe;
+  color: #185fa5;
+}
+.personal-center .pc-v2-bar-divider {
+  width: 1px;
+  height: 16px;
+  background: #e2e8f0;
+}
+.personal-center .pc-v2-type-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.personal-center .pc-v2-pill {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.personal-center .pc-v2-pill:hover {
+  background: #f8fafc;
+  color: #1e293b;
+}
+.personal-center .pc-v2-pill.is-active {
+  background: #eaf2fe;
+  color: #185fa5;
+  border-color: #bfdbfe;
+  font-weight: 600;
+}
+
+/* Right inline summary (matches Figure 2's 当前已付 ¥130,000.00) */
+.personal-center .pc-v2-bar-right {
+  display: flex;
+  align-items: center;
+}
+.personal-center .pc-inline-summary {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+.personal-center .pc-inline-summary-label {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+}
+.personal-center .pc-inline-summary-value {
+  color: #185fa5;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.personal-center .pc-inline-summary-value--success {
+  color: #15803d;
+}
+.personal-center .pc-inline-sep {
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+/* Standalone subtoolbar fallback */
+.personal-center .pc-subtoolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  min-height: 38px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.personal-center .pc-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.personal-center .pc-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 38px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.personal-center .pc-subtab.is-active {
+  color: #185fa5;
+  font-weight: 600;
+  border-bottom-color: #185fa5;
+}
+
+/* High-density Figure 2 Two-Line Stacked Table */
+.personal-center .pc-panel-table-wrap {
+  min-width: 0;
+}
+.personal-center .pc-v2-table {
+  width: 100%;
+  min-width: 780px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+.personal-center .pc-v2-commission-table {
+  min-width: 880px;
+}
+.personal-center .pc-v2-table thead th {
+  height: 34px;
+  padding: 0 12px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  border-bottom: 1px solid #e2e8f0;
+  vertical-align: middle;
+}
+.personal-center .pc-v2-table tbody td {
+  height: 52px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+  color: #1e293b;
+}
+.personal-center .pc-v2-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.personal-center .pc-v2-table tbody tr:hover td {
+  background: #f8fafc;
+}
+.personal-center .pc-cell-main {
+  font-size: 13px;
+  line-height: 1.35;
+  color: #1e293b;
+}
+.personal-center .pc-cell-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #64748b;
+}
+.personal-center .pc-cell-amount {
+  font-weight: 600;
+  color: #1e293b;
+  font-variant-numeric: tabular-nums;
+}
+.personal-center .pc-cell-commission {
+  font-weight: 600;
+  color: #185fa5;
+  font-variant-numeric: tabular-nums;
+}
+.personal-center .pc-earned-sub {
+  color: #15803d;
+}
+.personal-center .pc-tabular {
+  font-variant-numeric: tabular-nums;
+}
+.personal-center .pc-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.personal-center .pc-muted-inline {
+  color: #94a3b8;
+}
+.personal-center .pc-empty-cell {
+  height: 68px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+/* Order link & Type tags */
+.personal-center .pc-business-commission-order,
+.personal-center .pc-order-link-text {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #185fa5;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  white-space: nowrap;
+}
+.personal-center .pc-business-commission-order {
+  cursor: pointer;
+}
+.personal-center .pc-business-commission-order:hover {
+  text-decoration: underline;
+}
+.personal-center .pc-business-commission-order:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.personal-center .pc-business-commission-order:focus-visible,
+.personal-center .pc-business-commission-help:focus-visible,
+.personal-center .pc-v2-view-tab:focus-visible,
+.personal-center .pc-v2-pill:focus-visible {
+  outline: 2px solid #185fa5;
+  outline-offset: 2px;
+}
+
+.personal-center .pc-type-tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.personal-center .pc-type-tag--sales,
+.personal-center .pc-type-inline--sales {
+  color: #185fa5;
+}
+.personal-center .pc-type-tag--proc,
+.personal-center .pc-type-inline--proc {
+  color: #0f766e;
+}
+
+/* Figure 2 Dot Status Indicator */
+.personal-center .pc-dot-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  color: #303642;
+  white-space: nowrap;
+}
+.personal-center .pc-dot-indicator {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.personal-center .pc-dot-status--success .pc-dot-indicator { background: #16a34a; }
+.personal-center .pc-dot-status--warning .pc-dot-indicator { background: #d97706; }
+.personal-center .pc-dot-status--neutral .pc-dot-indicator { background: #94a3b8; }
+.personal-center .pc-dot-status--info .pc-dot-indicator { background: #185fa5; }
+
+.personal-center .pc-business-commission-pending {
+  color: #b45309;
+  font-weight: 500;
+}
+
+/* Legacy status chip compatibility */
 .personal-center .pc-business-status {
   display: inline-block;
   padding: 2px 8px;
@@ -22,67 +596,255 @@
   font-weight: 500;
   white-space: nowrap;
 }
-.personal-center .pc-business-status--pending { color: #92400e; border-color: #fde68a; background: #fffbeb; }
-.personal-center .pc-business-note { margin: 0; }
-.personal-center .pc-business-table { min-width: 1040px; }
-.personal-center .pc-business-table td { vertical-align: top; }
-.personal-center .pc-business-table small { display: block; margin-top: 4px; }
-.personal-center .pc-business-summaries { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.personal-center .pc-business-commission-summaries { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.personal-center .pc-business-commission-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.personal-center .pc-business-stat-heading { display: flex; align-items: center; gap: 6px; color: #64748b; font-size: 12px; }
-.personal-center .pc-business-commission-help {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; padding: 0; border: 1px solid #cbd5e1; border-radius: 50%;
-  color: #64748b; background: #fff; font: inherit; cursor: pointer;
+.personal-center .pc-business-status--pending {
+  color: #92400e;
+  border-color: #fde68a;
+  background: #fffbeb;
 }
-.personal-center .pc-business-commission-help-text { margin: 0; }
-.personal-center .pc-business-commission-table { min-width: 760px; }
-.personal-center .pc-business-commission-order {
-  max-width: 100%; padding: 0; border: 0; background: transparent; color: #185fa5;
-  font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer;
-}
-.personal-center .pc-business-commission-order:hover { text-decoration: underline; }
-.personal-center .pc-business-commission-order:disabled { cursor: default; opacity: .6; }
-.personal-center .pc-business-commission-order:focus-visible,
-.personal-center .pc-business-commission-help:focus-visible { outline: 2px solid #185fa5; outline-offset: 3px; }
-.personal-center .pc-business-commission-pending { color: #92400e; }
 
-/* Dialog portals live outside the page. Scope every override to this own content class. */
+/* Compact Pagination */
+.personal-center .pc-compact-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-top: 1px solid #f1f5f9;
+  color: #64748b;
+  font-size: 12px;
+}
+.personal-center .pc-pagination-meta {
+  font-variant-numeric: tabular-nums;
+}
+.personal-center .pc-pagination-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.personal-center .pc-compact-pagination button {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.personal-center .pc-loading--compact {
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+/* Right-hand Commission Detail Drawer (Sales & Procurement) */
 .personal-center.pc-business-commission-drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; left: auto;
-  width: min(100vw, 480px); max-width: 480px; height: 100dvh; max-height: 100dvh;
-  transform: none; translate: none; animation: none; transition: none;
-  display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden;
-  border: 0; border-left: 1px solid #e2e8f0; border-radius: 0;
-  background: #fff; color: #334155; box-shadow: -8px 0 24px rgb(15 23 42 / 10%); font-size: 13px;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  width: min(100vw, 480px);
+  max-width: 480px;
+  height: 100dvh;
+  max-height: 100dvh;
+  transform: none;
+  translate: none;
+  animation: none;
+  transition: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-left: 1px solid #e2e8f0;
+  border-radius: 0;
+  background: #fff;
+  color: #303642;
+  box-shadow: -8px 0 24px rgb(15 23 42 / 10%);
+  font-size: 13px;
 }
 .personal-center.pc-business-commission-drawer .pc-business-drawer-header {
-  flex-shrink: 0; padding: 16px 20px; border-bottom: 1px solid #e2e8f0; text-align: left;
+  flex-shrink: 0;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
 }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.personal-center.pc-business-commission-drawer [data-slot="dialog-title"] { margin: 0; font-size: 18px; line-height: 1.5; }
-.personal-center.pc-business-commission-drawer [data-slot="dialog-description"] { color: #64748b; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-body { min-height: 0; padding: 20px; overflow-y: auto; overscroll-behavior: contain; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-values { display: flex; flex-direction: column; gap: 12px; margin: 0; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-values > div { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-values dt { flex-shrink: 0; color: #64748b; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-values dd { min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-pending { margin: 0 0 16px; color: #92400e; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-formula { margin-top: 20px; padding-top: 16px; border-top: 1px solid #e2e8f0; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-formula h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+.personal-center.pc-business-commission-drawer .pc-business-drawer-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.personal-center.pc-business-commission-drawer [data-slot="dialog-title"] {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #1e293b;
+}
+.personal-center.pc-business-commission-drawer [data-slot="dialog-description"] {
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-body {
+  min-height: 0;
+  padding: 16px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-values {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-values > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-values dt {
+  flex-shrink: 0;
+  color: #64748b;
+  font-size: 12px;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-values dd {
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: #1e293b;
+  font-variant-numeric: tabular-nums;
+}
+.personal-center.pc-business-commission-drawer .pc-drawer-strong {
+  font-weight: 600;
+}
+.personal-center.pc-business-commission-drawer .pc-drawer-accent {
+  font-weight: 600;
+  color: #185fa5;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-pending {
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-formula {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-formula h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+}
 .personal-center.pc-business-commission-drawer .pc-business-drawer-formula p,
-.personal-center.pc-business-commission-drawer .pc-business-drawer-audit p { margin: 8px 0 0; color: #64748b; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-audit { margin-top: 20px; padding-top: 16px; border-top: 1px solid #e2e8f0; font-size: 12px; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-audit summary { color: #185fa5; cursor: pointer; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-audit summary:focus-visible { outline: 2px solid #185fa5; outline-offset: 3px; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-audit .pc-business-drawer-values { margin-top: 16px; }
-.personal-center.pc-business-commission-drawer .pc-business-drawer-audit h4 { margin: 16px 0 0; font-weight: 500; }
-@media (max-width: 1023px) {
-  .personal-center .pc-business-summaries { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.personal-center.pc-business-commission-drawer .pc-business-drawer-audit p {
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
 }
+.personal-center.pc-business-commission-drawer .pc-drawer-linked-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.personal-center.pc-business-commission-drawer .pc-drawer-linked-item {
+  padding: 9px 11px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+.personal-center.pc-business-commission-drawer .pc-drawer-linked-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.personal-center.pc-business-commission-drawer .pc-drawer-linked-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.personal-center.pc-business-commission-drawer .pc-drawer-linked-nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed #e2e8f0;
+  color: #334155;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-audit {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+  font-size: 12px;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-audit summary {
+  color: #185fa5;
+  cursor: pointer;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-audit .pc-business-drawer-values {
+  margin-top: 12px;
+}
+.personal-center.pc-business-commission-drawer .pc-business-drawer-audit h4 {
+  margin: 12px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+
+@media (max-width: 1120px) {
+  .personal-center .pc-kpi-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .personal-center .pc-kpi-cell:nth-child(4) {
+    border-left: 0;
+    border-top: 1px solid #f1f5f9;
+  }
+  .personal-center .pc-kpi-cell:nth-child(5) {
+    border-top: 1px solid #f1f5f9;
+  }
+}
+
 @media (max-width: 767px) {
-  .personal-center .pc-business-summaries { grid-template-columns: minmax(0, 1fr); }
-  .personal-center.pc-business-commission-drawer .pc-business-drawer-header { padding: 14px 16px; }
-  .personal-center.pc-business-commission-drawer .pc-business-drawer-body { padding: 16px; }
+  .personal-center .pc-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .personal-center .pc-kpi-cell:nth-child(odd) {
+    border-left: 0;
+  }
+  .personal-center .pc-kpi-cell:nth-child(n + 3) {
+    border-top: 1px solid #f1f5f9;
+  }
+  .personal-center .pc-v2-card-bar {
+    padding: 8px 12px;
+  }
+  .personal-center .pc-v2-bar-divider {
+    display: none;
+  }
+  .personal-center.pc-business-commission-drawer .pc-business-drawer-header {
+    padding: 12px 14px;
+  }
+  .personal-center.pc-business-commission-drawer .pc-business-drawer-body {
+    padding: 14px;
+  }
 }

@@ -17,6 +17,9 @@ export const personalCommissionPendingReasonSchema = z.enum([
   "unknown_policy", "missing_financial_audit", "audit_mismatch", "missing_cost",
   "incomplete_allocations", "unknown_tax_basis", "invalid_financial_evidence",
 ]);
+export const personalCommissionProcurementPendingReasonSchema = z.enum([
+  "unsold", "procurement_policy_pending", "linked_sales_pending", "missing_cost",
+]);
 export const personalCommissionOrderSchema = z.object({
   id: z.number().int().positive(), orderNumber: z.string().max(128),
   createdAt: z.iso.datetime(), status: z.literal("confirmed"),
@@ -30,6 +33,47 @@ export const personalCommissionOrderSchema = z.object({
   costAmount: precise.nullable(), expenseAmount: precise.nullable(),
   netProfit: signedPrecise.nullable(), rate: z.number().nullable(),
   estimatedAmount: money.nullable(), earnedAmount: money.nullable(),
+  customerName: z.string().max(128).nullable().optional(),
+  primaryPartNumber: z.string().max(128).nullable().optional(),
+  primaryBrand: z.string().max(64).nullable().optional(),
+}).strict();
+export const personalCommissionProcurementLinkedSaleSchema = z.object({
+  salesOrderId: z.number().int().positive(),
+  orderNumber: z.string().max(128),
+  customerName: z.string().max(128).nullable(),
+  allocatedQty: count,
+  salesAmount: precise,
+  bankCashPaidAmount: precise,
+  collectionStatus: z.enum(["uncollected", "partial", "collected"]),
+  salesCreatedAt: z.iso.datetime(),
+  orderNetProfit: signedPrecise.nullable(),
+}).strict();
+export const personalCommissionProcurementOrderSchema = z.object({
+  id: z.number().int().positive(),
+  slipNo: z.string().max(64),
+  createdAt: z.iso.datetime(),
+  status: z.enum(["in_transit", "received"]),
+  supplierName: z.string().max(128).nullable(),
+  partNumber: z.string().max(128),
+  brand: z.string().max(64).nullable(),
+  qty: count,
+  unitCostBasis: z.string().max(32).nullable(),
+  costAmount: precise,
+  extraFeeAmount: precise,
+  paidAmount: precise,
+  linkedSalesCount: count,
+  soldQty: count,
+  linkedSalesAmount: precise,
+  linkedBankCashPaidAmount: precise,
+  linkedCollectionGap: precise,
+  linkedNetProfit: signedPrecise.nullable(),
+  fulfillmentStatus: z.enum(["unsold", "uncollected", "partial", "collected"]),
+  calculationStatus: z.enum(["ready", "pending"]),
+  pendingReason: personalCommissionProcurementPendingReasonSchema.nullable(),
+  rate: z.number().nullable(),
+  estimatedAmount: money.nullable(),
+  earnedAmount: money.nullable(),
+  linkedSales: z.array(personalCommissionProcurementLinkedSaleSchema).max(50),
 }).strict();
 const base = {
   month: personalMonthSchema, currency: z.literal("CNY"),
@@ -46,6 +90,15 @@ export const personalCommissionResultSchema = z.discriminatedUnion("status", [
     verifiedEstimatedAmount: money, verifiedEarnedAmount: money,
     items: z.array(personalCommissionOrderSchema).max(50), total: count,
     page: z.number().int().min(1).max(100000), pageSize: z.number().int().min(1).max(50),
+    procurementOrderCount: count.optional(),
+    procurementReadyCount: count.optional(),
+    procurementPendingCount: count.optional(),
+    procurementEstimatedAmount: money.nullable().optional(),
+    procurementEarnedAmount: money.nullable().optional(),
+    procurementVerifiedEstimatedAmount: money.optional(),
+    procurementVerifiedEarnedAmount: money.optional(),
+    procurementPolicyNote: z.string().max(500).optional(),
+    procurementItems: z.array(personalCommissionProcurementOrderSchema).max(200).optional(),
   }).strict(),
   z.object({ ...base, status: z.literal("unavailable"), reason: z.string().max(500),
     errorCategory: personalReadErrorCategorySchema, correlationId: z.uuid(),
@@ -54,5 +107,8 @@ export const personalCommissionResultSchema = z.discriminatedUnion("status", [
 export type PersonalCommissionResult = z.infer<typeof personalCommissionResultSchema>;
 export type PersonalCommissionOrder = z.infer<typeof personalCommissionOrderSchema>;
 export type PersonalCommissionPendingReason = z.infer<typeof personalCommissionPendingReasonSchema>;
+export type PersonalCommissionProcurementOrder = z.infer<typeof personalCommissionProcurementOrderSchema>;
+export type PersonalCommissionProcurementLinkedSale = z.infer<typeof personalCommissionProcurementLinkedSaleSchema>;
+export type PersonalCommissionProcurementPendingReason = z.infer<typeof personalCommissionProcurementPendingReasonSchema>;
 export type PersonalReadErrorCategory = z.infer<typeof personalReadErrorCategorySchema>;
 export const PERSONAL_COMMISSION_PAYOUT_REASON = "未接通可审计的个人结算与发放来源；预计及回款达标预览均不代表已结算、已发放或个人权益审批。退款账本不可核实，退款金额未知。";
