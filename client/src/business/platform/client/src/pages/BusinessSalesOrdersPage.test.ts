@@ -77,6 +77,7 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
     runtime.order.commissionPreview = { rate: 15, estimatedAmount: "2.2200" };
     await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
     const headers = [...host.querySelectorAll("th")].map(x => x.textContent);
-    expect(headers).toContain("毛利 / 提成"); expect(headers).toContain("净利润");
+    expect(headers).toContain("毛利"); expect(headers).toContain("净利润");
+    expect(host.textContent).not.toContain("公司库存");
   });
 });

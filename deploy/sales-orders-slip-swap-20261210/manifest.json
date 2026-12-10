@@ -1,0 +1,21 @@
+{
+  "scope": "sales-orders-slip-swap-20261210",
+  "builtAtUtc": "2026-12-10T07:32:35.153Z",
+  "frontend": {
+    "salesRuntimeHash": "7efb33fba41bf877cf760f5d59614901998042821df4e32c599a3fd006ddc48e",
+    "oldBwpFilename": "BusinessWorkbenchPage-sales-compact-20261210-a90f09158d275c4efbddab97.js",
+    "oldBwpHash": "a90f09158d275c4efbddab9771b0844846673441d82fe73f238860dbbb13af79",
+    "newBwpFilename": "BusinessWorkbenchPage-sales-swap-20261210-628a008d4eac88d14f71d424.js",
+    "newBwpHash": "628a008d4eac88d14f71d42433def9dd3f07ac7efe1b99cb12c93b56c86ecd23",
+    "oldHtmlHash": "ad560b44ade6463adf59aadb342ad84aaf23ad2f1d4a5a8cc669a66172487e1d",
+    "newHtmlHash": "7baa7e7ae994cb0370089046f9e1a7f763d08cdf52ffa2c2134ba308788e6182"
+  },
+  "frontBackend": {
+    "oldCrmFile": "CrmCompanyStock.20261210b.3f6da8b002fd72b7.runtime.mjs",
+    "oldCrmHash": "3f6da8b002fd72b7baf740a01ee4f688c347a532dd51f4e6a3d2f7233e0d5450",
+    "newCrmFile": "CrmCompanyStock.20261210c.0f6da97509632928.runtime.mjs",
+    "newCrmHash": "0f6da9750963292896f51896907d9c49c9d2efafaf222fe30173f413f139aa51",
+    "oldIndexHash": "9661702125ff18bd03a958c84431ab98d500db9bf2a86892546ac26992af88e3",
+    "newIndexHash": "6aa517688e3a42c0a734af99f6613041f520ef0e7737d76b80b93133ce02184c"
+  }
+}
