@@ -2263,6 +2263,7 @@ export default function InboundManagement() {
                   businessStorageScope() === storageScope
                 }
                 buyerScope={buyerScope}
+                defaultBuyerUserId={form.buyerUserId}
                 buyerError={buyerError}
                 onRetryBuyers={() => buyersQuery.refetch()}
                 buyerRetrying={buyersQuery.isFetching}

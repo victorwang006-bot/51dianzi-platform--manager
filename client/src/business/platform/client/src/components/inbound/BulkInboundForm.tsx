@@ -55,6 +55,7 @@ type BulkInboundFormProps = {
   onAuthorizationError?: (error: unknown) => void;
   isCurrentDocumentScope?: () => boolean;
   buyerScope: ProcurementBuyerScope | null;
+  defaultBuyerUserId?: string;
   buyerError?: string;
   onRetryBuyers?: () => void;
   buyerRetrying?: boolean;
@@ -65,7 +66,7 @@ type BulkInboundFormProps = {
 };
 
 const PRIORITY_FIELDS = new Set<InboundBulkField>([
-  "partNumber", "qty", "prodYear", "unitCost", "operator", "supplierName", "location",
+  "partNumber", "qty", "prodYear", "unitCost", "supplierName", "location",
 ]);
 const DETERMINISTIC_TRPC_CODES = new Set([
   "BAD_REQUEST",
@@ -118,7 +119,7 @@ function fieldErrorKey(rowKey: string, field: InboundBulkField) {
  * Batch inbound entry content only. It is intentionally rendered inside the
  * existing inbound modal, rather than opening a second page-level dialog.
  */
-export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", documentResponseFence = "", documentEnabled = true, uploadDocument, accessDocument, onAuthorizationError, isCurrentDocumentScope, buyerScope, buyerError = "", onRetryBuyers, buyerRetrying = false, onSuccess, onCancel, onDirtyChange, onBusyChange }: BulkInboundFormProps) {
+export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", documentResponseFence = "", documentEnabled = true, uploadDocument, accessDocument, onAuthorizationError, isCurrentDocumentScope, buyerScope, defaultBuyerUserId = "", buyerError = "", onRetryBuyers, buyerRetrying = false, onSuccess, onCancel, onDirtyChange, onBusyChange }: BulkInboundFormProps) {
   const [status, setStatus] = useState<InboundStatus>("in_transit");
   const [inboundDate, setInboundDate] = useState(beijingToday);
   const [unitCostBasis, setUnitCostBasis] = useState<InboundPriceBasis>(CNY_TAX_INCLUDED);
@@ -129,7 +130,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
   const importGeneration = useRef(0);
   const everUncertain = useRef(false);
   const [source, setSource] = useState<ImportSource | null>(null);
-  const [mapping, setMapping] = useState<InboundBulkMapping>(() => suggestInboundBulkMapping([]));
+  const [mapping, setMapping] = useState<InboundBulkMapping>(() => ({ ...suggestInboundBulkMapping([]), operator: null }));
   const [drafts, setDrafts] = useState<ProcurementBuyerDraftRow[]>([]);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteValue, setPasteValue] = useState("");
@@ -149,10 +150,14 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
 
   const utils = trpc.useUtils();
   const bulkCreateMutation = trpc.inbound.bulkCreate.useMutation();
+  const batchBuyer = useMemo(
+    () => selectedProcurementBuyer(buyerScope, defaultBuyerUserId) ?? defaultProcurementBuyer(buyerScope),
+    [buyerScope, defaultBuyerUserId],
+  );
   const baseLocked = requestState !== "idle" || readingFile;
   const documentDraft = useInboundDocumentDraft({
     ownerScope: documentOwnerScope,
-    responseFence: `${documentResponseFence}:${clientRequestId}:${JSON.stringify(buyerScope)}:${JSON.stringify(drafts.map(row => row.buyerUserId))}`,
+    responseFence: `${documentResponseFence}:${clientRequestId}:${JSON.stringify(buyerScope)}:${batchBuyer?.userId ?? ""}`,
     clientRequestId,
     enabled: documentEnabled && !!uploadDocument,
     upload: uploadDocument ?? (() => Promise.reject(new Error("附件上传服务暂不可用，请稍后重试"))),
@@ -185,7 +190,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
     onBusyChange?.(false);
   }, [onBusyChange, onDirtyChange]);
 
-  const snapshot = () => JSON.stringify({ status, inboundDate, unitCostBasis, taxRate, drafts, buyerScope, documents: stableInboundDocuments(documentDraft.documents) });
+  const snapshot = () => JSON.stringify({ status, inboundDate, unitCostBasis, taxRate, drafts, buyerScope, batchBuyerId: batchBuyer?.userId ?? null, documents: stableInboundDocuments(documentDraft.documents) });
 
   const markChanged = () => {
     if (locked) return false;
@@ -205,7 +210,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
     setClientRequestId(newClientRequestId());
     setSource(next);
     setMappingOpen(true);
-    setMapping(suggestInboundBulkMapping(next.headers));
+    setMapping({ ...suggestInboundBulkMapping(next.headers), operator: null });
     setDrafts([]);
     setCellErrors({});
     setFileError(next.rows.filter(isNonBlankRow).length > INBOUND_BULK_MAX_ROWS ? `导入内容有 ${next.rows.filter(isNonBlankRow).length} 行，单批最多 ${INBOUND_BULK_MAX_ROWS} 行；请拆分后再预览。` : "");
@@ -227,7 +232,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
       documentDraft.reset();
       setIsDirty(true); setClientRequestId(newClientRequestId()); setConfirmation(null); setSaveError("");
       setSource({headers,rows:rawRows,name:"Excel",sheetName}); setMappingOpen(true);
-    setMapping(suggestInboundBulkMapping(headers));setDrafts([]);setCellErrors({});
+    setMapping({ ...suggestInboundBulkMapping(headers), operator: null });setDrafts([]);setCellErrors({});
     setFileError(rawRows.filter(isNonBlankRow).length > INBOUND_BULK_MAX_ROWS ? "每批最多200行，请拆分后上传" : "");
   };
   const selectFile = async (file: File | undefined) => {
@@ -267,7 +272,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
         return;
       }
       setImportSource({ headers: parsed.headers, rows: parsed.rows, name: "Excel 粘贴" });
-      setMapping(suggestInboundBulkMapping(parsed.headers));
+      setMapping({ ...suggestInboundBulkMapping(parsed.headers), operator: null });
       setDrafts([]);
       setCellErrors({});
       setFileError(parsed.rows.filter(isNonBlankRow).length > INBOUND_BULK_MAX_ROWS ? `粘贴内容有 ${parsed.rows.filter(isNonBlankRow).length} 行，单批最多 ${INBOUND_BULK_MAX_ROWS} 行；请拆分后再预览。` : "");
@@ -299,10 +304,15 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
       return;
     }
     if (!markChanged()) return;
-    const attributed = next.map(row => attachImportedProcurementBuyer(row, buyerScope));
+    const attributed = next.map(row => ({
+      ...row,
+      buyerUserId: batchBuyer ? String(batchBuyer.userId) : "",
+      operator: batchBuyer?.name ?? "",
+      buyerImportError: undefined,
+    }));
     setDrafts(attributed);
     setMappingOpen(false);
-    setCellErrors(Object.fromEntries(attributed.filter(row => row.buyerImportError).map(row => [fieldErrorKey(row.rowKey, "operator"), row.buyerImportError!])));
+    setCellErrors({});
     setFileError("");
   };
 
@@ -314,7 +324,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
     }
     if (!markChanged()) return;
     const sourceRow = Math.max(1, ...drafts.map(row => row.sourceRow), ...(source?.rows.map((_, index) => index + 2) ?? [1])) + 1;
-    const buyer = defaultProcurementBuyer(buyerScope);
+    const buyer = batchBuyer;
     setDrafts(current => [...current, { ...emptyInboundBulkRow(sourceRow), buyerUserId: buyer ? String(buyer.userId) : "", operator: buyer?.name ?? "" }]);
     setCellErrors({});
   };
@@ -359,22 +369,23 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
       setFormError(batchError);
       return null;
     }
+    if (!batchBuyer) {
+      setFormError(buyerError || "请先在上方选择有效采购员");
+      return null;
+    }
     // The shared schema may strip unknown fields during a rolling release;
     // validate all existing fields, then explicitly attach trusted numeric IDs.
-    const normalized = drafts.map(row => ({ ...row, buyerUserId: Number(row.buyerUserId), operator: selectedProcurementBuyer(buyerScope, row.buyerUserId)?.name ?? row.operator }));
+    const normalized = drafts.map(row => ({ ...row, buyerUserId: batchBuyer.userId, operator: batchBuyer.name }));
     const result = validateInboundBulkDraft(normalized as unknown as InboundBulkDraftRow[], status);
     const nextErrors: Record<string, string> = {};
     for (const error of result.errors) nextErrors[fieldErrorKey(error.rowKey, error.field)] = error.message;
-    for (const row of drafts) { const error = procurementBuyerDraftError(row, buyerScope); if (error) nextErrors[fieldErrorKey(row.rowKey, "operator")] = error; }
     setCellErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
       setFormError(`请修正 ${Object.keys(nextErrors).length} 处数据后再确认录入`);
       return null;
     }
     return { ...result, missingPriceRows: drafts.filter(row => !row.unitCost.trim()), rows: result.rows.map(row => {
-      const draft = drafts.find(draft => draft.sourceRow === row.sourceRow)!;
-      const buyer = selectedProcurementBuyer(buyerScope, draft.buyerUserId)!;
-      return { ...row, buyerUserId: buyer.userId, operator: buyer.name };
+      return { ...row, buyerUserId: batchBuyer.userId, operator: batchBuyer.name };
     }) };
   };
 
@@ -471,7 +482,7 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
   const downloadTemplate = async () => {
     try {
       const XLSX = await import("xlsx");
-      const worksheet = XLSX.utils.aoa_to_sheet([INBOUND_BULK_FIELDS.map(field => String(field.label))], { cellDates: false });
+      const worksheet = XLSX.utils.aoa_to_sheet([INBOUND_BULK_FIELDS.filter(field => field.key !== "operator").map(field => String(field.label))], { cellDates: false });
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "批量入库");
       XLSX.writeFile(workbook, "入库批量导入模板.xlsx", { cellDates: false });
@@ -552,19 +563,13 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
         <div className="mt-2 flex justify-end"><button type="button" className="crm-btn crm-btn-sm crm-btn-primary" disabled={locked} onClick={importPaste}>读取粘贴</button></div>
       </div>}
 
-      {sheetNames.length > 1 && <label className="erp-field-label block">工作表
-        <select aria-label="工作表" className="crm-input ml-2 min-w-40" disabled={locked} value={source?.sheetName ?? sheetNames[0]} onChange={event => { void changeSheet(event.target.value); }}>
-          {sheetNames.map(name => <option key={name} value={name}>{name}</option>)}
-        </select>
-      </label>}
-
       {source && <div className="inbound-entry-card p-3" data-testid="inbound-bulk-mapping">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="text-[13px] font-medium text-[#303642]">表头对应 <span className="font-normal text-[#8A94A3]">{source.name}{source.sheetName ? ` · ${source.sheetName}` : ""} · {nonBlankSourceRows} 行</span></div>
           <div className="flex gap-2">{drafts.length > 0 && <button type="button" className="crm-btn crm-btn-sm" disabled={locked} onClick={() => setMappingOpen(value => !value)}>{mappingOpen ? "收起对应" : "修改对应"}</button>}{mappingOpen && <button type="button" className="crm-btn crm-btn-sm crm-btn-primary" disabled={locked || !buyerScope || nonBlankSourceRows > INBOUND_BULK_MAX_ROWS} onClick={buildPreview}>预览</button>}</div>
         </div>
         <div hidden={!mappingOpen} className={mappingOpen ? "grid gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-3" : "hidden"}>
-          {INBOUND_BULK_FIELDS.map(field => <label key={field.key} className="flex items-center gap-2 text-[12px] text-slate-600">
+          {INBOUND_BULK_FIELDS.filter(field => field.key !== "operator").map(field => <label key={field.key} className="flex items-center gap-2 text-[12px] text-slate-600">
             <span className="w-24 shrink-0 truncate">{field.label}{field.required ? " *" : ""}</span>
             <select aria-label={`${field.label}对应列`} className={`crm-input h-8 min-w-0 flex-1 text-[12px] ${mappingErrors.some(error => error.includes(field.label)) ? "border-[#C63C3C]" : ""}`} disabled={locked} value={mapping[field.key] ?? ""} onChange={event => changeMapping(field.key, event.target.value)}>
               <option value="">不导入</option>
@@ -584,17 +589,17 @@ export function BulkInboundForm({ documentOwnerScope = "local-bulk-draft", docum
           </div>
         </div>
         <div className="inbound-bulk-table-scroll overflow-auto">
-          <table className={`crm-table text-[12px] ${showOptionalColumns ? "min-w-[1620px]" : "min-w-[1120px]"}`}>
+          <table className={`crm-table text-[12px] ${showOptionalColumns ? "min-w-[1480px]" : "min-w-[960px]"}`}>
             <thead><tr>
               <th className="sticky left-0 z-30 w-[72px] min-w-[72px] bg-[#FAFAFA]">行</th>
-              {INBOUND_BULK_FIELDS.filter(field => showOptionalColumns || PRIORITY_FIELDS.has(field.key)).map(field => <th key={field.key} className={field.key === "partNumber" ? "sticky left-[72px] z-20 min-w-[180px] bg-[#FAFAFA]" : undefined}>{field.key === "unitCost" ? priceHeader : field.label}{field.required || (field.key === "location" && status === "received") ? " *" : ""}</th>)}
+              {INBOUND_BULK_FIELDS.filter(field => field.key !== "operator" && (showOptionalColumns || PRIORITY_FIELDS.has(field.key))).map(field => <th key={field.key} className={field.key === "partNumber" ? "sticky left-[72px] z-20 min-w-[180px] bg-[#FAFAFA]" : undefined}>{field.key === "unitCost" ? priceHeader : field.label}{field.required || (field.key === "location" && status === "received") ? " *" : ""}</th>)}
               <th className="sticky right-0 z-20 bg-[#FAFAFA]">操作</th>
             </tr></thead>
             <tbody>
-              {!drafts.length && <tr><td colSpan={(showOptionalColumns ? INBOUND_BULK_FIELDS.length : PRIORITY_FIELDS.size) + 2} className="py-8 text-center text-[#8A94A3]">上传文件或新增行</td></tr>}
+              {!drafts.length && <tr><td colSpan={INBOUND_BULK_FIELDS.filter(field => field.key !== "operator" && (showOptionalColumns || PRIORITY_FIELDS.has(field.key))).length + 2} className="py-8 text-center text-[#8A94A3]">上传文件或新增行</td></tr>}
               {drafts.map(row => <tr key={row.rowKey}>
                 <td className="sticky left-0 z-20 w-[72px] min-w-[72px] whitespace-nowrap bg-white text-[12px] text-[#6B7280]">第{row.sourceRow}行</td>
-                {INBOUND_BULK_FIELDS.filter(field => showOptionalColumns || PRIORITY_FIELDS.has(field.key)).map(field => {
+                {INBOUND_BULK_FIELDS.filter(field => field.key !== "operator" && (showOptionalColumns || PRIORITY_FIELDS.has(field.key))).map(field => {
                   const error = field.key === "operator" ? procurementBuyerDraftError(row, buyerScope) || cellErrors[fieldErrorKey(row.rowKey, field.key)] : cellErrors[fieldErrorKey(row.rowKey, field.key)];
                   const missingPrice = field.key === "unitCost" && showMissingPriceFocus && !row.unitCost.trim();
                   return <td key={field.key} className={`${field.key === "partNumber" ? "sticky left-[72px] z-10 min-w-[180px] bg-white" : "min-w-[122px]"} p-1.5 align-top`}>

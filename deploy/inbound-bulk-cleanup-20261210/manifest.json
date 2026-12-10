@@ -1,0 +1,16 @@
+{
+  "releaseId": "inbound-bulk-cleanup-20261210",
+  "builtAt": "2026-12-10T08:28:26.112Z",
+  "baseline": {
+    "adminHtmlSha256": "7edc85fe966ba4e07489279519648dd1addb87dc482670d3c5cec2ccad1901f4",
+    "adminBwpFile": "BusinessWorkbenchPage-sales-cancel-20261210-5e71006c6dcb59f41fc6a2e8.js",
+    "adminBwpSha256": "5e71006c6dcb59f41fc6a2e8fcf309fd42364970c25202bd06805e84f4b73a6e"
+  },
+  "artifacts": {
+    "adminBwpFile": "BusinessWorkbenchPage-inbound-bulk-20261210-0b41c2680b5bfffc9b04e31a.js",
+    "adminBwpSha256": "0b41c2680b5bfffc9b04e31a43a135dd715a571f573d9a872363d9840732a8d8",
+    "adminBwpBytes": 7118241,
+    "adminHtmlSha256": "c49b6427609e6553bb51c4bb379223aed2cb7538e87e905a400909e0ef377148",
+    "adminHtmlBytes": 600316
+  }
+}
