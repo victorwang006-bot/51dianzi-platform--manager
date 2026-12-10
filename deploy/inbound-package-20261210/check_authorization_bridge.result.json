@@ -1,0 +1,55 @@
+{
+  "status": "PASS",
+  "checks": 17,
+  "passed": [
+    "context exported functions bridged; no second request ALS",
+    "front change limited to five replacements and existing inbound capability entries",
+    "BFF change limited to inbound entry and exact context-only proof omission",
+    "old context grant reproduces strict-schema inventoryScopeWrite rejection",
+    "read-only context grant has no inventory write proof and fits unchanged native schema",
+    "non-context grant retains original write coverage and other fields",
+    "all five runtime exports present; four routers preserve native createCaller",
+    "trusted multi-enterprise actor selects tenant 1 with real membership + ERP key checks",
+    "counterfactual duplicate native ALS reproduces multi-enterprise selection failure",
+    "both personal summary routers use native delegation, not conflicting browser header",
+    "no selected tenant still rejects ambiguous memberships; actor mismatch cannot inherit ALS",
+    "unknown tenant / suspended member / missing ERP key remain forbidden",
+    "disabled user / ERP revoked / delegation actor mismatch remain forbidden before summaries",
+    "new enterprise application cannot be used to access existing business data",
+    "parallel native ALS scopes remain isolated",
+    "repeated builds from immutable live baseline are identical (no duplicate injection)",
+    "no real database connections; formal package-release untouched"
+  ],
+  "runtimeName": "inboundPackage.67becf0ee0ebd5de166d2fe4.runtime.mjs",
+  "runtimeSha256": "67becf0ee0ebd5de166d2fe401ece13d117871677b5aa80ac958e7cc16553c8a",
+  "bridgeRequirements": {
+    "d51:db": [
+      "buildAdminOrderConditions",
+      "getDb",
+      "getUserById",
+      "sellerOrderReadWhere"
+    ],
+    "d51:adminDb": [
+      "acquireFactoryReceptionAdminLease",
+      "adminDbAvailable",
+      "dictLookup"
+    ],
+    "d51:storage": [
+      "storageAssertPrivateObjectAvailable",
+      "storageGetAccessUrl",
+      "storagePutPrivate"
+    ],
+    "d51:trpc": [
+      "createCrmPermissionProcedure",
+      "protectedProcedure",
+      "router"
+    ],
+    "d51:enterpriseRequestContext": [
+      "enterpriseSelectionRequiredError",
+      "getEnterpriseBusinessRequestContext"
+    ]
+  },
+  "scope": "Local temporary builds + native functions extracted from live; mocked DB/ERP; summaries stop at first service SQL sentinel.",
+  "realDatabaseConnections": 0,
+  "packageReleaseUnchanged": true
+}

@@ -1,10 +1,10 @@
 {
-  "runtimeName": "inboundPackage.89dfe5a75f4b4cec47663fb1.runtime.mjs",
-  "runtimeSha256": "89dfe5a75f4b4cec47663fb1204554d3d989bac43995f66c229b2dda436ec9b1",
+  "runtimeName": "inboundPackage.67becf0ee0ebd5de166d2fe4.runtime.mjs",
+  "runtimeSha256": "67becf0ee0ebd5de166d2fe401ece13d117871677b5aa80ac958e7cc16553c8a",
   "oldIndexSha256": "6d823b010c2699e2d628d426688153a6ddfb10f7913ac6181066e6d8feb251aa",
-  "newIndexSha256": "01511a4b9b3e25c59cb46d387eaa1c870ebe19bb4c862284f970a241ad15be94",
+  "newIndexSha256": "ed9c901ef554b5324c2dfd418e96f98b6fcb952e18a10bd63e5c792952f531ae",
   "oldAdminIndexSha256": "61d20e5619be1c8d85fe7ca18107f76aa4c482f04ebf4e8e68fb6044563935b4",
-  "newAdminIndexSha256": "1c59571dd2f7f5ab84944d66aff31a08ee723937e957f04068234fc0a18e6ddd",
+  "newAdminIndexSha256": "4fb086b362ac1f990f4ef6fca83ff24c14eafd616f3905c04aeb8ba2ae7e3f1b",
   "bridgeRequirements": {
     "d51:db": [
       "buildAdminOrderConditions",
@@ -26,6 +26,10 @@
       "createCrmPermissionProcedure",
       "protectedProcedure",
       "router"
+    ],
+    "d51:enterpriseRequestContext": [
+      "enterpriseSelectionRequiredError",
+      "getEnterpriseBusinessRequestContext"
     ]
   },
   "sourceInputs": [
@@ -83,7 +87,6 @@
     "../platform/drizzle/customerDemandRevisionTables.ts",
     "../platform/drizzle/purchaseOrderTables.ts",
     "../platform/drizzle/schema.ts",
-    "../platform/server/services/enterpriseRequestContext.ts",
     "../platform/server/services/enterprisePermissions.ts",
     "../platform/server/services/erpSalesStaffPolicy.ts",
     "../platform/server/services/customerService.ts",

@@ -477,7 +477,9 @@ async function withCurrentBusinessAuthorization<T>(
     const requestOfficialInventoryPermissions = officialInventoryPermissions ? {
       ...officialInventoryPermissions,
       customerScopeRead: businessScopeAllows(scope, "customers", "read"),
-      inventoryScopeWrite: officialInventoryPermissions.write === true && businessScopeAllows(scope, "inventory", "write"),
+      // The read-only context protocol has no stock-write proof field. Keep
+      // write overlays on command paths rather than invalidating its strict HMAC DTO.
+      ...(!contextProjection ? { inventoryScopeWrite: officialInventoryPermissions.write === true && businessScopeAllows(scope, "inventory", "write") } : {}),
       ...(channel && officialInventoryPermissions.write === true && businessScopeAllows(scope, "inventory", "write") ? { materialBusinessTeamLeaderWrite: { adminAccountId: account.id, staffUserId: staffBinding.frontUserId } } : {}),
       ...(channelMaterialManagement && officialInventoryPermissions.write === true && businessScopeAllows(scope, "inventory", "write") ? { channelMaterialManagement } : {}),
       ...(channelProfileTeamRead ? { channelProfileTeamRead } : {}),

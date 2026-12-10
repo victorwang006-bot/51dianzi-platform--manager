@@ -404,6 +404,21 @@ describe("v13 native channel read context and revocation", () => {
       officialInventoryPermissions: { read: true, write: false, note: false, authorizationVersion: "front-verified-grant" },
     };
   }
+  it.each(["context", "navigation", "merchants"] as const)("%s sends only the existing strict read-context grant fields", async entry => {
+    scopePermissions = ["business.context.read", "business.inventory.read", "business.inventory.write", "business.customers.read"];
+    dbMocks.getAdminUserPermissions.mockResolvedValue(["officialInventory.read", "officialInventory.write"]);
+    getPlatformBusinessContext.mockResolvedValue(channelContext());
+    const caller = businessRouter.createCaller(context());
+    if (entry === "merchants") await caller.merchants({}); else await caller[entry]();
+    expect(getPlatformBusinessContext).toHaveBeenCalledTimes(1);
+    const permissions = getPlatformBusinessContext.mock.calls[0][1].officialInventoryPermissions;
+    expect(permissions).toMatchObject({ read: true, write: true, customerScopeRead: true });
+    expect(permissions).not.toHaveProperty("inventoryScopeWrite");
+    expect(permissions).not.toHaveProperty("channelMaterialManagement");
+    expect(permissions).not.toHaveProperty("materialBusinessTeamLeaderWrite");
+    const { officialInventoryPermissionsSchema } = await import("../client/src/business/platform/shared/internalBusinessOfficialInventory");
+    expect(officialInventoryPermissionsSchema.safeParse(permissions).success).toBe(true);
+  });
   it("native read with a real active binding/scope does not require legacy ERP read/write permissions", async () => {
     scopePermissions = [];
     dbMocks.getAdminUserPermissions.mockResolvedValue(["officialInventory.read"]);
