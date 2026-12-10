@@ -448,7 +448,9 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
     gross = 0n,
     net = 0n;
   filtered.forEach((o: any) => {
-    sales += __sv2_micro(o.totalAmount);
+    if (tab === "cancelled" || o.status !== "cancelled") {
+      sales += __sv2_micro(o.totalAmount);
+    }
     if (o.status !== "cancelled") due += __sv2_due(o);
     const p = o.status !== "cancelled" ? __sv2_orderProfit(details[o.id] ?? o) : null;
     if (p) {
@@ -748,6 +750,10 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                       <small className="__sv2_subline __sv2_nowrap">
                         待收 {__sv2_money(dueAmt)}
                       </small>
+                    ) : cancel && paidAmt > 0n ? (
+                      <small className="__sv2_subline __sv2_nowrap">
+                        需线下退款
+                      </small>
                     ) : null}
                   </td>
                   <td className="__sv2_status_cell">
@@ -777,6 +783,10 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                       <small className="__sv2_subline __sv2_nowrap">
                         {Number(o.shippedQty).toLocaleString("en-US")}/
                         {qtyText}
+                      </small>
+                    ) : cancel && o.shippedQty > 0 ? (
+                      <small className="__sv2_subline __sv2_nowrap">
+                        已回补库存
                       </small>
                     ) : null}
                   </td>
@@ -1325,7 +1335,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
   };
   const action = async (kind: any, payload: any) => {
     if (!writable() || running.current || readonly) return;
-    if (diffs.length) {
+    if (diffs.length && kind !== "cancel") {
       setError("请先保存订单修改，再登记收款或出货。");
       return;
     }
@@ -1346,8 +1356,9 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
         setPayOpen(false);
         setShipOpen(false);
         setCancelOpen(false);
-        setError("操作成功。");
-        onChanged("订单已更新");
+        if (kind === "cancel") setCancelReason("");
+        setError(kind === "cancel" ? "订单已取消。" : "操作成功。");
+        onChanged(kind === "cancel" ? "订单已取消" : "订单已更新");
       }
     } catch (err: any) {
       if (writable()) setError(__sv2_error(err));
@@ -2547,15 +2558,11 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
           {order && !readonly ? (
             <__sv2_Button
               danger
-              disabled={
-                locked || __sv2_paid(order) > 0n || order.shippedQty > 0
-              }
-              title={
-                __sv2_paid(order) > 0n || order.shippedQty > 0
-                  ? "已有收款或出货，不能取消订单"
-                  : ""
-              }
-              onClick={() => setCancelOpen(true)}
+              disabled={locked}
+              onClick={() => {
+                setError("");
+                setCancelOpen(true);
+              }}
             >
               取消订单
             </__sv2_Button>
@@ -2728,26 +2735,49 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
               <DialogHeader>
                 <DialogTitle>确认取消销售订单？</DialogTitle>
               </DialogHeader>
-              <p>取消后释放库存预留且订单只读。已有收款或出货不得取消。</p>
+              <p>取消后订单变为只读，未出货的库存预留将自动释放。</p>
+              {Number(order?.shippedQty ?? 0) > 0 ? (
+                <p className="__sv2_amber">
+                  本订单已出货{" "}
+                  {Number(order.shippedQty).toLocaleString("en-US")}{" "}
+                  件，确认取消后将自动把已出货数量回补至原入库批次与库存台账，并冲销对应出库单。
+                </p>
+              ) : null}
+              {order && __sv2_paid(order) > 0n ? (
+                <p className="__sv2_amber">
+                  本订单已登记收款 {__sv2_money(__sv2_paid(order))}
+                  ，取消后历史收款记录将保留以便对账，请在线下安排对应退款。
+                </p>
+              ) : null}
               <__sv2_Input
                 label="取消原因"
                 value={cancelReason}
                 maxLength={500}
                 onChange={setCancelReason}
+                placeholder="请填写取消原因"
               />
-              <__sv2_Button
-                danger
-                disabled={busy || !cancelReason.trim()}
-                onClick={() =>
-                  action("cancel", {
-                    id: order.id,
-                    version: order.version,
-                    reason: cancelReason.trim(),
-                  })
-                }
-              >
-                确认取消订单
-              </__sv2_Button>
+              {error ? <p className="__sv2_red">{error}</p> : null}
+              <div className="__sv2_reviewfoot">
+                <__sv2_Button
+                  disabled={busy}
+                  onClick={() => setCancelOpen(false)}
+                >
+                  返回
+                </__sv2_Button>
+                <__sv2_Button
+                  danger
+                  disabled={busy || !cancelReason.trim()}
+                  onClick={() =>
+                    action("cancel", {
+                      id: order.id,
+                      version: order.version,
+                      reason: cancelReason.trim(),
+                    })
+                  }
+                >
+                  确认取消订单
+                </__sv2_Button>
+              </div>
             </DialogContent>
           </Dialog>
         ) : null}

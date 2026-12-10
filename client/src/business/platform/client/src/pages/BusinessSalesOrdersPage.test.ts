@@ -3,13 +3,13 @@ import * as React from "react";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const runtime = vi.hoisted(() => ({ order: null as any, enabled: true, create: vi.fn(), revise: vi.fn(), fetch: vi.fn(), queries: [] as string[] }));
+const runtime = vi.hoisted(() => ({ order: null as any, orders: null as any[] | null, enabled: true, create: vi.fn(), revise: vi.fn(), cancel: vi.fn(), fetch: vi.fn(), queries: [] as string[] }));
 vi.mock("../../../../api/business-auth", () => ({ useAuth: () => ({ user: { id: 7, name: "合成销售员" } }) }));
 vi.mock("../components/companyStock/useCompanyStockSession", () => ({ useCompanyStockScope: () => ({ ready: runtime.enabled, identityKey: "synthetic-identity", storageScope: "synthetic-scope" }) }));
 vi.mock("../../../../api/business-trpc", () => {
   const query = (name: string) => ({
-    useQuery: (input: any, options: any = {}) => { runtime.queries.push(name); return { data: name === "list" ? { items: runtime.order ? [runtime.order] : [], total: runtime.order ? 1 : 0 } : name === "get" && input?.id ? runtime.order : { items: [], total: 0 }, isSuccess: true, isFetching: false, isError: false, refetch: vi.fn() }; },
-    useMutation: () => ({ mutateAsync: name === "createCompanyStock" ? runtime.create : name === "revise" ? runtime.revise : vi.fn().mockResolvedValue({}), isPending: false }),
+    useQuery: (input: any, options: any = {}) => { runtime.queries.push(name); const listItems = runtime.orders ?? (runtime.order ? [runtime.order] : []); return { data: name === "list" ? { items: listItems, total: listItems.length } : name === "get" && input?.id ? runtime.order : { items: [], total: 0 }, isSuccess: true, isFetching: false, isError: false, refetch: vi.fn() }; },
+    useMutation: () => ({ mutateAsync: name === "createCompanyStock" ? runtime.create : name === "revise" ? runtime.revise : name === "cancel" ? runtime.cancel : vi.fn().mockResolvedValue({}), isPending: false }),
     fetch: runtime.fetch, invalidate: vi.fn(),
   });
   const api = new Proxy({}, { get: (_, name: string) => query(name) });
@@ -26,8 +26,8 @@ function order() { return { id: 11, customerId: 1, customerName: "合成客户",
 let root: Root, host: HTMLDivElement;
 beforeEach(() => {
   Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true, IntersectionObserver: class { constructor(_: any) {} observe() {} disconnect() {} } });
-  vi.clearAllMocks(); sessionStorage.clear(); runtime.order = order(); runtime.enabled = true; runtime.queries = [];
-  runtime.fetch.mockImplementation(async () => runtime.order); runtime.create.mockResolvedValue({ id: 11, orderNumber: "SYNTHETIC-11" }); runtime.revise.mockResolvedValue({});
+  vi.clearAllMocks(); sessionStorage.clear(); runtime.order = order(); runtime.orders = null; runtime.enabled = true; runtime.queries = [];
+  runtime.fetch.mockImplementation(async () => runtime.order); runtime.create.mockResolvedValue({ id: 11, orderNumber: "SYNTHETIC-11" }); runtime.revise.mockResolvedValue({}); runtime.cancel.mockResolvedValue({ id: 11, version: 2, status: "cancelled" });
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
@@ -103,5 +103,51 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
     expect(cells[0].textContent).not.toContain("已完成");
     expect(host.textContent).not.toContain("待收 ¥0.00");
     expect(host.textContent).not.toContain("3/3");
+  });
+  it("已收款未出货且税务口径待核的订单支持取消并展示线下退款提示", async () => {
+    runtime.order = order();
+    runtime.order.salesTaxMode = null;
+    runtime.order.paidAmount = "37.0200";
+    runtime.order.shippedQty = 0;
+    await render({ id: 11 });
+    const cancelBtn = button("取消订单");
+    expect(cancelBtn).toBeDefined();
+    expect(cancelBtn.disabled).toBe(false);
+    await click("取消订单");
+    expect(host.textContent).toContain("本订单已登记收款 ¥37.02");
+    expect(host.textContent).toContain("请在线下安排对应退款");
+    expect(host.textContent).not.toContain("本订单已出货");
+    await fill("取消原因", "客户临时取消订单");
+    await click("确认取消订单");
+    expect(runtime.cancel).toHaveBeenCalledWith({ id: 11, version: 1, reason: "客户临时取消订单" });
+  });
+  it("已出货且已收款的已完成订单支持取消并提示自动回补库存与线下退款", async () => {
+    runtime.order = order();
+    runtime.order.status = "completed";
+    runtime.order.shippedQty = 3;
+    runtime.order.items[0].shippedQty = 3;
+    runtime.order.paidAmount = "37.0200";
+    await render({ id: 11 });
+    const cancelBtn = button("取消订单");
+    expect(cancelBtn).toBeDefined();
+    expect(cancelBtn.disabled).toBe(false);
+    await click("取消订单");
+    expect(host.textContent).toContain("本订单已出货 3 件");
+    expect(host.textContent).toContain("自动把已出货数量回补至原入库批次与库存台账");
+    expect(host.textContent).toContain("本订单已登记收款 ¥37.02");
+    await fill("取消原因", "客户退货取消");
+    await click("确认取消订单");
+    expect(runtime.cancel).toHaveBeenCalledWith({ id: 11, version: 1, reason: "客户退货取消" });
+  });
+  it("列表页全部页签金额汇总排除已取消订单，并在已取消行展示退款与回补库存提示", async () => {
+    const active = order();
+    const cancelled = { ...order(), id: 12, orderNumber: "SYNTHETIC-12", status: "cancelled", totalAmount: "100.0000", paidAmount: "100.0000", shippedQty: 3, shipmentStatus: "shipped" };
+    runtime.orders = [active, cancelled];
+    await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
+    const summaryText = host.querySelector(".__sv2_summary")?.textContent ?? "";
+    expect(summaryText).toContain("¥37.02");
+    expect(summaryText).not.toContain("¥137.02");
+    expect(host.textContent).toContain("需线下退款");
+    expect(host.textContent).toContain("已回补库存");
   });
 });

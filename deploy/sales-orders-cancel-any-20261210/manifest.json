@@ -1,0 +1,21 @@
+{
+  "scope": "sales-orders-cancel-any-20261210",
+  "builtAtUtc": "2026-12-10T08:21:01.874Z",
+  "frontend": {
+    "salesRuntimeHash": "4e57cb241da00e4bf97a36549a991078b52e12ab6d882c1c3953d99262bd3b3b",
+    "oldBwpFilename": "BusinessWorkbenchPage-inbound-paid-inline-20261210-d38e4546d775eec349b43521.js",
+    "oldBwpHash": "d38e4546d775eec349b435215f49d682f72ca90f861db354da5fcc7edbf1f65b",
+    "newBwpFilename": "BusinessWorkbenchPage-sales-cancel-20261210-5e71006c6dcb59f41fc6a2e8.js",
+    "newBwpHash": "5e71006c6dcb59f41fc6a2e8fcf309fd42364970c25202bd06805e84f4b73a6e",
+    "oldHtmlHash": "6cc24597642545c57395e43e2a8a7dcd9617ef823a92532054581c86a6b420ff",
+    "newHtmlHash": "7edc85fe966ba4e07489279519648dd1addb87dc482670d3c5cec2ccad1901f4"
+  },
+  "frontBackend": {
+    "oldCrmFile": "CrmCompanyStock.20261210c.0f6da97509632928.runtime.mjs",
+    "oldCrmHash": "0f6da9750963292896f51896907d9c49c9d2efafaf222fe30173f413f139aa51",
+    "newCrmFile": "CrmCompanyStock.20261210d.7743e5e36e6c028d.runtime.mjs",
+    "newCrmHash": "7743e5e36e6c028d6f5e55d1decab794ecdd07cc5eedba39eca6c222e9a21ce6",
+    "oldIndexHash": "f6b7efaa5c51c0525911df07750e1a756684255f50383aa5fa807a646a9c4287",
+    "newIndexHash": "25950772c3ea580de9996ed15ea7599ea29e41142cc668e1227816f450ad3a6a"
+  }
+}
