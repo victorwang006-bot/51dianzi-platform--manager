@@ -497,6 +497,19 @@
   color: #94a3b8 !important;
   margin-bottom: 4px;
 }
+.__sv2_gross {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  border-top: 1px dashed #e2e8f0;
+  padding-top: 6px;
+  margin-top: 4px;
+  font-weight: 600;
+}
+.__sv2_gross b {
+  font-size: 14px;
+  color: #0f172a;
+}
 .__sv2_net {
   display: flex;
   justify-content: space-between;
@@ -586,6 +599,50 @@
 }
 .__sv2_records p {
   margin: 0 0 4px;
+}
+.__sv2_ship_row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.__sv2_ship_date {
+  width: 126px !important;
+  height: 26px !important;
+  padding: 0 6px !important;
+  font-size: 12px !important;
+}
+.__sv2_audit_list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  background: #f8fafc;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 19px;
+  color: #334155;
+}
+.__sv2_audit_list li + li {
+  margin-top: 2px;
+}
+.__sv2_audit_reason {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #64748b;
+}
+.__sv2_scope.__sv2_customer_create_modal {
+  width: calc(100vw - 32px) !important;
+  max-width: 920px !important;
+  max-height: 90vh !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column;
+}
+.__sv2_customer_create_body {
+  overflow-y: auto;
+  flex: 1;
 }
 .__sv2_inline {
   display: grid;

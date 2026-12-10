@@ -3,6 +3,7 @@ import { trpc as typedTrpc } from "../../../../api/business-trpc";
 import { useAuth } from "../../../../api/business-auth";
 import { useCompanyStockScope } from "../components/companyStock/useCompanyStockSession";
 import { SalesCustomerPicker } from "../components/companyStock/SalesCustomerPicker";
+import { CustomerCreateForm } from "../components/customers/CustomerCreateForm";
 import { CompanyStockShipmentForm } from "../components/companyStock/CompanyStockShipmentForm";
 import { Button } from "../components/ui/button";
 import {
@@ -36,6 +37,7 @@ import {
   __sv2_new,
   __sv2_totals,
   __sv2_localFinance,
+  __sv2_orderProfit,
   __sv2_payload,
   __sv2_editPreview,
   __sv2_validate,
@@ -84,7 +86,6 @@ function __sv2_Finance({ finance, totals, estimated }: any) {
           {finance ? "利润与提成" : "销售汇总"}
           {estimated && finance ? "（预估）" : ""}
         </strong>
-        <small>{finance ? "整单计档" : ""}</small>
       </div>
       <div className="__sv2_kv">
         <span>销售额</span>
@@ -101,11 +102,7 @@ function __sv2_Finance({ finance, totals, estimated }: any) {
               货款 {__sv2_money(finance.goods)} + 采购费用{" "}
               {__sv2_money(finance.procFee)}
             </small>
-          ) : (
-            <small className="__sv2_sub">
-              含采购费用 · 货款/费用拆分待后端提供
-            </small>
-          )}
+          ) : null}
           <div className="__sv2_kv">
             <span>差价</span>
             <b>{__sv2_money(finance.margin)}</b>
@@ -113,6 +110,12 @@ function __sv2_Finance({ finance, totals, estimated }: any) {
           <div className="__sv2_kv">
             <span>税扣</span>
             <b>{__sv2_money(-finance.tax)}</b>
+          </div>
+          <div className="__sv2_gross">
+            <span>毛利</span>
+            <b className={finance.gross < 0n ? "__sv2_red" : ""}>
+              {__sv2_money(finance.gross)}
+            </b>
           </div>
         </>
       ) : null}
@@ -122,15 +125,9 @@ function __sv2_Finance({ finance, totals, estimated }: any) {
       </div>
       {finance ? (
         <>
-          <div className="__sv2_net">
-            <span>净利润</span>
-            <b className={finance.net < 0n ? "__sv2_red" : ""}>
-              {__sv2_money(finance.net)}
-            </b>
-          </div>
           <div className="__sv2_com">
-            <span>预计提成 {finance.rate}%</span>
-            <b>{__sv2_money(finance.com)}</b>
+            <span>销售提成 {finance.rate}%</span>
+            <b>{__sv2_money(-finance.com)}</b>
           </div>
           <div className="__sv2_tiers">
             {[
@@ -143,9 +140,12 @@ function __sv2_Finance({ finance, totals, estimated }: any) {
               </div>
             ))}
           </div>
-          <small className="__sv2_muted">
-            回款完成后计入提成{estimated ? "；最终以保存后服务器结果为准" : ""}
-          </small>
+          <div className="__sv2_net">
+            <span>净利润</span>
+            <b className={finance.net < 0n ? "__sv2_red" : ""}>
+              {__sv2_money(finance.net)}
+            </b>
+          </div>
         </>
       ) : null}
     </section>
@@ -156,7 +156,6 @@ function __sv2_Expenses({ rows, onChange, disabled }: any) {
     <section className="crm-order-section">
       <div className="__sv2_heading">
         <strong>销售费用</strong>
-        <small>从订单利润中扣除</small>
       </div>
       <div className="__sv2_tw">
         <table className="__sv2_table __sv2_exp">
@@ -262,9 +261,23 @@ function __sv2_Expenses({ rows, onChange, disabled }: any) {
           ＋ 添加费用
         </__sv2_Button>
       ) : null}
-      <small className="__sv2_muted">最多30行</small>
     </section>
   );
+}
+function __sv2_parseAuditNote(note: any) {
+  const text = String(note ?? "").trim();
+  if (!text) return { items: [] as string[], reason: "" };
+  const parts = text
+    .split(/\n|；/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const items: string[] = [];
+  let reason = "";
+  parts.forEach((p) => {
+    if (/^原因[：:]/.test(p)) reason = p.replace(/^原因[：:]\s*/, "");
+    else items.push(p);
+  });
+  return { items, reason };
 }
 const __sv2_cache = new Map();
 export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
@@ -402,12 +415,16 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
     showProfit = rows.some((o: any) => __sv2_known(details[o.id] ?? o));
   let sales = 0n,
     due = 0n,
+    gross = 0n,
     net = 0n;
   filtered.forEach((o: any) => {
     sales += __sv2_micro(o.totalAmount);
     if (o.status !== "cancelled") due += __sv2_due(o);
-    if (o.status !== "cancelled" && __sv2_known(details[o.id] ?? o))
-      net += __sv2_micro((details[o.id] ?? o).profitBreakdown.netProfit);
+    const p = o.status !== "cancelled" ? __sv2_orderProfit(details[o.id] ?? o) : null;
+    if (p) {
+      gross += p.gross;
+      net += p.net;
+    }
   });
   const refresh = () => {
     __sv2_cache.clear();
@@ -457,15 +474,22 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
           <b>{__sv2_money(due)}</b>
         </div>
         {showProfit ? (
-          <div>
-            <span>净利润</span>
-            <b>{__sv2_money(net)}</b>
-            <small>
-              已核算 {profitRows.length}/{filtered.length} 行
-            </small>
-          </div>
+          <>
+            <div>
+              <span>毛利</span>
+              <b>{__sv2_money(gross)}</b>
+            </div>
+            <div>
+              <span>净利润</span>
+              <b className={net < 0n ? "__sv2_red" : "__sv2_green"}>
+                {__sv2_money(net)}
+              </b>
+              <small>
+                已核算 {profitRows.length}/{filtered.length} 行
+              </small>
+            </div>
+          </>
         ) : null}
-        <small>当前页 · 当前页签汇总（非全库）</small>
       </div>
       <div className="__sv2_tabs" role="tablist">
         {[
@@ -486,7 +510,6 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
             {title}
           </button>
         ))}
-        <small>页签筛选当前页数据</small>
       </div>
       {list.isError ? (
         <div role="alert" className="__sv2_alert">
@@ -508,7 +531,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                 "料号 / 品牌",
                 "数量 / 单价",
                 "订单金额",
-                ...(showProfit ? ["净利润 / 提成"] : []),
+                ...(showProfit ? ["毛利 / 提成", "净利润"] : []),
                 "收款",
                 "出货",
                 "负责人",
@@ -525,7 +548,8 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                 open = (action: any) =>
                   setSession({ id: o.id, key: scope + ":" + o.id, action }),
                 cancel = o.status === "cancelled",
-                ro = cancel || completed(o);
+                ro = cancel || completed(o),
+                profit = !cancel ? __sv2_orderProfit(d) : null;
               return (
                 <tr data-order-id={o.id} key={o.id}>
                   <td>
@@ -589,31 +613,43 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                     ) : null}
                   </td>
                   {showProfit ? (
-                    <td className="__sv2_n">
-                      {cancel ? (
-                        "—"
-                      ) : __sv2_known(d) ? (
-                        <>
+                    <>
+                      <td className="__sv2_n">
+                        {cancel ? (
+                          "—"
+                        ) : profit ? (
+                          <>
+                            <b
+                              className={
+                                profit.gross < 0n ? "__sv2_red" : ""
+                              }
+                            >
+                              {__sv2_money(profit.gross)}
+                            </b>
+                            <small>
+                              提成 {profit.rate}% · {__sv2_money(profit.com)}
+                            </small>
+                          </>
+                        ) : (
+                          <small>—</small>
+                        )}
+                      </td>
+                      <td className="__sv2_n">
+                        {cancel ? (
+                          "—"
+                        ) : profit ? (
                           <b
                             className={
-                              __sv2_micro(d.profitBreakdown.netProfit) < 0n
-                                ? "__sv2_red"
-                                : "__sv2_green"
+                              profit.net < 0n ? "__sv2_red" : "__sv2_green"
                             }
                           >
-                            {__sv2_money(d.profitBreakdown.netProfit)}
+                            {__sv2_money(profit.net)}
                           </b>
-                          {d.commissionPreview?.estimatedAmount != null ? (
-                            <small>
-                              提成 {d.commissionPreview.rate}% ·{" "}
-                              {__sv2_money(d.commissionPreview.estimatedAmount)}
-                            </small>
-                          ) : null}
-                        </>
-                      ) : (
-                        <small>—</small>
-                      )}
-                    </td>
+                        ) : (
+                          <small>—</small>
+                        )}
+                      </td>
+                    </>
                   ) : null}
                   <td>
                     <div>
@@ -668,7 +704,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                   </td>
                   <td className="__sv2_actions">
                     <button type="button" onClick={() => open("edit")}>
-                      查看
+                      {cancel ? "查看" : completed(o) ? "编辑" : "查看"}
                     </button>
                     {!ro ? (
                       <>
@@ -686,7 +722,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
             })}
             {!filtered.length && !list.isFetching ? (
               <tr>
-                <td colSpan={showProfit ? 10 : 9} className="__sv2_empty">
+                <td colSpan={showProfit ? 11 : 9} className="__sv2_empty">
                   当前页暂无符合此页签的订单
                 </td>
               </tr>
@@ -752,6 +788,8 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
     [history, setHistory] = React.useState<any>(false),
     [picker, setPicker] = React.useState<any>(null),
     [customerPicker, setCustomerPicker] = React.useState<any>(false),
+    [customerCreateOpen, setCustomerCreateOpen] = React.useState<any>(false),
+    [customerCreateSeed, setCustomerCreateSeed] = React.useState<any>(""),
     [lotSearch, setLotSearch] = React.useState<any>(""),
     [lotKeyword, setLotKeyword] = React.useState<any>(""),
     [lotPage, setLotPage] = React.useState<any>(1),
@@ -852,15 +890,9 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
       }));
     }
   }, [read.data, read.isFetching, orderId, enabled, order]);
-  const readonly =
-      !isNew &&
-      (order?.status === "cancelled" || (order && __sv2_complete(order))),
+  const readonly = !isNew && order?.status === "cancelled",
     locked = busy || !!pending || !enabled || readonly,
-    customerLocked =
-      !isNew &&
-      (order?.sourceType !== "company_stock" ||
-        __sv2_paid(order) > 0n ||
-        order?.shippedQty > 0),
+    customerLocked = false,
     totals = __sv2_totals(form),
     diffs = order ? __sv2_diffs(order, form) : [],
     errors = __sv2_validate(form, order),
@@ -1091,11 +1123,32 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
             version: order.version,
             requestId: reviseId.current,
             reason: reason.trim(),
+            ...(form.orderDate && form.orderDate !== __sv2_date(order.createdAt)
+              ? { orderDate: form.orderDate }
+              : {}),
             dueDate: form.dueDate || null,
             confirmationNote: form.confirmationNote.trim(),
             ...(form.salesTaxMode ? { salesTaxMode: form.salesTaxMode } : {}),
             ...(form.customerId !== order.customerId
               ? { customerId: form.customerId }
+              : {}),
+            ...((order.shipments ?? []).some(
+              (s: any) =>
+                form.shipmentDates?.[s.id] &&
+                form.shipmentDates[s.id] !== __sv2_date(s.createdAt),
+            )
+              ? {
+                  shipmentDates: (order.shipments ?? [])
+                    .filter(
+                      (s: any) =>
+                        form.shipmentDates?.[s.id] &&
+                        form.shipmentDates[s.id] !== __sv2_date(s.createdAt),
+                    )
+                    .map((s: any) => ({
+                      shipmentId: s.id,
+                      shippedAt: form.shipmentDates[s.id],
+                    })),
+                }
               : {}),
             lines: form.lines.map((l: any) => ({
               orderItemId: l.orderItemId,
@@ -1404,7 +1457,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                     </div>
                     <div>
                       <span>负责人：</span>
-                      {form.owner} <small>锁定</small>
+                      {form.owner}
                     </div>
                     <label>
                       <span>下单日期：</span>
@@ -1412,9 +1465,8 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                         label="下单日期"
                         type="date"
                         value={form.orderDate}
-                        disabled
-                        title="现有接口不支持修改下单日期"
-                        onChange={() => {}}
+                        disabled={locked}
+                        onChange={(v: any) => change({ orderDate: v })}
                       />
                     </label>
                     <label>
@@ -1432,6 +1484,10 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                     <div className="__sv2_picker">
                       <SalesCustomerPicker
                         enabled={enabled && !locked}
+                        onQuickCreate={(kw: string) => {
+                          setCustomerCreateSeed(kw);
+                          setCustomerCreateOpen(true);
+                        }}
                         onSelect={(customer: any) => {
                           if (writable()) {
                             change({
@@ -1728,9 +1784,6 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                                         : ""}
                                     </small>
                                   ) : null}
-                                  {l.shippedQty > 0 ? (
-                                    <small>已出货，料号/品牌/DC锁定</small>
-                                  ) : null}
                                   {isNew && form.source === "company_stock" ? (
                                     <button
                                       type="button"
@@ -1759,12 +1812,6 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                                     inputMode="numeric"
                                     value={l.qty}
                                     disabled={locked}
-                                    className={
-                                      "crm-input " +
-                                      (Number(l.qty) < Number(l.shippedQty ?? 0)
-                                        ? "__sv2_invalid"
-                                        : "")
-                                    }
                                     onChange={(v: any) =>
                                       changeLine(k, {
                                         qty: v,
@@ -1778,11 +1825,6 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                                       })
                                     }
                                   />
-                                  {Number(l.qty) < Number(l.shippedQty ?? 0) ? (
-                                    <small className="__sv2_red">
-                                      不能少于已出货 {l.shippedQty}
-                                    </small>
-                                  ) : null}
                                 </td>
                                 <td>
                                   <__sv2_Input
@@ -1848,11 +1890,6 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                       </span>
                     </div>
                   </div>
-                  {!isNew && !readonly ? (
-                    <small className="__sv2_muted">
-                      现有接口仅支持数量、单价调整；物料身份/增删行/换批次尚不支持。
-                    </small>
-                  ) : null}
                 </section>
                 <__sv2_Expenses
                   rows={form.expenses}
@@ -1927,11 +1964,6 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                   totals={totals}
                   estimated={estimated}
                 />
-                {!finance && previewInput && preview.isFetching ? (
-                  <small className="__sv2_muted">
-                    正在预估（不按零成本计算）…
-                  </small>
-                ) : null}
                 {preview.isError ? (
                   <small className="__sv2_muted">
                     利润预估暂不可用，保存后以服务器结果为准。
@@ -1940,7 +1972,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                 <section className="aui-data-panel __sv2_card">
                   <div className="__sv2_heading">
                     <strong>收款</strong>
-                    {!isNew && !readonly ? (
+                    {!isNew && !readonly && !(order && __sv2_complete(order)) ? (
                       <button
                         type="button"
                         className="__sv2_link"
@@ -2082,6 +2114,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                     <strong>出货</strong>
                     {!isNew &&
                     !readonly &&
+                    !(order && __sv2_complete(order)) &&
                     order?.shippedQty < order?.orderedQty ? (
                       <button
                         type="button"
@@ -2129,17 +2162,39 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                     </div>
                   </div>
                   <div className="__sv2_records">
-                    {order?.shipments?.map((s: any) => (
-                      <p key={s.id}>
-                        {__sv2_date(s.createdAt)}{" "}
-                        {s.deliveryMethod === "pickup"
-                          ? "自提"
-                          : s.expressCo + " " + s.expressNo}{" "}
-                        ·{" "}
-                        {s.items
-                          .map((x: any) => x.partNumber + "×" + x.qty)
-                          .join("，")}
-                      </p>
+                    {order?.shipments?.map((s: any, idx: number) => (
+                      <div key={s.id} className="__sv2_ship_row">
+                        {!locked ? (
+                          <__sv2_Input
+                            label={"出货时间" + (idx + 1)}
+                            type="date"
+                            className="crm-input __sv2_ship_date"
+                            value={
+                              form.shipmentDates?.[s.id] ??
+                              __sv2_date(s.createdAt)
+                            }
+                            onChange={(v: any) =>
+                              change({
+                                shipmentDates: {
+                                  ...(form.shipmentDates ?? {}),
+                                  [s.id]: v,
+                                },
+                              })
+                            }
+                          />
+                        ) : (
+                          <span>{__sv2_date(s.createdAt)}</span>
+                        )}
+                        <span>
+                          {s.deliveryMethod === "pickup"
+                            ? "自提"
+                            : s.expressCo + " " + s.expressNo}{" "}
+                          ·{" "}
+                          {s.items
+                            .map((x: any) => x.partNumber + "×" + x.qty)
+                            .join("，")}
+                        </span>
+                      </div>
                     ))}
                   </div>
                   {shipOpen && !readonly && order ? (
@@ -2377,15 +2432,19 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                   {__sv2_money(totals.sales! - (order ? __sv2_paid(order) : 0n))}
                 </p>
                 {__sv2_known(order) ? (
-                  <p>
-                    净利润 {__sv2_money(order.profitBreakdown.netProfit)} →{" "}
-                    {finance ? __sv2_money(finance.net) : "由服务器保存后核算"}
-                    ；提成{" "}
-                    {__sv2_money(
-                      order.commissionPreview?.estimatedAmount,
-                    )} → {finance ? __sv2_money(finance.com) : "由服务器核算"}
-                    （预估）
-                  </p>
+                  (() => {
+                    const prevProfit = __sv2_orderProfit(order);
+                    return (
+                      <p>
+                        毛利 {__sv2_money(prevProfit?.gross)} →{" "}
+                        {finance ? __sv2_money(finance.gross) : "待核算"}；提成{" "}
+                        {__sv2_money(prevProfit?.com)} →{" "}
+                        {finance ? __sv2_money(finance.com) : "待核算"}；净利润{" "}
+                        {__sv2_money(prevProfit?.net)} →{" "}
+                        {finance ? __sv2_money(finance.net) : "待核算"}
+                      </p>
+                    );
+                  })()
                 ) : null}
                 {form.lines.map((l: any) => {
                   const delta = Number(l.qty) - l.orderedQty;
@@ -2475,27 +2534,104 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
               </button>
             </header>
             <div>
-              {(order.audits ?? []).map((x: any) => (
-                <article key={x.id}>
-                  <small>
-                    {String(x.createdAt).replace("T", " ").slice(0, 19)}
-                  </small>
-                  <strong>
-                    {x.actorName} ·{" "}
-                    {({
-                      created: "创建订单",
-                      revised: "修改订单",
-                      payment: "登记收款",
-                      shipment: "登记出货",
-                      cancelled: "取消订单",
-                      expenses: "销售费用",
-                    } as Record<string, string>)[x.action] ?? x.action}
-                  </strong>
-                  <p>{x.note}</p>
-                </article>
-              ))}
+              {(order.audits ?? []).map((x: any) => {
+                const parsed = __sv2_parseAuditNote(x.note);
+                const structured: any[] = Array.isArray(x.changes)
+                  ? x.changes
+                  : [];
+                return (
+                  <article key={x.id}>
+                    <small>
+                      {String(x.createdAt).replace("T", " ").slice(0, 16)} ·{" "}
+                      {x.actorName}
+                    </small>
+                    <strong>
+                      {({
+                        created: "创建订单",
+                        revised: "修改订单",
+                        payment: "登记收款",
+                        shipment: "登记出货",
+                        cancelled: "取消订单",
+                        expenses: "销售费用",
+                      } as Record<string, string>)[x.action] ?? x.action}
+                    </strong>
+                    {structured.length ? (
+                      <ul className="__sv2_audit_list">
+                        {structured.map((c: any, idx: number) => (
+                          <li key={idx}>
+                            <span>{c.field}：</span>
+                            <s className="__sv2_old">{c.before}</s> →{" "}
+                            <b>{c.after}</b>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : parsed.items.length ? (
+                      <ul className="__sv2_audit_list">
+                        {parsed.items.map((item: string, idx: number) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {x.reason || parsed.reason ? (
+                      <div className="__sv2_audit_reason">
+                        原因：{x.reason || parsed.reason}
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })}
             </div>
           </div>
+        ) : null}
+        {customerCreateOpen ? (
+          <Dialog
+            open={true}
+            onOpenChange={(v: any) => {
+              if (!v) setCustomerCreateOpen(false);
+            }}
+          >
+            <DialogContent
+              className="__sv2_scope __sv2_customer_create_modal"
+              showCloseButton={false}
+              onPointerDownOutside={(e: any) => e.preventDefault()}
+            >
+              <div className="__sv2_dialoghead">
+                <DialogHeader>
+                  <DialogTitle>录入客户</DialogTitle>
+                </DialogHeader>
+                <button
+                  type="button"
+                  aria-label="关闭录入客户弹窗"
+                  className="__sv2_x"
+                  onClick={() => setCustomerCreateOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+              <div className="__sv2_customer_create_body">
+                <CustomerCreateForm
+                  initialName={customerCreateSeed}
+                  showSaveAndContinue={false}
+                  onCollapse={() => setCustomerCreateOpen(false)}
+                  onDiscarded={() => setCustomerCreateOpen(false)}
+                  onStateChange={() => {}}
+                  onSaved={({ id, name }) => {
+                    if (writable()) {
+                      change({
+                        customerId: id,
+                        customerName: name || customerCreateSeed,
+                        lines: isNew ? [] : form.lines,
+                      });
+                      setCustomerCreateOpen(false);
+                      setCustomerPicker(false);
+                      setCustomerCreateSeed("");
+                      void utils.customer?.list?.invalidate?.();
+                    }
+                  }}
+                />
+              </div>
+            </DialogContent>
+          </Dialog>
         ) : null}
       </DialogContent>
     </Dialog>

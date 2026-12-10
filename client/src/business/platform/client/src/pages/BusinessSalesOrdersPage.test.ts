@@ -16,7 +16,8 @@ vi.mock("../../../../api/business-trpc", () => {
   return { trpc: { useUtils: () => ({ crmSalesOrder: api }), crmSalesOrder: api } };
 });
 vi.mock("../components/ui/dialog", () => ({ Dialog: ({ open, children }: any) => open ? children : null, DialogContent: ({ children }: any) => createElement("section", { role: "dialog" }, children), DialogHeader: ({ children }: any) => children, DialogTitle: ({ children }: any) => createElement("h2", {}, children) }));
-vi.mock("../components/companyStock/SalesCustomerPicker", () => ({ SalesCustomerPicker: () => null }));
+vi.mock("../components/companyStock/SalesCustomerPicker", () => ({ SalesCustomerPicker: ({ onQuickCreate }: any) => createElement("div", {}, onQuickCreate ? createElement("button", { type: "button", onClick: () => onQuickCreate("新客户") }, "录入") : null) }));
+vi.mock("../components/customers/CustomerCreateForm", () => ({ CustomerCreateForm: ({ initialName, onSaved }: any) => createElement("div", {}, createElement("span", {}, "录入客户:" + (initialName ?? "")), createElement("button", { type: "button", onClick: () => onSaved({ id: 99, name: initialName || "新客户", mode: "close" }) }, "保存新客户")) }));
 vi.mock("../components/companyStock/CompanyStockShipmentForm", () => ({ CompanyStockShipmentForm: () => null }));
 import { BusinessSalesOrdersPage, __sv2_Editor } from "./BusinessSalesOrdersPage";
 import { __sv2_payload } from "../lib/businessSalesOrderMoney";
@@ -39,12 +40,19 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
   it("新建空表单没有利润占位或伪造成本，校验阻止创建", async () => {
     await render({ new: true }); await click("保存订单"); expect(runtime.create).not.toHaveBeenCalled(); expect(host.textContent).toContain("请选择客户"); expect(host.textContent).not.toContain("利润与提成");
   });
-  it("已有订单无成本字段时隐藏整个利润面板，已发货客户锁定", async () => {
+  it("已有订单无成本字段时隐藏整个利润面板，已发货仍支持更换客户并快捷录入", async () => {
     runtime.order.shippedQty = 1; runtime.order.items[0].shippedQty = 1; await render({ id: 11 });
-    expect(host.textContent).not.toContain("利润与提成"); expect(host.textContent).not.toContain("采购成本"); expect(host.textContent).toContain("客户：合成客户（锁定）");
+    expect(host.textContent).not.toContain("利润与提成"); expect(host.textContent).not.toContain("采购成本"); expect(host.textContent).not.toContain("（锁定）");
+    await click("更换"); await click("录入"); expect(host.textContent).toContain("录入客户:新客户");
+    await click("保存新客户"); expect(host.textContent).toContain("客户：新客户");
   });
-  it.each(["cancelled", "completed"])("%s 订单统一布局只读且没有保存/登记按钮", async status => {
-    runtime.order.status = status; await render({ id: 11 }); expect(button("保存修改")).toBeUndefined(); expect(button("登记收款")).toBeUndefined(); expect(button("登记出货")).toBeUndefined();
+  it("已取消订单只读且没有保存/登记按钮", async () => {
+    runtime.order.status = "cancelled"; await render({ id: 11 }); expect(button("保存修改")).toBeUndefined(); expect(button("登记收款")).toBeUndefined(); expect(button("登记出货")).toBeUndefined();
+  });
+  it("已完成订单支持再次编辑并可修改下单日期", async () => {
+    runtime.order = order(); runtime.order.status = "completed"; runtime.order.shippedQty = 3; runtime.order.paidAmount = "37.0200";
+    await render({ id: 11 }); expect(button("保存修改")).toBeDefined();
+    expect(host.querySelector<HTMLInputElement>('[aria-label="下单日期"]')!.disabled).toBe(false);
   });
   it("冻结创建网络失败后重试的 payload 与 requestId 完全一致", async () => {
     runtime.create.mockRejectedValueOnce(new Error("NetworkError")); await render(recovery()); await click("重试原请求");
@@ -60,9 +68,15 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
   it("未核验身份不发写请求", async () => {
     runtime.enabled = false; await render(recovery()); expect(button("重试原请求").disabled).toBe(true); expect(runtime.create).not.toHaveBeenCalled();
   });
-  it("实际新版列表为五页签并明确当前页汇总，无成本利润列隐藏", async () => {
+  it("实际新版列表为五页签且去除冗余汇总文案，有成本时同时展示毛利与净利润", async () => {
     await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
     expect([...host.querySelectorAll('[role="tab"]')].map(x => x.textContent)).toEqual(["全部", "待收款", "待出货", "已完成", "已取消"]);
-    expect(host.textContent).toContain("当前页 · 当前页签汇总（非全库）"); expect([...host.querySelectorAll("th")].some(x => x.textContent === "净利润")).toBe(false);
+    expect(host.textContent).not.toContain("当前页 · 当前页签汇总（非全库）"); expect(host.textContent).not.toContain("页签筛选当前页数据");
+    expect([...host.querySelectorAll("th")].some(x => x.textContent === "净利润")).toBe(false);
+    runtime.order.profitBreakdown = { costAmount: "20.0000", netProfit: "14.8074" };
+    runtime.order.commissionPreview = { rate: 15, estimatedAmount: "2.2200" };
+    await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
+    const headers = [...host.querySelectorAll("th")].map(x => x.textContent);
+    expect(headers).toContain("毛利 / 提成"); expect(headers).toContain("净利润");
   });
 });

@@ -9,7 +9,7 @@ describe("销售 v2 上线金额与校验", () => {
     const f = form(); const result = __sv2_totals(f);
     expect(result.sales).toBe(172036800n); expect(result.expense).toBe(4567800n);
     const finance = __sv2_localFinance({ profitBreakdown: { costAmount: "90.000000", netProfit: "66.804216" } }, f)!;
-    expect(finance.net).toBe(66804216n); expect(finance.com).toBe(10020000n);
+    expect(finance.gross).toBe(71372016n); expect(finance.commissionBase).toBe(66804216n); expect(finance.com).toBe(10020000n); expect(finance.net).toBe(56784216n);
   });
   it("大数与负数半分舍入", () => { expect(__sv2_micro("999999999999.9999")).toBe(999999999999999900n); expect(__sv2_money("-0.005000")).toBe("¥-0.01"); });
   it("成本字段缺失时不推算、利润面板数据返回 null", () => expect(__sv2_localFinance({}, form())).toBeNull());
@@ -31,10 +31,12 @@ describe("销售 v2 上线金额与校验", () => {
     expect(__sv2_validate(f, null)).toContain("PN2：超过批次可售 3");
   });
   it("批次合计必须等于销售数量", () => { const f = form(); f.lines[0].allocations[0].qty = "2"; expect(__sv2_validate(f, null)).toContain("PN：批次分配合计须等于销售数量"); });
-  it("已出货与含月结已收金额下限", () => {
+  it("已有订单支持修改数量与单价，仅拦截非正整数与负数", () => {
     const f = { ...form(), lines: [{ partNumber: "PN", qty: "1", price: "1", shippedQty: 2 }], expenses: [] };
-    const errors = __sv2_validate(f, { paidAmount: "1", monthlyAmount: "1" });
-    expect(errors.some(e => e.includes("少于已出货"))).toBe(true); expect(errors.some(e => e.includes("不能低于已收款"))).toBe(true);
+    expect(__sv2_validate(f, { paidAmount: "1", monthlyAmount: "1" })).toEqual([]);
+    const bad = { ...form(), lines: [{ partNumber: "PN", qty: "0", price: "-1", shippedQty: 2 }], expenses: [] };
+    const errors = __sv2_validate(bad, { paidAmount: "1", monthlyAmount: "1" });
+    expect(errors.some(e => e.includes("数量须为"))).toBe(true); expect(errors.some(e => e.includes("单价须为"))).toBe(true);
   });
   it("超限金额与确认说明前置拒绝", () => {
     const f = { ...form(), confirmationNote: "", lines: [{ qty: "999999999", price: "99999999999999.9999" }] };

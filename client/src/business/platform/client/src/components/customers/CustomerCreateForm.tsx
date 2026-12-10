@@ -34,12 +34,16 @@ type Props = {
   onCollapse: () => void;
   /** Runs only after the operator explicitly abandons the draft. */
   onDiscarded: () => void;
-  onSaved: (result: { id: number; mode: CustomerCreateSaveMode }) => void;
+  onSaved: (result: { id: number; name?: string; mode: CustomerCreateSaveMode }) => void;
   onStateChange: (state: CustomerCreateState) => void;
   /** Parent closes immediately when an account, enterprise, or binding changes. */
   onIdentityInvalidated?: () => void;
   /** Lets CustomerList and the form share one already-verified namespace. */
   draftIdentity?: string | null;
+  /** Optional initial customer name pre-filled from search when creating inline. */
+  initialName?: string;
+  /** Show "保存并继续" button (defaults to true for CustomerList). */
+  showSaveAndContinue?: boolean;
 };
 
 const secondary = "h-8 border-slate-300 bg-white px-3 text-xs text-slate-700 shadow-none hover:bg-slate-50";
@@ -51,6 +55,8 @@ export function CustomerCreateForm({
   onStateChange,
   onIdentityInvalidated,
   draftIdentity: suppliedDraftIdentity,
+  initialName,
+  showSaveAndContinue = true,
 }: Props) {
   const contextQuery = trpc.customer.context.useQuery();
   const { scope, ready: scopeReady } = useCustomerContactScope(contextQuery.data);
@@ -116,6 +122,12 @@ export function CustomerCreateForm({
     if (!defaultAssignee || form.assignedUserId) return;
     setForm(current => current.assignedUserId ? current : { ...current, assignedUserId: defaultAssignee });
   }, [defaultAssignee, form.assignedUserId, setForm]);
+
+  useEffect(() => {
+    const seed = initialName?.trim();
+    if (!seed || form.name.trim()) return;
+    setForm(current => current.name.trim() ? current : { ...current, name: seed });
+  }, [initialName, form.name, setForm]);
 
   useEffect(() => {
     formRef.current?.querySelector<HTMLInputElement>('[data-customer-field="name"]')?.focus({ preventScroll: true });
@@ -215,7 +227,7 @@ export function CustomerCreateForm({
       // The mounted parent can act immediately. A parent that was unmounted
       // consumes the completion from the same identity when it returns.
       consumeCompletion();
-      onSaved({ id: Number(result.id), mode });
+      onSaved({ id: Number(result.id), name: data.name, mode });
     } catch (error) {
       if (activeDraftIdentityRef.current !== scopeAtStart) return;
       if (!forced?.confirmDuplicate && isDuplicateContactConflict(error)) {
@@ -283,7 +295,7 @@ export function CustomerCreateForm({
       <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-3 py-3 sm:px-4">
         <Button type="button" size="sm" variant="outline" className={secondary} disabled={busy} onClick={onCollapse}>收起</Button>
         <Button type="button" size="sm" variant="outline" className={secondary} disabled={busy} onClick={requestDiscard}>放弃填写</Button>
-        <Button type="button" size="sm" variant="outline" className={secondary} disabled={saveDisabled} onClick={() => void save("continue")}>保存并继续</Button>
+        {showSaveAndContinue ? <Button type="button" size="sm" variant="outline" className={secondary} disabled={saveDisabled} onClick={() => void save("continue")}>保存并继续</Button> : null}
         <Button type="submit" size="sm" className="h-8 bg-[#185FA5] px-4 text-xs text-white shadow-none hover:bg-[#0C447C]" disabled={saveDisabled}>{saving || createMutation.isPending ? "保存中…" : "保存"}</Button>
       </div>
     </form>

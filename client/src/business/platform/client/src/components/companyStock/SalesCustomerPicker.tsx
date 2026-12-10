@@ -26,11 +26,13 @@ function SalesCustomerSession({
   enabled,
   customerSearch,
   onCustomerSearchChange,
+  onQuickCreate,
 }: {
   onSelect: (customer: SalesCustomer) => void;
   enabled: boolean;
   customerSearch?: string;
   onCustomerSearchChange?: (value: string) => void;
+  onQuickCreate?: (keyword: string) => void;
 }) {
   const [localDraft, setLocalDraft] = useState("");
   const draft = customerSearch ?? localDraft;
@@ -159,6 +161,16 @@ function SalesCustomerSession({
         >
           搜索
         </button>
+        {onQuickCreate ? (
+          <button
+            type="button"
+            className="crm-btn"
+            disabled={!enabled}
+            onClick={() => onQuickCreate(draft.trim())}
+          >
+            录入
+          </button>
+        ) : null}
       </div>
       <div className="company-stock-scroll">
         <table className="company-stock-table" aria-label="有权限客户">
@@ -204,7 +216,19 @@ function SalesCustomerSession({
               </tr>
             ) : !rows.length ? (
               <tr>
-                <td colSpan={3}>当前范围无匹配客户</td>
+                <td colSpan={3}>
+                  <span>当前范围无匹配客户</span>
+                  {onQuickCreate ? (
+                    <button
+                      type="button"
+                      className="crm-btn"
+                      style={{ marginLeft: 10 }}
+                      onClick={() => onQuickCreate(keyword || draft.trim())}
+                    >
+                      录入{keyword ? `“${keyword}”` : "客户"}
+                    </button>
+                  ) : null}
+                </td>
               </tr>
             ) : (
               rows.map(customer => (

@@ -181,6 +181,9 @@ export function __sv2_form(o: any) {
             },
           ]
         : [],
+    shipmentDates: Object.fromEntries(
+      (o.shipments ?? []).map((s: any) => [s.id, __sv2_date(s.createdAt)]),
+    ),
     demand: null,
   };
 }
@@ -197,6 +200,7 @@ export function __sv2_new(owner: any) {
     customerConfirmed: false,
     lines: [],
     expenses: [],
+    shipmentDates: {},
     demand: null,
   };
 }
@@ -224,26 +228,29 @@ export function __sv2_localFinance(base: any, f: any) {
     margin = t.sales - cost,
     tax =
       f.salesTaxMode === "tax_included" ? __sv2_div(margin * 13n, 100n) : 0n,
-    netNumerator =
-      margin * (f.salesTaxMode === "tax_included" ? 87n : 100n) -
-      t.expense * 100n,
-    net = __sv2_div(netNumerator, 100n),
+    grossNumerator = margin * (f.salesTaxMode === "tax_included" ? 87n : 100n),
+    gross = __sv2_div(grossNumerator, 100n),
+    commissionBaseNumerator = grossNumerator - t.expense * 100n,
+    commissionBase = __sv2_div(commissionBaseNumerator, 100n),
     rate =
-      netNumerator <= 50000n * __sv2_SCALE * 100n
+      commissionBaseNumerator <= 50000n * __sv2_SCALE * 100n
         ? 15
-        : netNumerator <= 100000n * __sv2_SCALE * 100n
+        : commissionBaseNumerator <= 100000n * __sv2_SCALE * 100n
           ? 18
           : 20,
     com =
       __sv2_div(
-        (netNumerator > 0n ? netNumerator : 0n) * BigInt(rate),
+        (commissionBaseNumerator > 0n ? commissionBaseNumerator : 0n) * BigInt(rate),
         100n * 100n * 10000n,
-      ) * 10000n;
+      ) * 10000n,
+    net = gross - t.expense - com;
   return {
     sales: t.sales,
     cost,
     margin,
     tax,
+    gross,
+    commissionBase,
     expense: t.expense,
     net,
     rate,
@@ -251,6 +258,34 @@ export function __sv2_localFinance(base: any, f: any) {
     goods: base.profitBreakdown.goodsAmount,
     procFee: base.profitBreakdown.procurementExpenseAmount,
   };
+}
+export function __sv2_orderProfit(o: any) {
+  if (!__sv2_known(o)) return null;
+  const expense = __sv2_micro(o.salesExpenses ?? "0"),
+    commissionBase = __sv2_micro(o.profitBreakdown.netProfit),
+    gross = commissionBase + expense,
+    com =
+      o.commissionPreview?.estimatedAmount != null
+        ? __sv2_micro(o.commissionPreview.estimatedAmount)
+        : (() => {
+            const rate =
+              commissionBase <= 50000n * __sv2_SCALE
+                ? 15n
+                : commissionBase <= 100000n * __sv2_SCALE
+                  ? 18n
+                  : 20n;
+            const pos = commissionBase > 0n ? commissionBase : 0n;
+            return __sv2_div(pos * rate, 100n * 10000n) * 10000n;
+          })(),
+    rate =
+      o.commissionPreview?.rate ??
+      (commissionBase <= 50000n * __sv2_SCALE
+        ? 15
+        : commissionBase <= 100000n * __sv2_SCALE
+          ? 18
+          : 20),
+    net = gross - expense - com;
+  return { gross, expense, commissionBase, com, rate, net };
 }
 export function __sv2_payload(f: any, requestId: any) {
   const common = {
@@ -344,7 +379,9 @@ export function __sv2_validate(f: any, o: any) {
   if (!f.customerId) errors.push("请选择客户");
   if (!f.lines.length || f.lines.length > (o ? 200 : 100))
     errors.push("请选择1至" + (o ? 200 : 100) + "行物料");
-  if (f.confirmationNote.length > 500)
+  if (!o && !f.confirmationNote.trim())
+    errors.push("请填写客户确认说明");
+  else if (f.confirmationNote.length > 500)
     errors.push("客户确认说明最多500字");
   if (!o && !f.customerConfirmed)
     errors.push("请勾选客户已确认数量、销售价格与交期");
@@ -360,8 +397,6 @@ export function __sv2_validate(f: any, o: any) {
       q > 999999999
     )
       errors.push(name + "：数量须为1至999999999的整数");
-    if (o && q < Number(l.shippedQty ?? 0))
-      errors.push(name + "：数量不能少于已出货 " + l.shippedQty);
     if (!__sv2_PRICE.test(String(l.price)))
       errors.push(name + "：单价须为非负金额，最多4位小数");
     else if (Number.isSafeInteger(q) && q > 0)
@@ -382,10 +417,6 @@ export function __sv2_validate(f: any, o: any) {
       if (sum !== q) errors.push(name + "：批次分配合计须等于销售数量");
     }
   }
-  if (o && total < __sv2_paid(o))
-    errors.push(
-      "订单金额不能低于已收款（含月结）" + __sv2_money(__sv2_paid(o)),
-    );
   if (total > 999999999999999900n) errors.push("订单金额超出允许范围");
   if (f.expenses.length > 30) errors.push("销售费用最多30行");
   for (const [k, e] of f.expenses.entries()) {
@@ -407,7 +438,8 @@ export function __sv2_diffs(o: any, f: any) {
     };
   if (f.customerId !== o.customerId)
     push("客户", o.customerName, f.customerName);
-  push("约定交付日期", old.dueDate, f.dueDate);
+  push("下单日期", old.orderDate, f.orderDate);
+  push("约定交付", old.dueDate, f.dueDate);
   push(
     "销售口径",
     old.salesTaxMode === "tax_included"
@@ -422,13 +454,19 @@ export function __sv2_diffs(o: any, f: any) {
         : "待核",
   );
   f.lines.forEach((l: any, k: any) => {
-    push(l.partNumber + " 数量", old.lines[k]?.qty, l.qty);
+    const prefix = f.lines.length > 1 ? l.partNumber + " " : "";
+    push(prefix + "数量", old.lines[k]?.qty + " 件", l.qty + " 件");
     if (__sv2_trim(old.lines[k]?.price) !== __sv2_trim(l.price))
       push(
-        l.partNumber + " 单价",
+        prefix + "单价",
         __sv2_money(old.lines[k]?.price, 4),
         __sv2_money(l.price, 4),
       );
+  });
+  (o.shipments ?? []).forEach((s: any, idx: number) => {
+    const nextDate = f.shipmentDates?.[s.id] ?? __sv2_date(s.createdAt);
+    const label = (o.shipments ?? []).length > 1 ? "出货时间 #" + (idx + 1) : "出货时间";
+    push(label, __sv2_date(s.createdAt), nextDate);
   });
   if (JSON.stringify(old.expenses) !== JSON.stringify(f.expenses))
     push(
