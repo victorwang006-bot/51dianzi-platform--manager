@@ -144,14 +144,29 @@
   border: 0;
   background: none;
   color: #64748b;
-  padding: 10px 20px;
+  padding: 8px 14px;
+  font-size: 13px;
   cursor: pointer;
   border-bottom: 2px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
 }
 .__sv2_tabs button.on {
   border-color: #185fa5;
   color: #185fa5;
   font-weight: 600;
+}
+.__sv2_tabs .__sv2_tab_count {
+  font-size: 12px;
+  font-weight: 400;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+.__sv2_tabs button.on .__sv2_tab_count {
+  color: #185fa5;
+  font-weight: 500;
 }
 .__sv2_tabs small {
   margin-left: auto;
@@ -164,44 +179,166 @@
 }
 .__sv2_scope .__sv2_list {
   width: 100%;
-  min-width: 1120px;
+  min-width: 1020px;
   border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
-.__sv2_list th {
-  font-size: 12px;
+body .__sv2_scope table.admin-table-readable.__sv2_list th,
+.__sv2_scope .__sv2_list th {
+  font-size: 12px !important;
   text-align: left;
   background: #f8fafc;
-  color: #475569;
+  color: #64748b;
   font-weight: 500;
   height: 34px;
-  padding: 8px;
+  padding: 6px 8px;
+  line-height: 18px;
+  white-space: nowrap;
+  border-bottom: 1px solid #e2e8f0;
 }
-.__sv2_list td {
-  padding: 10px 8px;
+body .__sv2_scope table.admin-table-readable.__sv2_list th.__sv2_n,
+.__sv2_scope .__sv2_list th.__sv2_n,
+body .__sv2_scope table.admin-table-readable.__sv2_list th.__sv2_actions,
+.__sv2_scope .__sv2_list th.__sv2_actions {
+  text-align: right;
+}
+body .__sv2_scope table.admin-table-readable.__sv2_list tbody tr,
+.__sv2_scope .__sv2_list tbody tr {
+  height: 54px;
+}
+body .__sv2_scope table.admin-table-readable.__sv2_list tbody tr.__sv2_row_cancelled,
+.__sv2_scope .__sv2_list tbody tr.__sv2_row_cancelled {
+  opacity: 0.6;
+}
+body .__sv2_scope table.admin-table-readable.__sv2_list td,
+.__sv2_scope .__sv2_list td {
+  padding: 6px 8px;
   border-top: 1px solid #e2e8f0;
   vertical-align: middle;
-  font-size: 13px;
+  font-size: 13px !important;
+  line-height: 20px;
+  color: #334155;
+}
+body .__sv2_scope table.admin-table-readable.__sv2_list :is(th, td):first-child,
+.__sv2_scope .__sv2_list :is(th, td):first-child {
+  padding-left: 12px;
+}
+body .__sv2_scope table.admin-table-readable.__sv2_list :is(th, td):last-child,
+.__sv2_scope .__sv2_list :is(th, td):last-child {
+  padding-right: 12px;
+}
+body .__sv2_scope table.admin-table-readable.__sv2_list tbody tr:hover,
+.__sv2_scope .__sv2_list tbody tr:hover {
+  background: #f8fafc;
 }
 .__sv2_list td:first-child {
-  min-width: 150px;
+  min-width: 112px;
+  white-space: nowrap;
 }
 .__sv2_list td:nth-child(2) {
-  max-width: 180px;
+  max-width: 164px;
 }
 .__sv2_list td:nth-child(3) {
-  max-width: 190px;
+  max-width: 175px;
 }
 .__sv2_list td > small {
   display: block;
-  margin-top: 3px;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #64748b;
+}
+.__sv2_scope .__sv2_subline {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px !important;
+  line-height: 18px;
+  color: #64748b;
+  font-weight: 400;
+}
+.__sv2_scope .__sv2_nowrap {
+  white-space: nowrap;
 }
 .__sv2_scope .__sv2_order {
   color: #185fa5;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
   text-align: left;
   border: 0;
   background: none;
+  padding: 0;
   cursor: pointer;
+  white-space: nowrap;
+}
+.__sv2_scope .__sv2_order:hover {
+  text-decoration: underline;
+}
+.__sv2_scope .__sv2_part_primary {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.__sv2_scope .__sv2_qty_val {
+  font-size: 13px;
+  font-weight: 500;
+  color: #1e293b;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.__sv2_scope .__sv2_amount_val {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.__sv2_scope .__sv2_profit_val {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.__sv2_scope .__sv2_profit_val.__sv2_green {
+  color: #059669;
+}
+.__sv2_scope .__sv2_profit_val.__sv2_red {
+  color: #dc2626;
+}
+.__sv2_scope .__sv2_status_cell {
+  white-space: nowrap;
+}
+.__sv2_scope .__sv2_status_row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  line-height: 20px;
+}
+.__sv2_scope .__sv2_dot {
+  font-size: 10px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.__sv2_scope .__sv2_dot_green {
+  color: #10b981;
+}
+.__sv2_scope .__sv2_dot_amber {
+  color: #f59e0b;
+}
+.__sv2_scope .__sv2_dot_muted {
+  color: #94a3b8;
+}
+.__sv2_scope .__sv2_status_text {
+  font-size: 13px;
+  font-weight: 500;
+  color: #334155;
+  white-space: nowrap;
 }
 .__sv2_scope .__sv2_actions {
   white-space: nowrap;
@@ -212,11 +349,16 @@
   border: 0;
   border-right: 1px solid #e2e8f0;
   color: #185fa5;
-  padding: 0 6px;
+  font-size: 13px;
+  padding: 0 5px;
   cursor: pointer;
+}
+.__sv2_actions button:hover {
+  text-decoration: underline;
 }
 .__sv2_actions button:last-child {
   border: 0;
+  padding-right: 0;
 }
 .__sv2_scope .__sv2_empty {
   text-align: center;
@@ -889,9 +1031,9 @@
   border: 0;
   background: none;
   color: #185fa5;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.35;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
   text-decoration: none;
   cursor: pointer;
@@ -911,12 +1053,20 @@
   font-size: 11px;
 }
 .__sv2_customer_ellipsis {
-  max-width: 165px;
+  max-width: 156px;
+  font-size: 13px;
+  font-weight: 400;
+  color: #334155;
+  line-height: 20px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .__sv2_owner_cell {
+  font-size: 13px;
+  font-weight: 400;
+  color: #334155;
+  line-height: 20px;
   white-space: nowrap;
 }
 .__sv2_slip_trigger_row {

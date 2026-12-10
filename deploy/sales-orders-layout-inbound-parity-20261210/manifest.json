@@ -1,0 +1,13 @@
+{
+  "scope": "sales-orders-layout-inbound-parity-20261210",
+  "builtAtUtc": "2026-12-10T08:00:47.592Z",
+  "frontend": {
+    "salesRuntimeHash": "415b93ede53ee6701fb621fcfe6d7981a9c17feb7f4b1f9d3b9897bf541ff173",
+    "oldBwpFilename": "BusinessWorkbenchPage-inbound-fix-20261210-e6c594335e78b9f3392aab11.js",
+    "oldBwpHash": "e6c594335e78b9f3392aab11dd73a897b362ed1cba52d4d7757fa0247b563292",
+    "newBwpFilename": "BusinessWorkbenchPage-sales-layout-20261210-5b0b9eea614030fbeefaa570.js",
+    "newBwpHash": "5b0b9eea614030fbeefaa570164e7a8c8accde3d589007329e05c0284b97fe66",
+    "oldHtmlHash": "18042d1d9fb24208a75a51d09f6fc3137d8dcaec016e31d7a28f03c8c1e7339c",
+    "newHtmlHash": "8dbe3228495518427e49a820e6375a2cc36c6ff3f2466763860f523db0b509d1"
+  }
+}

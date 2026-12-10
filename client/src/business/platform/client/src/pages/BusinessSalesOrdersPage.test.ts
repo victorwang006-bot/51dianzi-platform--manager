@@ -70,14 +70,38 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
   });
   it("实际新版列表为五页签且去除冗余汇总文案，有成本时同时展示毛利与净利润", async () => {
     await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
-    expect([...host.querySelectorAll('[role="tab"]')].map(x => x.textContent)).toEqual(["全部", "待收款", "待出货", "已完成", "已取消"]);
+    expect([...host.querySelectorAll('[role="tab"]')].map(x => x.querySelector("span")?.textContent)).toEqual(["全部", "待收款", "待出货", "已完成", "已取消"]);
     expect(host.textContent).not.toContain("当前页 · 当前页签汇总（非全库）"); expect(host.textContent).not.toContain("页签筛选当前页数据");
     expect([...host.querySelectorAll("th")].some(x => x.textContent === "净利润")).toBe(false);
     runtime.order.profitBreakdown = { costAmount: "20.0000", netProfit: "14.8074" };
     runtime.order.commissionPreview = { rate: 15, estimatedAmount: "2.2200" };
     await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
-    const headers = [...host.querySelectorAll("th")].map(x => x.textContent);
+    const ths = [...host.querySelectorAll("th")];
+    const headers = ths.map(x => x.textContent);
     expect(headers).toContain("毛利"); expect(headers).toContain("净利润");
     expect(host.textContent).not.toContain("公司库存");
+    for (const label of ["数量 / 单价", "订单金额", "毛利", "净利润"]) {
+      expect(ths.find(x => x.textContent === label)?.classList.contains("__sv2_n")).toBe(true);
+    }
+    const cells = [...host.querySelectorAll("tbody tr:first-child td")];
+    expect(cells[0].textContent).toContain("2026-11-26");
+    expect(cells[0].textContent).not.toContain("进行中");
+    expect(cells[3].textContent).toContain("¥12.3400 含税");
+    expect(cells[4].textContent).not.toContain("人民币（含税）");
+    expect(cells[cells.length - 1].textContent).toContain("编辑");
+    expect(cells[cells.length - 1].textContent).toContain("收款");
+    expect(cells[cells.length - 1].textContent).toContain("出货");
+  });
+  it("已完成订单隐藏首列状态后缀与已收款/已出货冗余副行", async () => {
+    runtime.order = order();
+    runtime.order.status = "completed";
+    runtime.order.shipmentStatus = "shipped";
+    runtime.order.shippedQty = 3;
+    runtime.order.paidAmount = "37.0200";
+    await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
+    const cells = [...host.querySelectorAll("tbody tr:first-child td")];
+    expect(cells[0].textContent).not.toContain("已完成");
+    expect(host.textContent).not.toContain("待收 ¥0.00");
+    expect(host.textContent).not.toContain("3/3");
   });
 });

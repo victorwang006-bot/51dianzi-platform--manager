@@ -426,6 +426,21 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
           !completed(o) &&
           o.shippedQty < o.orderedQty),
     ),
+    tabCounts: Record<string, number> = {
+      all: rows.length,
+      payment: rows.filter(
+        (o: any) =>
+          o.status !== "cancelled" && !completed(o) && __sv2_due(o) > 0n,
+      ).length,
+      shipment: rows.filter(
+        (o: any) =>
+          o.status !== "cancelled" &&
+          !completed(o) &&
+          o.shippedQty < o.orderedQty,
+      ).length,
+      completed: rows.filter((o: any) => completed(o)).length,
+      cancelled: rows.filter((o: any) => o.status === "cancelled").length,
+    },
     profitRows = filtered.filter((o: any) => __sv2_known(details[o.id] ?? o)),
     showProfit = rows.some((o: any) => __sv2_known(details[o.id] ?? o));
   let sales = 0n,
@@ -522,7 +537,8 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
             key={id}
             onClick={() => setTab(id)}
           >
-            {title}
+            <span>{title}</span>
+            <span className="__sv2_tab_count">{tabCounts[id]}</span>
           </button>
         ))}
       </div>
@@ -541,18 +557,25 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
           <thead>
             <tr>
               {[
-                "订单号 / 日期",
-                "客户",
-                "料号 / 入库单号",
-                "数量 / 单价",
-                "订单金额",
-                ...(showProfit ? ["毛利", "净利润"] : []),
-                "收款",
-                "出货",
-                "负责人",
-                "操作",
-              ].map((t: any) => (
-                <th key={t}>{t}</th>
+                ["订单号 / 日期", ""],
+                ["客户", ""],
+                ["料号 / 入库单号", ""],
+                ["数量 / 单价", "__sv2_n"],
+                ["订单金额", "__sv2_n"],
+                ...(showProfit
+                  ? [
+                      ["毛利", "__sv2_n"],
+                      ["净利润", "__sv2_n"],
+                    ]
+                  : []),
+                ["收款", ""],
+                ["出货", ""],
+                ["负责人", ""],
+                ["操作", "__sv2_actions"],
+              ].map(([t, cls]: any) => (
+                <th key={t} className={cls || undefined}>
+                  {t}
+                </th>
               ))}
             </tr>
           </thead>
@@ -570,9 +593,30 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                     setSession({ id: o.id, key: scope + ":" + o.id, action }),
                   cancel = o.status === "cancelled",
                 ro = cancel || completed(o),
-                profit = !cancel ? __sv2_orderProfit(d) : null;
+                profit = !cancel ? __sv2_orderProfit(d) : null,
+                dueAmt = __sv2_due(o),
+                paidAmt = __sv2_paid(o),
+                qtyText = Number(o.orderedQty ?? 0).toLocaleString("en-US"),
+                taxShort =
+                  o.salesTaxMode === "tax_included"
+                    ? "含税"
+                    : o.salesTaxMode === "tax_excluded"
+                      ? "未税"
+                      : "",
+                unitPriceSub =
+                  d.items?.length === 1
+                    ? __sv2_money(i.price ?? i.unitPrice, 4) +
+                      (taxShort ? " " + taxShort : "")
+                    : d.items?.length > 1
+                      ? "多价" + (taxShort ? " " + taxShort : "")
+                      : taxShort || "—",
+                hasExpenses = __sv2_micro(o.salesExpenses ?? "0") > 0n;
               return (
-                <tr data-order-id={o.id} key={o.id}>
+                <tr
+                  data-order-id={o.id}
+                  key={o.id}
+                  className={cancel ? "__sv2_row_cancelled" : undefined}
+                >
                   <td>
                     <button
                       type="button"
@@ -581,31 +625,33 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                     >
                       {o.orderNumber}
                     </button>
-                    <small>
-                      {__sv2_date(o.createdAt).replace(/-/g, "/")} ·{" "}
-                      {__sv2_status(o)}
+                    <small className="__sv2_subline">
+                      {__sv2_date(o.createdAt)}
                     </small>
                   </td>
                   <td>
                     <div
-                      className="admin-cell-primary __sv2_customer_ellipsis"
+                      className="__sv2_customer_ellipsis"
                       title={o.customerName}
                     >
                       {o.customerName}
                     </div>
                     {o.sourceType !== "company_stock" && o.demandNo ? (
-                      <small>{o.demandNo}</small>
+                      <small className="__sv2_subline">{o.demandNo}</small>
                     ) : null}
                   </td>
                   <td>
-                    <div className="admin-cell-primary">
+                    <div
+                      className="__sv2_part_primary"
+                      title={i?.partNumber ?? ""}
+                    >
                       {i?.partNumber ?? "正在读取…"}
                       {d.items?.length > 1
                         ? " +" + (d.items.length - 1) + "项"
                         : ""}
                     </div>
                     {firstSlip ? (
-                      <small>
+                      <small className="__sv2_subline">
                         <a
                           href={__sv2_inboundHref(firstSlip)}
                           className="__sv2_slip_link"
@@ -620,27 +666,21 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                     ) : null}
                   </td>
                   <td className="__sv2_n">
-                    {o.orderedQty} 件
-                    <small>
-                      {d.items?.length === 1
-                        ? __sv2_money(i.price ?? i.unitPrice, 4) + "/件"
-                        : d.items?.length > 1
-                          ? "多价"
-                          : "—"}
-                    </small>
+                    <div className="__sv2_qty_val">{qtyText}</div>
+                    <small className="__sv2_subline">{unitPriceSub}</small>
                   </td>
                   <td className="__sv2_n">
-                    {__sv2_money(o.totalAmount)}
-                    <small>
-                      {o.currencyLabel ??
-                        (o.salesTaxMode === "tax_included"
-                          ? "人民币（含税）"
-                          : o.salesTaxMode === "tax_excluded"
-                            ? "人民币（未税）"
-                            : "税口径待核")}
-                    </small>
-                    {__sv2_micro(o.salesExpenses ?? "0") > 0n ? (
-                      <small>费用 {__sv2_money(o.salesExpenses)}</small>
+                    <div className="__sv2_amount_val">
+                      {__sv2_money(o.totalAmount)}
+                    </div>
+                    {hasExpenses ? (
+                      <small className="__sv2_subline">
+                        含费用 {__sv2_money(o.salesExpenses)}
+                      </small>
+                    ) : !taxShort ? (
+                      <small className="__sv2_subline __sv2_amber">
+                        税口径待核
+                      </small>
                     ) : null}
                   </td>
                   {showProfit ? (
@@ -651,13 +691,14 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                         ) : profit ? (
                           <b
                             className={
-                              profit.gross < 0n ? "__sv2_red" : ""
+                              "__sv2_profit_val " +
+                              (profit.gross < 0n ? "__sv2_red" : "")
                             }
                           >
                             {__sv2_money(profit.gross)}
                           </b>
                         ) : (
-                          <small>—</small>
+                          <small className="__sv2_subline">—</small>
                         )}
                       </td>
                       <td className="__sv2_n">
@@ -666,69 +707,86 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                         ) : profit ? (
                           <b
                             className={
-                              profit.net < 0n ? "__sv2_red" : "__sv2_green"
+                              "__sv2_profit_val " +
+                              (profit.net < 0n ? "__sv2_red" : "__sv2_green")
                             }
                           >
                             {__sv2_money(profit.net)}
                           </b>
                         ) : (
-                          <small>—</small>
+                          <small className="__sv2_subline">—</small>
                         )}
                       </td>
                     </>
                   ) : null}
-                  <td>
-                    <div>
+                  <td className="__sv2_status_cell">
+                    <div className="__sv2_status_row">
                       <span
                         className={
-                          __sv2_due(o) === 0n
-                            ? "__sv2_green"
-                            : __sv2_paid(o) > 0n
-                              ? "__sv2_amber"
-                              : "__sv2_muted"
+                          "__sv2_dot " +
+                          (dueAmt === 0n
+                            ? "__sv2_dot_green"
+                            : paidAmt > 0n
+                              ? "__sv2_dot_amber"
+                              : "__sv2_dot_muted")
                         }
+                        aria-hidden="true"
                       >
                         ●
-                      </span>{" "}
-                      {o.paymentStatus === "monthly"
-                        ? "月结登记"
-                        : __sv2_due(o) === 0n
-                          ? "已收款"
-                          : __sv2_paid(o) > 0n
-                            ? "部分收款"
-                            : "未收款"}
+                      </span>
+                      <span className="__sv2_status_text">
+                        {o.paymentStatus === "monthly"
+                          ? "月结登记"
+                          : dueAmt === 0n
+                            ? "已收款"
+                            : paidAmt > 0n
+                              ? "部分收款"
+                              : "未收款"}
+                      </span>
                     </div>
-                    {!cancel ? (
-                      <small>待收 {__sv2_money(__sv2_due(o))}</small>
+                    {!cancel && dueAmt > 0n ? (
+                      <small className="__sv2_subline __sv2_nowrap">
+                        待收 {__sv2_money(dueAmt)}
+                      </small>
+                    ) : null}
+                  </td>
+                  <td className="__sv2_status_cell">
+                    <div className="__sv2_status_row">
+                      <span
+                        className={
+                          "__sv2_dot " +
+                          (o.shippedQty >= o.orderedQty
+                            ? "__sv2_dot_green"
+                            : o.shippedQty > 0
+                              ? "__sv2_dot_amber"
+                              : "__sv2_dot_muted")
+                        }
+                        aria-hidden="true"
+                      >
+                        ●
+                      </span>
+                      <span className="__sv2_status_text">
+                        {o.shipmentStatus === "shipped"
+                          ? "已出货"
+                          : o.shippedQty > 0
+                            ? "部分出货"
+                            : "未出货"}
+                      </span>
+                    </div>
+                    {!cancel && o.shippedQty > 0 && o.shippedQty < o.orderedQty ? (
+                      <small className="__sv2_subline __sv2_nowrap">
+                        {Number(o.shippedQty).toLocaleString("en-US")}/
+                        {qtyText}
+                      </small>
                     ) : null}
                   </td>
                   <td>
-                    <div>
-                      <span
-                        className={
-                          o.shippedQty >= o.orderedQty
-                            ? "__sv2_green"
-                            : o.shippedQty > 0
-                              ? "__sv2_amber"
-                              : "__sv2_muted"
-                        }
-                      >
-                        ●
-                      </span>{" "}
-                      {o.shipmentStatus === "shipped"
-                        ? "已出货"
-                        : o.shippedQty > 0
-                          ? "部分出货"
-                          : "未出货"}
+                    <div
+                      className="__sv2_owner_cell"
+                      title={o.createdByName || ""}
+                    >
+                      {o.createdByName || "—"}
                     </div>
-                    <small>
-                      {o.shippedQty}/{o.orderedQty}
-                    </small>
-                  </td>
-                  <td>
-                    <small className="__sv2_owner_cell">
-                      {o.createdByName}
-                    </small>
                   </td>
                   <td className="__sv2_actions">
                     <button type="button" onClick={() => open("edit")}>
