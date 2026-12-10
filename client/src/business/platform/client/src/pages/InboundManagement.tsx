@@ -1688,23 +1688,6 @@ export default function InboundManagement() {
               </div>
             )}
           </div>
-          <button
-            type="button"
-            className="inbound-overview-button"
-            title={
-              overview?.inventoryScopeAvailable === false
-                ? "当前采购范围不提供库存估值"
-                : "查看当前可用库存"
-            }
-            onClick={() => navigate("/inventory")}
-          >
-            <span>库存总价值</span>
-            <strong>
-              {overview && overview.inventoryScopeAvailable !== false
-                ? `${overview.totalInventoryValueComplete ? "" : "约 "}¥${formatInboundMoney(overview.totalInventoryValue)}`
-                : "—"}
-            </strong>
-          </button>
         </div>
 
         {batchMode && (

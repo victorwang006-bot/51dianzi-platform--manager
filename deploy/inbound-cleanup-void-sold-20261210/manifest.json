@@ -1,0 +1,16 @@
+{
+  "scope": "inbound-cleanup-void-sold-20261210",
+  "builtAtUtc": "2026-12-10T07:49:31.387Z",
+  "frontend": {
+    "oldBwpFilename": "BusinessWorkbenchPage-sales-swap-20261210-628a008d4eac88d14f71d424.js",
+    "oldBwpHash": "628a008d4eac88d14f71d42433def9dd3f07ac7efe1b99cb12c93b56c86ecd23",
+    "newBwpFilename": "BusinessWorkbenchPage-inbound-fix-20261210-e6c594335e78b9f3392aab11.js",
+    "newBwpHash": "e6c594335e78b9f3392aab11dd73a897b362ed1cba52d4d7757fa0247b563292",
+    "oldHtmlHash": "7baa7e7ae994cb0370089046f9e1a7f763d08cdf52ffa2c2134ba308788e6182",
+    "newHtmlHash": "18042d1d9fb24208a75a51d09f6fc3137d8dcaec016e31d7a28f03c8c1e7339c"
+  },
+  "frontBackend": {
+    "oldIndexHash": "6aa517688e3a42c0a734af99f6613041f520ef0e7737d76b80b93133ce02184c",
+    "newIndexHash": "f6b7efaa5c51c0525911df07750e1a756684255f50383aa5fa807a646a9c4287"
+  }
+}
