@@ -1,17 +1,19 @@
-# Release Record: `inbound-supplier-picker-20261210`
+# Release 8 — 采购入库供应商系统选择与快捷录入 (`inbound-supplier-picker-20261210`)
 
-本次发布针对后台 `/workbench/inbound` 中「新建/编辑采购入库」弹窗的「供应商与单据」区域进行改造，使采购供应商选择与「销售页面」保持一致的系统选择与快捷录入体验。原本自由输入的「供应商名称 *」文本框已替换为系统选择控件，点击后可在卡片内展开供应商检索面板，复用与销售订单完全一致的 `trpc.customer.context` 与 `trpc.customer.list`（`salesOrderPicker` 权限口径）接口，支持当前团队或全企业范围切换、按公司名称/联系人/电话搜索以及分页浏览，选中后自动带出主联系人与联系方式并保留可手动微调能力。
+## 发布与热修复摘要
 
-当系统内尚未录入目标供应商时，操作人可直接点击搜索栏右侧的「录入」按钮或在无匹配空态点击「录入“关键词”」，弹出与销售页面和首页一致的「录入供应商」表单弹窗（内嵌 `CustomerCreateForm`）。表单提交成功后会自动关闭弹窗、回填新录入的供应商名称，并同步拉取并填充该记录的主联系人与联系电话，同时刷新系统列表缓存。本次改动纯前端实现，未修改 `front/dist/index.js` 且未重启 PM2。
+- **初始发布**：`d89d2a1`（2026-12-10 16:58 +08:00）
+- **热修复上线**：2026-12-10 17:05 +08:00（修复 `__i2_Dialog` 末尾挂载「录入供应商」弹窗时多出的一个右括号 `)` 导致的 `SyntaxError: Unexpected token ')'`，并移除原带语法错误的旧产物 `BusinessWorkbenchPage-inbound-supplier-20261210-ac6c3b745a13162ef2ec6d73.js`）
+- **严格校验门禁**：全量 7.13MB 产物同时通过 `esbuild` (`format: esm, target: esnext`) 与 Node V8 `vm.SourceTextModule` 严格全量解析，以及 `__i2_SupplierPicker` + `__i2_Dialog` `vm.Script` 立即解析校验。
+- **并行零冲突基线**：严格保留并行任务「销售页面」(`3d75225`, `BusinessWorkbenchPage-sales-stable-20261210-2262811580502e2caf43e3fc.js`) 与「个人中心」(`c861d22`) 全部代码，后端 `front/dist/index.js` 未做任何改动、未重启 PM2。
 
-本次构建严格基于最新线上基线（包含并行「销售页面」`3d75225` 与「个人中心」`c861d22` 变更）进行，构建校验确认 `BulkInboundForm` 与「销售页面」所在尾部 4,286,297 字节与基线保持 100% 字节一致，远端发布时通过 `LIVE_BASELINE_MATCH_NO_CONFLICT` 校验后原子切换。线上验活结果及回滚信息如下表所示：
+## 线上产物 SHA-256 校验（ECS 与公网 HTTPS 100% 一致）
 
-| 校验项 | 数值 / 状态 |
-| --- | --- |
-| 发布时间（UTC） | `2026-12-10T08:56Z` |
-| 基线 `index.html` SHA-256 | `c91cac5c5bb450e85e7a151ae9f2973372494fdf407560826c30ccc6dc6f4071` |
-| 基线 BWP 文件 | `BusinessWorkbenchPage-sales-stable-20261210-2262811580502e2caf43e3fc.js` |
-| 线上 `index.html` SHA-256 | `f896c16948d6caf6787daf111cda9623ad0562e9632ca458f5aab4445fda311a`（HTTP 200） |
-| 线上 BWP 文件 | `BusinessWorkbenchPage-inbound-supplier-20261210-ac6c3b745a13162ef2ec6d73.js`（7,133,162 字节，HTTP 200） |
-| 线上 BWP SHA-256 | `ac6c3b745a13162ef2ec6d73a8d139b21bc02363719346dba5b27ecf18d54cab` |
-| ECS 一键回滚脚本 | `/opt/ops/inbound-supplier-picker-20261210/rollback.sh` |
+| 文件 | 路径 / URL | 大小 | SHA-256 |
+| --- | --- | --- | --- |
+| `index.html` | `https://admin.51dianzi.com/` | 600,674 B | `0990810d6727ee02ea3d90c7edda50b54d5374fb697dba00e2632e1e40aa9e16` |
+| `BusinessWorkbenchPage` | `https://admin.51dianzi.com/assets/BusinessWorkbenchPage-inbound-supplier-20261210-269237a7e9073260ee531ad2.js` | 7,133,161 B | `269237a7e9073260ee531ad2ccc798021881a526803641a75a8d38ad6be69cd1` |
+
+## 生产回滚脚本
+
+- ECS 回滚脚本（回滚至 Release 8 前基线 `c91cac5c...`）：`/opt/ops/inbound-supplier-picker-20261210/rollback.sh`

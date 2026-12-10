@@ -413,7 +413,7 @@ bwp = replaceExactOnce(
         }
       })
     )
-  )) : null));
+  )) : null);
 }`,
   "i2-supplier-create-dialog-mount",
 );
