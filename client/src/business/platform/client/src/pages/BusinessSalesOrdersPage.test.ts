@@ -150,4 +150,18 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
     expect(host.textContent).toContain("需线下退款");
     expect(host.textContent).toContain("已回补库存");
   });
+  it("身份尚未就绪时不闪烁空态文案或¥0.00，列表已包含明细时不触发二次详情拉取", async () => {
+    runtime.enabled = false;
+    await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: false, state: {} })));
+    expect(host.textContent).toContain("正在读取订单…");
+    expect(host.textContent).not.toContain("当前页暂无符合此页签的订单");
+    expect(host.querySelector(".__sv2_summary")?.textContent).not.toContain("¥0.00");
+    runtime.enabled = true;
+    runtime.order = { ...order(), profitBreakdown: { costAmount: "20.0000", netProfit: "14.8074" } };
+    await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
+    expect(runtime.fetch).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain("正在读取订单…");
+    expect(host.textContent).toContain("PN");
+    expect(host.textContent).toContain("¥14.81");
+  });
 });

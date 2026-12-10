@@ -314,8 +314,14 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
         pageSize: 20,
         ...(embedded ? { customerId: embedded.customer.id } : {}),
       },
-      { enabled, retry: false, staleTime: 15000, placeholderData: undefined },
+      {
+        enabled,
+        retry: false,
+        staleTime: 15000,
+        placeholderData: (prev: any) => prev,
+      },
     ),
+    initialPending = !enabled || (list.isLoading && !list.data),
     rows = enabled && !list.isError ? (list.data?.items ?? []) : [],
     epoch = rows.map((x: any) => x.id + ":" + x.version).join(","),
     root = React.useRef<any>(null),
@@ -349,6 +355,8 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
   }, [ready, identity.ready, identity.storageScope, scope]);
   React.useEffect(() => {
     if (!enabled || !rows.length) return;
+    const missingDetail = rows.some((r: any) => !Array.isArray(r.items));
+    if (!missingDetail) return;
     let alive = true,
       active = 0;
     const queue: any[] = [],
@@ -398,7 +406,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
     function enqueue(id: any) {
       if (queued.has(id)) return;
       const row = rowsRef.current.find((x: any) => x.id === id);
-      if (!row) return;
+      if (!row || Array.isArray(row.items)) return;
       queued.add(id);
       queue.push(row);
       pump();
@@ -499,11 +507,11 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
       <div className="__sv2_summary">
         <div>
           <span>订单金额</span>
-          <b>{__sv2_money(sales)}</b>
+          <b>{initialPending ? "—" : __sv2_money(sales)}</b>
         </div>
         <div>
           <span>待收款</span>
-          <b>{__sv2_money(due)}</b>
+          <b>{initialPending ? "—" : __sv2_money(due)}</b>
         </div>
         {showProfit ? (
           <>
@@ -548,11 +556,6 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
         <div role="alert" className="__sv2_alert">
           {__sv2_error(list.error)}
         </div>
-      ) : null}
-      {list.isFetching ? (
-        <p role="status" className="__sv2_muted">
-          正在读取订单…
-        </p>
       ) : null}
       <div className="__sv2_listwrap">
         <table className="crm-sales-orders-table admin-table-readable __sv2_list">
@@ -647,7 +650,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                       className="__sv2_part_primary"
                       title={i?.partNumber ?? ""}
                     >
-                      {i?.partNumber ?? "正在读取…"}
+                      {i?.partNumber ?? (Array.isArray(d.items) ? "—" : "正在读取…")}
                       {d.items?.length > 1
                         ? " +" + (d.items.length - 1) + "项"
                         : ""}
@@ -816,7 +819,13 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                 </tr>
               );
             })}
-            {!filtered.length && !list.isFetching ? (
+            {initialPending ? (
+              <tr>
+                <td colSpan={showProfit ? 11 : 9} className="__sv2_empty">
+                  正在读取订单…
+                </td>
+              </tr>
+            ) : !filtered.length && !list.isFetching ? (
               <tr>
                 <td colSpan={showProfit ? 11 : 9} className="__sv2_empty">
                   当前页暂无符合此页签的订单
