@@ -1,16 +1,16 @@
 {
   "releaseId": "inbound-supplier-picker-20261210",
-  "builtAt": "2026-12-10T08:56:33.575Z",
+  "builtAt": "2026-12-10T09:01:25.727Z",
   "baseline": {
     "adminHtmlSha256": "c91cac5c5bb450e85e7a151ae9f2973372494fdf407560826c30ccc6dc6f4071",
     "adminBwpFile": "BusinessWorkbenchPage-sales-stable-20261210-2262811580502e2caf43e3fc.js",
     "adminBwpSha256": "2262811580502e2caf43e3fcca497c1e450415cff9933de29042c18b81d9a4cd"
   },
   "artifacts": {
-    "adminBwpFile": "BusinessWorkbenchPage-inbound-supplier-20261210-ac6c3b745a13162ef2ec6d73.js",
-    "adminBwpSha256": "ac6c3b745a13162ef2ec6d73a8d139b21bc02363719346dba5b27ecf18d54cab",
-    "adminBwpBytes": 7133162,
-    "adminHtmlSha256": "f896c16948d6caf6787daf111cda9623ad0562e9632ca458f5aab4445fda311a",
+    "adminBwpFile": "BusinessWorkbenchPage-inbound-supplier-20261210-269237a7e9073260ee531ad2.js",
+    "adminBwpSha256": "269237a7e9073260ee531ad2ccc798021881a526803641a75a8d38ad6be69cd1",
+    "adminBwpBytes": 7133161,
+    "adminHtmlSha256": "0990810d6727ee02ea3d90c7edda50b54d5374fb697dba00e2632e1e40aa9e16",
     "adminHtmlBytes": 600674
   }
 }
