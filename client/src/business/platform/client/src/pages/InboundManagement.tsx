@@ -5,7 +5,7 @@ import {
   uppercasePartNumber,
   type InboundPhoto,
 } from "../lib/inboundOrderEditorModel";
-import { documentMembers, documentMemberIds, documentHasNew, documentHasSales, documentStatusLabel, documentSuppliers, documentBrands, documentBrandSummary, documentPartPreviewTitle, presentInboundDocument } from "../lib/inboundLogicalDocument";
+import { documentMembers, documentMemberIds, documentHasNew, documentHasSales, documentStatusLabel, documentSuppliers, documentPartPreviewTitle, presentInboundDocument } from "../lib/inboundLogicalDocument";
 import { InboundLogicalDocumentMembers, InboundReceiveMembers, type ReceiveMemberDraft } from "../components/inbound/InboundLogicalDocumentMembers";
 import { inboundPackageFormValues } from "../lib/inboundPackagePricing";
 import { InboundOrderEditor } from "../components/inbound/InboundOrderEditor";
@@ -1942,40 +1942,44 @@ export default function InboundManagement() {
                           const isMulti = members.length > 1;
                           const itemCount = row.documentItemCount ?? members.length;
                           const expanded = expandedDocuments.has(row.id);
-                          const brandText = isMulti ? documentBrandSummary(row) : row.brand || "—";
+                          if (isMulti) {
+                            return (
+                              <div className="i2-multi-action-cell">
+                                <button
+                                  type="button"
+                                  className="i2-multi-link"
+                                  aria-label={`展开物料 ${row.slipNo}`}
+                                  aria-expanded={expanded}
+                                  title={documentPartPreviewTitle(row)}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setExpandedDocuments((previous) => {
+                                      const next = new Set(previous);
+                                      next.has(row.id) ? next.delete(row.id) : next.add(row.id);
+                                      return next;
+                                    });
+                                  }}
+                                >
+                                  {expanded ? `收起物料 (${itemCount})` : `查看物料 (${itemCount})`}
+                                </button>
+                                {Boolean(row.priceMissing) && (
+                                  <div className="mt-0.5 text-[11px] text-amber-700">
+                                    未录价格
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          }
                           return (
                             <>
-                              <div className="i2-part-line" title={documentPartPreviewTitle(row)}>
-                                <span className="i2-part-main truncate font-semibold text-slate-800">
-                                  {row.partNumber}
-                                </span>
-                                {isMulti && (
-                                  <button
-                                    type="button"
-                                    className={`i2-multi-pill${expanded ? " on" : ""}`}
-                                    aria-label={`展开物料 ${row.slipNo}`}
-                                    aria-expanded={expanded}
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      setExpandedDocuments((previous) => {
-                                        const next = new Set(previous);
-                                        next.has(row.id) ? next.delete(row.id) : next.add(row.id);
-                                        return next;
-                                      });
-                                    }}
-                                  >
-                                    <span>共 {itemCount} 种</span>
-                                    <span className="i2-multi-caret" aria-hidden="true">
-                                      {expanded ? "▴" : "▾"}
-                                    </span>
-                                  </button>
-                                )}
+                              <div className="truncate font-semibold text-slate-800" title={row.partNumber}>
+                                {row.partNumber}
                               </div>
                               <div
                                 className="mt-0.5 truncate text-[11px] text-muted-foreground"
-                                title={isMulti ? documentBrands(row).join("、") : row.brand || ""}
+                                title={row.brand || ""}
                               >
-                                {brandText}
+                                {row.brand || "—"}
                                 {Boolean(row.priceMissing) && (
                                   <span className="ml-1 text-[11px] text-amber-700">
                                     未录价格
@@ -2397,15 +2401,10 @@ export default function InboundManagement() {
         {receiveRow && (
           <Modal
             onClose={() => setReceiveRow(null)}
-            width="900px"
+            width="920px"
             label="确认入库"
           >
-            <h3 className="text-[18px] font-semibold">确认入库</h3>
-            <p className="text-[12px] text-[#8A94A3] mt-1 mb-5">
-              {receiveRow.slipNo} · {receiveRow.partNumber} · 计划{" "}
-              {fmtQty(receiveRow.qty)} 件
-            </p>
-            <p className="text-xs">勾选本次到货成员；各行填写独立实到数量及仓位。未选择物料继续在途，已入库成员只读。</p>
+            <h3 className="text-[18px] font-semibold mb-4">确认入库</h3>
             <InboundReceiveMembers document={receiveRow} rows={receiveMembers} setRows={setReceiveMembers} disabled={receiveMutation.isPending || !activeInboundIdentity} />
             <div className="flex justify-end gap-2.5 mt-6">
               <button className="crm-btn" onClick={() => setReceiveRow(null)}>

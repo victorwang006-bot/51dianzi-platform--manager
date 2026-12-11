@@ -228,85 +228,179 @@ export function InboundReceiveMembers({
   setRows: React.Dispatch<React.SetStateAction<ReceiveMemberDraft[]>>;
   disabled: boolean;
 }) {
+  const [batchLocation, setBatchLocation] = React.useState("");
+  const members = documentMembers(document);
+  const inTransitMembers = members.filter((member: any) => member.status === "in_transit");
+  const inTransitIds = new Set(inTransitMembers.map((member: any) => member.id));
+  const selectedInTransitCount = rows.filter(
+    row => row.selected && inTransitIds.has(row.id)
+  ).length;
+  const allInTransitSelected =
+    inTransitMembers.length > 0 && selectedInTransitCount === inTransitMembers.length;
+  const someInTransitSelected =
+    selectedInTransitCount > 0 && selectedInTransitCount < inTransitMembers.length;
+  const selectAllRef = React.useRef<HTMLInputElement | null>(null);
+  React.useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someInTransitSelected;
+    }
+  }, [someInTransitSelected]);
   const patch = (id: number, data: Partial<ReceiveMemberDraft>) =>
     setRows(current =>
       current.map(row => (row.id === id ? { ...row, ...data } : row))
     );
+  const toggleAllInTransit = (checked: boolean) =>
+    setRows(current =>
+      current.map(row =>
+        inTransitIds.has(row.id) ? { ...row, selected: checked } : row
+      )
+    );
+  const applyBatchLocation = () => {
+    const trimmed = batchLocation.trim();
+    if (!trimmed || selectedInTransitCount === 0) return;
+    setRows(current =>
+      current.map(row =>
+        row.selected && inTransitIds.has(row.id)
+          ? { ...row, location: trimmed }
+          : row
+      )
+    );
+  };
   return (
-    <table className="crm-table" aria-label="本次到货物料">
-      <thead>
-        <tr>
-          <th>本次到货</th>
-          <th>RK / 物料</th>
-          <th>实到数量</th>
-          <th>日期</th>
-          <th>仓位</th>
-        </tr>
-      </thead>
-      <tbody>
-        {documentMembers(document).map((member: any) => {
-          const row = rows.find(item => item.id === member.id);
-          const readonly = disabled || member.status !== "in_transit";
-          return (
-            <tr key={member.id}>
-              <td>
-                <input
-                  type="checkbox"
-                  aria-label={`本次到货 ${member.slipNo}`}
-                  checked={row?.selected || false}
-                  disabled={readonly}
-                  onChange={event =>
-                    patch(member.id, { selected: event.target.checked })
-                  }
-                />
-              </td>
-              <td>
-                {member.slipNo} · {member.partNumber}
-                {member.status === "received" && (
-                  <small> · 已入库（只读）</small>
+    <div className="i2-receive-members">
+      {inTransitMembers.length > 1 && (
+        <div className="i2-receive-toolbar">
+          <div className="i2-receive-summary">
+            已选 <strong>{selectedInTransitCount}</strong> / {inTransitMembers.length} 种物料
+          </div>
+          <div className="i2-receive-batch-location">
+            <input
+              type="text"
+              className="crm-input i2-receive-batch-input"
+              aria-label="批量入库仓位"
+              placeholder="批量填写入库仓位地址"
+              value={batchLocation}
+              disabled={disabled || selectedInTransitCount === 0}
+              onChange={event => setBatchLocation(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  applyBatchLocation();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="crm-btn i2-receive-batch-btn"
+              disabled={disabled || !batchLocation.trim() || selectedInTransitCount === 0}
+              onClick={applyBatchLocation}
+            >
+              应用到已选
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="i2-receive-scroll">
+        <table className="crm-table i2-receive-table" aria-label="本次到货物料">
+          <colgroup>
+            <col className="i2-receive-col-check" />
+            <col className="i2-receive-col-part" />
+            <col className="i2-receive-col-qty" />
+            <col className="i2-receive-col-date" />
+            <col className="i2-receive-col-loc" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th className="i2-receive-check-cell">
+                {inTransitMembers.length > 1 ? (
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    aria-label="全选本次到货"
+                    checked={allInTransitSelected}
+                    disabled={disabled}
+                    onChange={event => toggleAllInTransit(event.target.checked)}
+                  />
+                ) : (
+                  "本次到货"
                 )}
-              </td>
-              <td>
-                <input
-                  className="crm-input"
-                  aria-label={`实到数量 ${member.slipNo}`}
-                  value={row?.actualQty ?? member.actualQty ?? ""}
-                  disabled={readonly || !row?.selected}
-                  onChange={event =>
-                    patch(member.id, { actualQty: event.target.value })
-                  }
-                />
-              </td>
-              <td>
-                <input
-                  type="date"
-                  className="crm-input"
-                  aria-label={`到货日期 ${member.slipNo}`}
-                  value={
-                    row?.actualInboundDate ??
-                    String(member.actualInboundDate || "").slice(0, 10)
-                  }
-                  disabled={readonly || !row?.selected}
-                  onChange={event =>
-                    patch(member.id, { actualInboundDate: event.target.value })
-                  }
-                />
-              </td>
-              <td>
-                <input
-                  className="crm-input"
-                  aria-label={`到货仓位 ${member.slipNo}`}
-                  value={row?.location ?? member.location ?? ""}
-                  disabled={readonly || !row?.selected}
-                  onChange={event =>
-                    patch(member.id, { location: event.target.value })
-                  }
-                />
-              </td>
+              </th>
+              <th>RK / 物料</th>
+              <th>实到数量</th>
+              <th>日期</th>
+              <th>仓位</th>
             </tr>
-          );
-        })}
-      </tbody>
-    </table>
+          </thead>
+          <tbody>
+            {members.map((member: any) => {
+              const row = rows.find(item => item.id === member.id);
+              const readonly = disabled || member.status !== "in_transit";
+              return (
+                <tr key={member.id} className={member.status === "received" ? "i2-receive-row-done" : undefined}>
+                  <td className="i2-receive-check-cell">
+                    <input
+                      type="checkbox"
+                      aria-label={`本次到货 ${member.slipNo}`}
+                      checked={row?.selected || false}
+                      disabled={readonly}
+                      onChange={event =>
+                        patch(member.id, { selected: event.target.checked })
+                      }
+                    />
+                  </td>
+                  <td>
+                    <div className="i2-receive-part" title={member.partNumber}>
+                      {member.partNumber}
+                    </div>
+                    <div className="i2-receive-rk">
+                      {member.slipNo}
+                      {member.status === "received" && " · 已入库"}
+                    </div>
+                  </td>
+                  <td>
+                    <input
+                      className="crm-input i2-receive-input"
+                      aria-label={`实到数量 ${member.slipNo}`}
+                      value={row?.actualQty ?? member.actualQty ?? ""}
+                      disabled={readonly || !row?.selected}
+                      onChange={event =>
+                        patch(member.id, { actualQty: event.target.value })
+                      }
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="date"
+                      className="crm-input i2-receive-input"
+                      aria-label={`到货日期 ${member.slipNo}`}
+                      value={
+                        row?.actualInboundDate ??
+                        String(member.actualInboundDate || "").slice(0, 10)
+                      }
+                      disabled={readonly || !row?.selected}
+                      onChange={event =>
+                        patch(member.id, { actualInboundDate: event.target.value })
+                      }
+                    />
+                  </td>
+                  <td>
+                    <input
+                      className="crm-input i2-receive-input"
+                      aria-label={`到货仓位 ${member.slipNo}`}
+                      placeholder="输入仓位"
+                      value={row?.location ?? member.location ?? ""}
+                      disabled={readonly || !row?.selected}
+                      onChange={event =>
+                        patch(member.id, { location: event.target.value })
+                      }
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

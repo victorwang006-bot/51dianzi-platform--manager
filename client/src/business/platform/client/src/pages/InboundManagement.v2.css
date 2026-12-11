@@ -152,46 +152,150 @@
     margin-right: 0;
   }
 }
-.inbound-management-page .i2-part-line {
+.inbound-management-page .i2-multi-action-cell {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
 }
-.inbound-management-page .i2-part-main {
-  min-width: 0;
-  flex: 0 1 auto;
-}
-.inbound-management-page .i2-multi-pill {
+.inbound-management-page .i2-multi-link {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
-  height: 20px;
-  padding: 0 7px;
-  border: 1px solid #c9dff5;
-  border-radius: 999px;
-  background: #eef5fc;
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   color: #185fa5;
-  font-size: 11px;
+  font-family: inherit;
+  font-size: 13px;
   font-weight: 500;
   line-height: 18px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.inbound-management-page .i2-multi-pill:hover {
+.inbound-management-page .i2-multi-link:hover {
+  color: #124b84;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.i2-receive-members .i2-receive-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.i2-receive-members .i2-receive-summary {
+  font-size: 12px;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+.i2-receive-members .i2-receive-summary strong {
+  font-weight: 600;
+  color: #185fa5;
+}
+.i2-receive-members .i2-receive-batch-location {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 320px;
+  justify-content: flex-end;
+}
+.i2-receive-members .i2-receive-batch-input {
+  width: 240px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: #fff;
+}
+.i2-receive-members .i2-receive-batch-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  border-color: #bfd8f2;
+  background: #eef5fc;
+  color: #185fa5;
+  font-weight: 500;
+}
+.i2-receive-members .i2-receive-batch-btn:hover:not(:disabled) {
   background: #dceafa;
   border-color: #9ec5ec;
 }
-.inbound-management-page .i2-multi-pill.on {
-  background: #185fa5;
-  border-color: #185fa5;
-  color: #fff;
+.i2-receive-members .i2-receive-batch-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
-.inbound-management-page .i2-multi-caret {
-  font-size: 10px;
-  line-height: 1;
+.i2-receive-members .i2-receive-scroll {
+  max-height: 52vh;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+.i2-receive-members .i2-receive-table {
+  width: 100%;
+  margin: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.i2-receive-members .i2-receive-col-check {
+  width: 56px;
+}
+.i2-receive-members .i2-receive-col-qty {
+  width: 118px;
+}
+.i2-receive-members .i2-receive-col-date {
+  width: 152px;
+}
+.i2-receive-members .i2-receive-col-loc {
+  width: 210px;
+}
+.i2-receive-members .i2-receive-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 8px 10px;
+  white-space: nowrap;
+}
+.i2-receive-members .i2-receive-table tbody td {
+  padding: 8px 10px;
+  vertical-align: middle;
+  border-bottom: 1px solid #f1f5f9;
+}
+.i2-receive-members .i2-receive-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.i2-receive-members .i2-receive-row-done td {
+  opacity: 0.65;
+}
+.i2-receive-members .i2-receive-check-cell {
+  text-align: center;
+}
+.i2-receive-members .i2-receive-part {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  line-height: 18px;
+  word-break: break-all;
+}
+.i2-receive-members .i2-receive-rk {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #64748b;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.i2-receive-members .i2-receive-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 .inbound-management-page .inbound-list-table tr.i2-expand-row:hover td.i2-expand-cell {
   background: #f8fafc;

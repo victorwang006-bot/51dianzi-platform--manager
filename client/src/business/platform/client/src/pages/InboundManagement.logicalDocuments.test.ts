@@ -393,8 +393,9 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
       host.querySelectorAll(".inbound-list-table tbody > tr")
     ).toHaveLength(2);
     const first = host.querySelector(".inbound-list-table tbody > tr")!;
-    expect(first.textContent).toContain("PN-1");
-    expect(first.textContent).toContain("共 2 种");
+    expect(first.textContent).toContain("查看物料 (2)");
+    expect(first.textContent).not.toContain("PN-1");
+    expect(first.textContent).not.toContain("共 2 种");
     expect(first.textContent).not.toContain("展开完整明细");
     expect(first.textContent).toContain("30");
     expect(first.textContent).toContain("¥4,100.00");
@@ -405,7 +406,7 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
     expect(host.textContent).toContain("共 2 条");
     expect(runtime.queryInputs[0]).toEqual({ status: "all" });
   });
-  it("未付款与已付全款仅展示单行状态；多品牌汇总与超5种物料快速筛选正常", async () => {
+  it("未付款与已付全款仅展示单行状态；多物料参照查看物料(N)样式且超5种快速筛选正常", async () => {
     const many = [
       { ...member(1, 100), brand: "INFINEON" },
       { ...member(2, 100), brand: "TI" },
@@ -429,16 +430,18 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
     runtime.documents = [unpaidDoc, paidDoc];
     await render();
     const rows = host.querySelectorAll(".inbound-list-table tbody > tr");
-    expect(rows[0].textContent).toContain("PN-1");
-    expect(rows[0].textContent).toContain("共 6 种");
-    expect(rows[0].textContent).toContain("INFINEON 等 5 品牌");
+    expect(rows[0].textContent).toContain("查看物料 (6)");
+    expect(rows[0].textContent).not.toContain("PN-1");
+    expect(rows[0].textContent).not.toContain("INFINEON 等 5 品牌");
     expect(rows[0].textContent).toContain("未付款");
     expect(rows[0].textContent).not.toContain("已付 0%");
     expect(rows[0].textContent).not.toContain("应付 ¥");
+    expect(rows[1].textContent).toContain("PN-7");
     expect(rows[1].textContent).toContain("已付全款");
     expect(rows[1].textContent).not.toContain("应付 ¥");
-    const pill = rows[0].querySelector<HTMLButtonElement>('[aria-label="展开物料 RK-1"]')!;
-    await act(async () => pill.click());
+    const link = rows[0].querySelector<HTMLButtonElement>('[aria-label="展开物料 RK-1"]')!;
+    await act(async () => link.click());
+    expect(link.textContent).toBe("收起物料 (6)");
     expect(host.textContent).toContain("供应商：合成供应商");
     const memberHeaders = Array.from(host.querySelectorAll(".i2-members-table th")).map(th => th.textContent);
     expect(memberHeaders).not.toContain("供应商");
@@ -573,6 +576,9 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
     await render();
     expect(host.textContent).toContain("部分入库");
     await menu("确认入库");
+    const receiveModal = host.querySelector('[aria-label="确认入库"]')!;
+    expect(receiveModal.textContent).not.toContain("勾选本次到货成员");
+    expect(receiveModal.textContent).not.toContain("计划 20 件");
     expect(
       host.querySelector<HTMLInputElement>('[aria-label="本次到货 RK-1"]')!
         .disabled
@@ -584,12 +590,55 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
     );
     await fill("实到数量 RK-2", "18");
     await fill("到货仓位 RK-2", "B-9");
-    await click("确认入库", host.querySelector('[aria-label="确认入库"]')!);
+    await click("确认入库", receiveModal);
     expect(runtime.mutations.receiveDocument).toHaveBeenCalledTimes(1);
     expect(runtime.mutations.receiveDocument.mock.calls[0][0]).toMatchObject({
       id: 1,
       expectedRevision: "a".repeat(64),
       rows: [{ id: 2, actualQty: 18, location: "B-9" }],
+    });
+  });
+  it("确认入库支持批量填写入库仓位地址，仅填充已选在途行且支持单行微调", async () => {
+    runtime.documents = [
+      logicalDoc([
+        { ...member(1, 100, "received"), location: "OLD-A1" },
+        member(2),
+        member(3),
+        member(4),
+      ]),
+    ];
+    await render();
+    await menu("确认入库");
+    const receiveModal = host.querySelector('[aria-label="确认入库"]')!;
+    expect(receiveModal.textContent).not.toContain("勾选本次到货成员");
+    await act(async () =>
+      receiveModal
+        .querySelector<HTMLInputElement>('[aria-label="本次到货 RK-4"]')!
+        .click()
+    );
+    await fill("批量入库仓位", "中电迪富大厦 A3");
+    await click("应用到已选", receiveModal);
+    expect(
+      receiveModal.querySelector<HTMLInputElement>('[aria-label="到货仓位 RK-1"]')!.value
+    ).toBe("OLD-A1");
+    expect(
+      receiveModal.querySelector<HTMLInputElement>('[aria-label="到货仓位 RK-2"]')!.value
+    ).toBe("中电迪富大厦 A3");
+    expect(
+      receiveModal.querySelector<HTMLInputElement>('[aria-label="到货仓位 RK-3"]')!.value
+    ).toBe("中电迪富大厦 A3");
+    expect(
+      receiveModal.querySelector<HTMLInputElement>('[aria-label="到货仓位 RK-4"]')!.value
+    ).toBe("A-4");
+    await fill("到货仓位 RK-3", "中电迪富大厦 B2");
+    await click("确认入库", receiveModal);
+    expect(runtime.mutations.receiveDocument).toHaveBeenCalledTimes(1);
+    expect(runtime.mutations.receiveDocument.mock.calls[0][0]).toMatchObject({
+      id: 1,
+      rows: [
+        { id: 2, actualQty: 20, location: "中电迪富大厦 A3" },
+        { id: 3, actualQty: 30, location: "中电迪富大厦 B2" },
+      ],
     });
   });
   it("整单部分付款统一金额并保留各RK流水和void真实paymentId", async () => {
