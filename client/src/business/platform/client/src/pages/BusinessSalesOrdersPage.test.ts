@@ -4,8 +4,17 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const runtime = vi.hoisted(() => ({ order: null as any, orders: null as any[] | null, enabled: true, create: vi.fn(), revise: vi.fn(), cancel: vi.fn(), fetch: vi.fn(), queries: [] as string[] }));
-vi.mock("../../../../api/business-auth", () => ({ useAuth: () => ({ user: { id: 7, name: "合成销售员" } }) }));
+vi.mock("../../../../api/business-auth", () => ({ useAuth: () => ({ user: { id: 7, name: "合成销售员" }, isAuthenticated: true, loading: false }) }));
 vi.mock("../components/companyStock/useCompanyStockSession", () => ({ useCompanyStockScope: () => ({ ready: runtime.enabled, identityKey: "synthetic-identity", storageScope: "synthetic-scope" }) }));
+vi.mock("../../../../BusinessScope", () => ({
+  businessStorageScope: () => "synthetic-scope",
+  useBusinessScope: () => ({ storageScope: "synthetic-scope", merchantId: 30061,
+    frontUser: { id: 7 }, staffPrincipal: { status: "ready", frontendUserId: 7, adminAccountId: 101 },
+    contextVerification: { state: runtime.enabled ? "verified" : "revalidating", identity: "synthetic-scope", authorizationVersion: "v1" } }),
+}));
+vi.mock("../../../../../lib/adminNewInformation", () => ({ useAdminNewInformationContextRows: () => ({
+  query: { isError: false, isFetching: false }, getRow: () => ({ ref: () => {}, isNew: false }), retryDisplayed: vi.fn(),
+}), useAdminNewInformationRowContext: () => undefined }));
 vi.mock("../../../../api/business-trpc", () => {
   const query = (name: string) => ({
     useQuery: (input: any, options: any = {}) => { runtime.queries.push(name); const listItems = runtime.orders ?? (runtime.order ? [runtime.order] : []); return { data: name === "list" ? { items: listItems, total: listItems.length } : name === "get" && input?.id ? runtime.order : { items: [], total: 0 }, isSuccess: true, isFetching: false, isError: false, refetch: vi.fn() }; },

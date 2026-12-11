@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';import assert from 'node:assert/strict';import esbuild from 'esbuild';import vm from 'node:vm';import ts from 'typescript';
+const repo=process.env.PLATFORM_REPO||'/home/ubuntu/work/platform',out=process.env.RELEASE_OUT_DIR||'/home/ubuntu/work/orders-reliability-release',baseline=process.env.CURRENT_BASELINE_DIR||path.join(out,'baseline');
+fs.mkdirSync(out,{recursive:true});const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
+const front=fs.readFileSync(path.join(baseline,'front-index.js'),'utf8'),admin=fs.readFileSync(path.join(baseline,'admin-index.js'));
+assert.equal(sha(front),'fe0b3a6282fdc644a61f8e6b658a4e13db86a9a284229951d96cfe656063930a');assert.equal(sha(admin),'0466905256417bd3cc3a7d17f36d721f315371f606c35f1ee159d833ab12e35a');
+const bridges=new Map([['server/db.ts','d51:db'],['server/adminDb.ts','d51:adminDb'],['server/storage.ts','d51:storage'],['server/_core/trpc.ts','d51:trpc'],['server/services/enterpriseRequestContext.ts','d51:enterpriseRequestContext']]);
+const result=await esbuild.build({stdin:{contents:`export {inboundRouter} from './server/routers/inbound';\nexport {crmSalesOrderRouter} from './server/routers/crmSalesOrder';\nexport {companyStockService} from './server/services/companyStock';\nexport {personalPerformanceRouter} from './server/routers/personalPerformance';\nexport {personalCommissionRouter} from './server/routers/personalCommission';\n`,resolveDir:repo,loader:'ts',sourcefile:'orders-reliability-entry.ts'},bundle:true,write:false,platform:'node',format:'cjs',packages:'external',target:'node22',tsconfig:path.join(repo,'tsconfig.json'),metafile:true,plugins:[{name:'native-state-and-db-identity',setup(build){build.onResolve({filter:/.*/},args=>{if(!args.path.startsWith('.')||!args.resolveDir)return null;let p=path.resolve(args.resolveDir,args.path);if(!path.extname(p))p+='.ts';const key=bridges.get(path.relative(repo,p));return key?{path:key,external:true}:null;});}}]});
+assert(!Object.keys(result.metafile.inputs).some(p=>/(?:^|\/)enterpriseRequestContext\.ts$/.test(p)),'Never duplicate enterprise ALS');
+const cjs=result.outputFiles[0].text,imports={};
+for(const m of cjs.matchAll(/\b(\w+)\s*=\s*(?:__toESM\()?require\("(d51:[^"]+)"\)/g)){const names=[...cjs.matchAll(new RegExp('\\b'+m[1]+'\\.(\\w+)','g'))].map(x=>x[1]);imports[m[2]]=[...new Set([...(imports[m[2]]||[]),...names])].sort();}
+const a=ts.createSourceFile('native.js',front,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);assert.equal(a.parseDiagnostics.length,0);
+function find(root,p){const all=[];function w(n){if(p(n))all.push(n);ts.forEachChild(n,w);}w(root);return all;}
+for(const names of Object.values(imports))for(const n of names)assert(find(a,node=>node.name?.text===n&&((ts.isVariableDeclaration(node)&&node.parent.parent.parent===a)||(ts.isFunctionDeclaration(node)&&node.parent===a)||ts.isImportSpecifier(node))).length,'Native bridge missing '+n);
+const runtime=`import {createRequire} from 'node:module';\nconst nativeRequire=createRequire(import.meta.url);\nexport function buildPackageRuntime(bridge){const module={exports:{}};const exports=module.exports;const require=name=>name.startsWith('d51:')?bridge[name]:nativeRequire(name);for(const[key,names]of Object.entries(${JSON.stringify(imports)}))for(const name of names)if(!bridge[key]||!(name in bridge[key]))throw Error('Missing native bridge '+key+'.'+name);\n${cjs}\nreturn module.exports;\n}\n`;
+new vm.SourceTextModule(runtime);const runtimeName='inboundPackage.'+sha(runtime).slice(0,24)+'.runtime.mjs';fs.writeFileSync(path.join(out,runtimeName),runtime);
+const oldName='inboundPackage.67becf0ee0ebd5de166d2fe4.runtime.mjs',oldPath='../runtime/'+oldName,newPath='../runtime/'+runtimeName;assert.equal(front.split(oldPath).length,2,'Exactly one existing package runtime import');
+let next=front.replace(oldPath,newPath);
+// Update the bridge object only if lazy-initializer dependency collection found additional native symbols.
+const nativeCall=find(a,n=>ts.isCallExpression(n)&&n.expression.getText(a)==='__buildInboundPackageRuntime');assert.equal(nativeCall.length,1);const object=nativeCall[0].arguments[0];assert(ts.isObjectLiteralExpression(object));
+const oldBridge=object.getText(a),newBridge='{'+Object.entries(imports).map(([k,names])=>JSON.stringify(k)+':{'+names.map(n=>JSON.stringify(n)+':'+n).join(',')+'}').join(',')+'}';
+const shift=newPath.length-oldPath.length,objectStart=object.getStart(a)+(front.indexOf(oldPath)<object.getStart(a)?shift:0),objectEnd=objectStart+oldBridge.length;
+assert.equal(next.slice(objectStart,objectEnd),oldBridge);next=next.slice(0,objectStart)+newBridge+next.slice(objectEnd);
+assert.equal(next.replace(newPath,oldPath).replace(newBridge,oldBridge),front,'Unrelated native bytes unchanged');
+new vm.SourceTextModule(next);esbuild.transformSync(next,{loader:'js',format:'esm',target:'esnext'});
+for(const marker of ['customerStockPage.008b935e8908ac6c011a49f5.runtime.mjs','__customerStockPageReadServices','inventoryScopeWrite','materialBusinessTeamLeaderWrite'])assert(next.includes(marker),'Previous stock/grant fix lost: '+marker);
+fs.writeFileSync(path.join(out,'front-index.js'),next);fs.writeFileSync(path.join(out,'orders-backend-metafile.json'),JSON.stringify(result.metafile,null,2)+'\n');
+const manifest={oldFrontSha256:sha(front),newFrontSha256:sha(next),unchangedAdminSha256:sha(admin),oldRuntimeName:oldName,runtimeName,runtimeSha256:sha(runtime),bridgeRequirements:imports,unrelatedNativeBytesUnchanged:true,sourceInputs:Object.keys(result.metafile.inputs)};
+fs.writeFileSync(path.join(out,'backend-manifest.json'),JSON.stringify(manifest,null,2)+'\n');console.log('ORDERS_BACKEND_BUILD_FULL_PARSE_PASS',JSON.stringify({runtimeName,newFrontSha256:manifest.newFrontSha256,bridges:imports}));

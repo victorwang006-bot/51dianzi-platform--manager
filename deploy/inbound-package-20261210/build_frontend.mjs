@@ -6,6 +6,13 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import esbuild from 'esbuild';
 import { patchNative } from './patch_native.mjs';
+// Ordinary rebuilds must include the current sales/Outbound fixes and use the
+// verified formal baseline. The old 269 procurement reconstruction is archival.
+if (!process.argv.includes('--replay-archived-baseline')) {
+ const { main } = await import('../orders-reliability-20261211/build_frontend.mjs');
+ await main();
+ process.exit(0);
+}
 const live=process.env.LIVE_BASELINE_DIR||'/home/ubuntu/work/live',out=process.env.RELEASE_OUT_DIR||'/home/ubuntu/work/package-release';
 const oldName='BusinessWorkbenchPage-inbound-supplier-20261210-269237a7e9073260ee531ad2.js';
 const sha=v=>crypto.createHash('sha256').update(v).digest('hex');

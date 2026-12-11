@@ -1,0 +1,28 @@
+{
+  "status": "MECHANISM_READY_AWAITING_PARENT_CANONICAL_SOURCE_READY",
+  "validatedAgainst": {
+    "bwp": "BusinessWorkbenchPage-inbound-package-20261210-466efb68f23a9caa44cafa7e.js",
+    "bwpSha256": "466efb68f23a9caa44cafa7e5745f6c7bd998fba5cae2dfb31273e052b30e709",
+    "htmlSha256": "021ea71a960e15d456b1088440b8e19d9a8b6836676d0623251f56f83d977ef5"
+  },
+  "checks": {
+    "buildScriptNodeSyntax": "PASS",
+    "helperNodeSyntax": "PASS",
+    "formalBaselineHashes": "PASS",
+    "inspectModeNoCompilation": "PASS",
+    "defaultSourceCompletionGate": "PASS_REJECTS_BUILD_WITHOUT_EXPLICIT_PARENT_READY",
+    "twoSalesBlockNativeHookResolution": "PASS_Un_and_qn_from_actual_legacy_AST_calls",
+    "outboundNativeFunctionResolution": "PASS_uI_with_same_native_react_scope_trpc_ui_instances",
+    "syntheticFullNativeLexicalBinding": "PASS",
+    "syntheticBwpByteRestore": "PASS_FULL_FORMAL_466_BUFFER_AND_SHA_EQUAL",
+    "unboundCanonicalIdentifierRejection": "PASS_SalesPackageRecovery_rejected_when_missing",
+    "protectedComboboxRegions": 10
+  },
+  "canonicalImportsLatestInspection": "All sales and outbound runtime imports currently have approved source or native bridge mappings. SalesPackageRecovery is safely compiled from pure canonical display component, and shares canonical businessSalesOrderMoney with the full page; no provider/UI copy.",
+  "frontendReleaseArtifactsWrittenByThisAgent": false,
+  "sourceReadyCommand": "node /home/ubuntu/work/manager/deploy/orders-reliability-20261211/build_frontend.mjs --sources-ready",
+  "outputDirectory": "/home/ubuntu/work/orders-reliability-release",
+  "onlyReleaseOutputs": ["BusinessWorkbenchPage-orders-reliability-20261211-<sha24>.js", "admin-index.html", "frontend-manifest.json"],
+  "manifestRootFields": ["oldBwpName", "oldBwpSha256", "newBwpName", "newBwpSha256", "oldHtmlSha256", "newHtmlSha256", "patchRecords", "proofs"],
+  "remainingAction": "Parent confirms source agent has finished; run final build with --sources-ready. No half-finished canonical sources have been compiled."
+}

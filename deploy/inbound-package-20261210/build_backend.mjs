@@ -23,7 +23,8 @@ const result=await esbuild.build({
 });
 assert(!Object.keys(result.metafile.inputs).some(input=>path.resolve(input)===path.join(repo,'server/services/enterpriseRequestContext.ts')),'Enterprise request ALS must be bridged, not bundled');
 const cjs=result.outputFiles[0].text,imports={};
-for(const m of cjs.matchAll(/(?:var|let|const)\s+(\w+)\s*=\s*require\("(d51:[^"]+)"\)/g)){
+// esbuild lazy initializers assign previously declared variables; collect those too.
+for(const m of cjs.matchAll(/\b(\w+)\s*=\s*(?:__toESM\()?require\("(d51:[^"]+)"\)/g)){
  const names=new Set();for(const x of cjs.matchAll(new RegExp('\\b'+m[1]+'\\.(\\w+)','g')))names.add(x[1]);imports[m[2]]=[...(imports[m[2]]||[]),...names];
 }
 for(const k in imports)imports[k]=[...new Set(imports[k])].sort();

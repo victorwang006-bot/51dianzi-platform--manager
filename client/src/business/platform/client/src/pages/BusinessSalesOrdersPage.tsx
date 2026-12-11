@@ -3,6 +3,9 @@ import * as React from "react";
 import { trpc as typedTrpc } from "../../../../api/business-trpc";
 import { useAuth } from "../../../../api/business-auth";
 import { useCompanyStockScope } from "../components/companyStock/useCompanyStockSession";
+import { businessStorageScope, useBusinessScope } from "../../../../BusinessScope";
+import { useAdminNewInformationContextRows } from "../../../../../lib/adminNewInformation";
+import { AdminNewInformationRowBadge } from "../../../../../components/admin/AdminNewInformationBadge";
 import { SalesCustomerPicker } from "../components/companyStock/SalesCustomerPicker";
 import { CustomerCreateForm } from "../components/customers/CustomerCreateForm";
 import { CompanyStockShipmentForm } from "../components/companyStock/CompanyStockShipmentForm";
@@ -99,7 +102,7 @@ function __sv2_Finance({ finance, totals, estimated }: any) {
     <section className="aui-data-panel __sv2_card">
       <div className="__sv2_heading">
         <strong>
-          {finance ? "利润与提成" : "销售汇总"}
+          {finance ? "订单利润" : "销售汇总"}
           {estimated && finance ? "（预估）" : ""}
         </strong>
       </div>
@@ -141,21 +144,6 @@ function __sv2_Finance({ finance, totals, estimated }: any) {
       </div>
       {finance ? (
         <>
-          <div className="__sv2_com">
-            <span>销售提成 {finance.rate}%</span>
-            <b>{__sv2_money(-finance.com)}</b>
-          </div>
-          <div className="__sv2_tiers">
-            {[
-              [15, "≤5万 15%"],
-              [18, "5–10万 18%"],
-              [20, ">10万 20%"],
-            ].map(([r, t]: any) => (
-              <div key={r} className={finance.rate === r ? "on" : ""}>
-                {t}
-              </div>
-            ))}
-          </div>
           <div className="__sv2_net">
             <span>净利润</span>
             <b className={finance.net < 0n ? "__sv2_red" : ""}>
@@ -296,9 +284,32 @@ function __sv2_parseAuditNote(note: any) {
   return { items, reason };
 }
 const __sv2_cache = new Map();
+// UI-only retention: never upgrade the shared scope's write readiness.
+function __sv2_bindingCurrent(businessScope: any, auth: any) {
+  return businessScope.contextVerification.identity === businessScope.storageScope &&
+    businessStorageScope() === businessScope.storageScope &&
+    businessScope.staffPrincipal.status === "ready" &&
+    businessScope.staffPrincipal.frontendUserId === businessScope.frontUser.id &&
+    !auth.loading && auth.isAuthenticated &&
+    auth.user?.id === businessScope.frontUser.id && !auth.user?.loginDisabled;
+}
+function __sv2_matchingDetail(details: any, row: any) {
+  const detail = details[row.id];
+  return detail?.id === row.id && detail.customerId === row.customerId &&
+    detail.version === row.version ? detail : row;
+}
+function __sv2_InformationRetry({ rows, refs, ready }: any) {
+  const failed = rows.query.isError || refs.some((id: string) => rows.getRow(id).markError);
+  return <span>
+    {failed ? <span role="alert">新信息确认失败，请重试。</span> : null}
+    <__sv2_Button disabled={!ready || rows.query.isFetching}
+      onClick={() => rows.retryDisplayed()}>重新核验新信息</__sv2_Button>
+  </span>;
+}
 export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
   const identity = useCompanyStockScope(),
     auth = useAuth(),
+    businessScope = useBusinessScope(),
     utils = trpc.useUtils(),
     [keyword, setKeyword] = React.useState<any>(""),
     [search, setSearch] = React.useState<any>(""),
@@ -307,7 +318,11 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
     [session, setSession] = React.useState<any>(null),
     [details, setDetails] = React.useState<any>({}),
     [notice, setNotice] = React.useState<any>("");
-  const enabled = ready && identity.ready,
+  const bindingCurrent = __sv2_bindingCurrent(businessScope, auth),
+    enabled = ready && identity.ready && bindingCurrent && embedded?.canRead !== false,
+    writeReady = enabled && (!embedded || (embedded.canWrite === true && !embedded.readOnly)),
+    displayKey = JSON.stringify([identity.identityKey, embedded?.customer.id,
+      embedded?.contextIdentityKey, embedded?.canRead, businessScope.merchantId]),
     list = trpc.crmSalesOrder.list.useQuery(
       {
         keyword: search,
@@ -321,18 +336,36 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
         staleTime: 15000,
         placeholderData: (prev: any) => prev,
       },
-    ),
-    initialPending = !enabled || (list.isLoading && !list.data),
-    rows = enabled && !list.isError ? (list.data?.items ?? []) : [],
+    );
+  const successfulList = React.useRef<any>({ key: displayKey, data: undefined });
+  if (successfulList.current.key !== displayKey || !ready || !bindingCurrent ||
+      embedded?.canRead === false || list.isError || list.isPlaceholderData) {
+    successfulList.current = { key: displayKey, data: undefined,
+      blockedData: list.data, blockedAt: list.dataUpdatedAt };
+  }
+  const listReady = enabled && list.isSuccess && !list.isError && !list.isFetching &&
+    !list.isPlaceholderData && list.isFetchedAfterMount !== false &&
+    (successfulList.current.blockedData !== list.data ||
+      successfulList.current.blockedAt !== list.dataUpdatedAt);
+  if (listReady) successfulList.current.data = list.data;
+  const displayData = (enabled || businessScope.contextVerification.state === "revalidating") &&
+      successfulList.current.key === displayKey ? successfulList.current.data : undefined,
+    initialPending = !displayData,
+    rows = displayData?.items ?? [],
     epoch = rows.map((x: any) => x.id + ":" + x.version).join(","),
     root = React.useRef<any>(null),
-    scope = identity.identityKey;
+    scope = displayKey;
   const rowsRef = React.useRef<any>(rows);
   rowsRef.current = rows;
   React.useEffect(() => {
     setDetails({});
     setSession(null);
   }, [scope]);
+  React.useEffect(() => {
+    if (enabled && successfulList.current.blockedData &&
+        successfulList.current.blockedData === list.data &&
+        successfulList.current.blockedAt === list.dataUpdatedAt) list.refetch();
+  }, [scope, enabled]);
   React.useEffect(() => {
     if (ready && identity.ready) {
       const receipt = __sv2_receipt(identity.storageScope),
@@ -389,7 +422,8 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
             if (
               !alive ||
               data.id !== row.id ||
-              data.customerId !== row.customerId
+              data.customerId !== row.customerId ||
+              data.version !== row.version
             )
               return;
             __sv2_cache.set(key, { at: Date.now(), data });
@@ -450,8 +484,12 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
       completed: rows.filter((o: any) => completed(o)).length,
       cancelled: rows.filter((o: any) => o.status === "cancelled").length,
     },
-    profitRows = filtered.filter((o: any) => __sv2_known(details[o.id] ?? o)),
-    showProfit = rows.some((o: any) => __sv2_known(details[o.id] ?? o));
+    profitRows = filtered.filter((o: any) => __sv2_known(__sv2_matchingDetail(details, o))),
+    showProfit = rows.some((o: any) => __sv2_known(__sv2_matchingDetail(details, o))),
+    informationRefs = filtered.map((o: any) => `crm-sales:${o.id}`),
+    newInformationRows = useAdminNewInformationContextRows({ module: "sales",
+      refs: informationRefs, scope: String(businessScope.merchantId), listReady,
+      expectedAccountKey: businessScope.staffPrincipal.adminAccountId });
   let sales = 0n,
     due = 0n,
     gross = 0n,
@@ -461,15 +499,13 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
       sales += __sv2_micro(o.totalAmount);
     }
     if (o.status !== "cancelled") due += __sv2_due(o);
-    const p = o.status !== "cancelled" ? __sv2_orderProfit(details[o.id] ?? o) : null;
+    const p = o.status !== "cancelled" ? __sv2_orderProfit(__sv2_matchingDetail(details, o)) : null;
     if (p) {
       gross += p.gross;
       net += p.net;
     }
   });
   const refresh = () => {
-    __sv2_cache.clear();
-    setDetails({});
     list.refetch();
   };
   return (
@@ -497,9 +533,10 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
           筛选
         </__sv2_Button>
         <__sv2_Button onClick={refresh}>刷新</__sv2_Button>
+        <__sv2_InformationRetry rows={newInformationRows} refs={informationRefs} ready={listReady} />
         <__sv2_Button
           primary
-          disabled={!enabled}
+          disabled={!writeReady}
           onClick={() => setSession({ new: true, key: __sv2_id() })}
         >
           新建业务订单
@@ -587,7 +624,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
           </thead>
           <tbody>
             {filtered.map((o: any) => {
-              const d = details[o.id] ?? o,
+              const d = __sv2_matchingDetail(details, o),
                   i = d.items?.[0],
                   firstSlip =
                     i?.inboundSlipNo ||
@@ -621,6 +658,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                 <tr
                   data-order-id={o.id}
                   key={o.id}
+                  ref={newInformationRows.getRow(`crm-sales:${o.id}`).ref}
                   className={cancel ? "__sv2_row_cancelled" : undefined}
                 >
                   <td>
@@ -631,6 +669,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                     >
                       {o.orderNumber}
                     </button>
+                    <AdminNewInformationRowBadge isNew={newInformationRows.getRow(`crm-sales:${o.id}`).isNew} />
                     <small className="__sv2_subline">
                       {__sv2_date(o.createdAt)}
                     </small>
@@ -797,9 +836,9 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                   <td>
                     <div
                       className="__sv2_owner_cell"
-                      title={o.createdByName || ""}
+                      title={o.responsibleName || o.createdByName || ""}
                     >
-                      {o.createdByName || "—"}
+                      {o.responsibleName || o.createdByName || "—"}
                     </div>
                   </td>
                   <td className="__sv2_actions">
@@ -808,10 +847,10 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                     </button>
                     {!ro ? (
                       <>
-                        <button type="button" onClick={() => open("payment")}>
+                        <button type="button" disabled={!writeReady} onClick={() => open("payment")}>
                           收款
                         </button>
-                        <button type="button" onClick={() => open("shipment")}>
+                        <button type="button" disabled={!writeReady} onClick={() => open("shipment")}>
                           出货
                         </button>
                       </>
@@ -838,7 +877,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
       </div>
       <div className="aui-pagination __sv2_pagination">
         <span>
-          共 {list.data?.total ?? 0} 条 · 当前页 {filtered.length} 条
+          共 {displayData?.total ?? 0} 条 · 当前页 {filtered.length} 条
         </span>
         <div>
           <__sv2_Button
@@ -848,11 +887,11 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
             上一页
           </__sv2_Button>
           <span>
-            第 {page} / {Math.max(1, Math.ceil((list.data?.total ?? 0) / 20))}{" "}
+            第 {page} / {Math.max(1, Math.ceil((displayData?.total ?? 0) / 20))}{" "}
             页
           </span>
           <__sv2_Button
-            disabled={page * 20 >= (list.data?.total ?? 0) || list.isFetching}
+            disabled={page * 20 >= (displayData?.total ?? 0) || list.isFetching}
             onClick={() => setPage(page + 1)}
           >
             下一页
@@ -865,6 +904,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
           key={scope + session.key}
           session={session}
           enabled={enabled}
+          writeReady={writeReady}
           embedded={embedded}
           onClose={() => setSession(null)}
           onChanged={(msg: any) => {
@@ -877,9 +917,10 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
     </div>
   );
 }
-export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }: any) {
+export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded, onClose, onChanged }: any) {
   const identity = useCompanyStockScope(),
     auth = useAuth(),
+    businessScope = useBusinessScope(),
     utils = trpc.useUtils(),
     [orderId, setOrderId] = React.useState<any>(session.id ?? null),
     [order, setOrder] = React.useState<any>(null),
@@ -939,7 +980,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
     }),
     running = React.useRef<any>(false),
     startIdentity = React.useRef<any>(identity.identityKey);
-  guard.current.enabled = enabled;
+  guard.current.enabled = enabled && writeReady && __sv2_bindingCurrent(businessScope, auth);
   guard.current.identity = identity.identityKey;
   React.useEffect(
     () => () => {
@@ -978,10 +1019,26 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
     allocate = trpc.crmSalesOrder.allocateCompanyStock.useMutation({
       retry: false,
     });
+  const currentIdentity = identity.identityKey === startIdentity.current &&
+    __sv2_bindingCurrent(businessScope, auth) && embedded?.canRead !== false,
+    detailReady = enabled && currentIdentity && !!order && read.isSuccess &&
+      !read.isError && !read.isFetching && !read.isPlaceholderData &&
+      read.isFetchedAfterMount !== false && read.data?.id === orderId &&
+      order.id === orderId && order.version === read.data.version &&
+      order.customerId === read.data.customerId &&
+      (!embedded || order.customerId === embedded.customer.id),
+    detailRefs = order ? [`crm-sales:${order.id}`] : [],
+    newInformationRows = useAdminNewInformationContextRows({ module: "sales",
+      refs: detailRefs, scope: String(businessScope.merchantId), listReady: detailReady,
+      retainUnreadWhileVisible: false,
+      expectedAccountKey: businessScope.staffPrincipal.adminAccountId });
+  guard.current.enabled = guard.current.enabled && !read.isError && !read.isPlaceholderData;
   React.useEffect(() => {
     if (
       enabled &&
+      currentIdentity &&
       read.isSuccess &&
+      !read.isError && !read.isPlaceholderData && read.isFetchedAfterMount !== false &&
       !read.isFetching &&
       read.data?.id === orderId &&
       (!embedded || read.data.customerId === embedded.customer.id) &&
@@ -1001,9 +1058,9 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
         amount: __sv2_trim(__sv2_text(__sv2_due(read.data))),
       }));
     }
-  }, [read.data, read.isFetching, orderId, enabled, order]);
+  }, [read.data, read.isFetching, read.isError, read.isPlaceholderData, orderId, enabled, currentIdentity, order]);
   const readonly = !isNew && order?.status === "cancelled",
-    locked = busy || !!pending || !enabled || readonly,
+    locked = busy || !!pending || !enabled || !writeReady || !currentIdentity || read.isError || readonly,
     customerLocked = false,
     totals = __sv2_totals(form),
     diffs = order ? __sv2_diffs(order, form) : [],
@@ -1309,7 +1366,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
         setError(
           result.replayed
             ? "已返回此前保存结果。"
-            : "保存修改成功，利润与提成已重算。",
+            : "保存修改成功，订单利润已重算。",
         );
         onChanged("订单已更新");
         __sv2_receipt(identity.storageScope, null);
@@ -1500,10 +1557,11 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
               </__sv2_Button>
             </div>
           ) : null}
-          {!isNew && !order ? (
+          <__sv2_InformationRetry rows={newInformationRows} refs={detailRefs} ready={detailReady} />
+          {!currentIdentity || (!isNew && (!order || read.isError || read.isPlaceholderData)) ? (
             <p role="status">正在读取订单…</p>
           ) : (
-            <div className="__sv2_grid">
+            <div className="__sv2_grid" ref={order ? newInformationRows.getRow(`crm-sales:${order.id}`).ref : undefined}>
               <div className="__sv2_left">
                 <section className="aui-data-panel __sv2_card">
                   <div className="__sv2_heading">
@@ -1579,7 +1637,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                     </div>
                     <div>
                       <span>负责人：</span>
-                      {form.owner}
+                      {order?.responsibleName || order?.createdByName || form.owner}
                     </div>
                     <label>
                       <span>下单日期：</span>
@@ -2586,7 +2644,8 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
               <__sv2_Button
                 primary
                 disabled={
-                  busy || !enabled || (!pending && !isNew && !diffs.length)
+                  busy || !enabled || !writeReady || !currentIdentity || read.isError ||
+                  (!pending && !isNew && !diffs.length)
                 }
                 onClick={() => {
                   if (pending) {
@@ -2667,9 +2726,7 @@ export function __sv2_Editor({ session, enabled, embedded, onClose, onChanged }:
                     return (
                       <p>
                         毛利 {__sv2_money(prevProfit?.gross)} →{" "}
-                        {finance ? __sv2_money(finance.gross) : "待核算"}；提成{" "}
-                        {__sv2_money(prevProfit?.com)} →{" "}
-                        {finance ? __sv2_money(finance.com) : "待核算"}；净利润{" "}
+                        {finance ? __sv2_money(finance.gross) : "待核算"}；净利润{" "}
                         {__sv2_money(prevProfit?.net)} →{" "}
                         {finance ? __sv2_money(finance.net) : "待核算"}
                       </p>

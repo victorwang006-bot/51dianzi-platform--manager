@@ -434,15 +434,37 @@ export default function OutboundManagement({ readOnly = false }: OutboundManagem
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageRows = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const informationReady = businessScope.contextVerification.state === "verified" &&
+    businessScope.contextVerification.identity === businessScope.storageScope &&
+    businessScope.staffPrincipal.status === "ready" && sellerOrdersQuery.isSuccess &&
+    !sellerOrdersQuery.isError && !sellerOrdersQuery.isFetching &&
+    !sellerOrdersQuery.isPlaceholderData && sellerOrdersQuery.isFetchedAfterMount !== false;
   const newInformationRows = useAdminNewInformationContextRows({
     module: "sales",
     refs: pageRows.map(order => `order:${order.id}`),
     scope: String(businessScope.merchantId),
-    listReady: businessScope.contextVerification.state === "verified" &&
-      businessScope.staffPrincipal.status === "ready" && sellerOrdersQuery.isSuccess &&
-      !sellerOrdersQuery.isError && !sellerOrdersQuery.isFetching &&
-      !sellerOrdersQuery.isPlaceholderData && sellerOrdersQuery.isFetchedAfterMount !== false,
+    expectedAccountKey: businessScope.staffPrincipal.adminAccountId,
+    listReady: informationReady,
   });
+  const currentDetail = (orders as OrderRow[] | undefined)?.find(order => order.id === detailRow?.id);
+  const detailInformationRows = useAdminNewInformationContextRows({
+    module: "sales", refs: detailRow ? [`order:${detailRow.id}`] : [],
+    scope: String(businessScope.merchantId),
+    expectedAccountKey: businessScope.staffPrincipal.adminAccountId,
+    listReady: informationReady && !!detailRow && currentDetail === detailRow,
+    retainUnreadWhileVisible: false,
+  });
+  const listInformationFailed = newInformationRows.query.isError ||
+    pageRows.some(order => newInformationRows.getRow(`order:${order.id}`).markError);
+  const detailInformationFailed = Boolean(detailInformationRows.query.isError ||
+    (detailRow && detailInformationRows.getRow(`order:${detailRow.id}`).markError));
+  // A successful refetch replaces the displayed snapshot before inspecting its
+  // fresh receipt. A vanished/order-denied result must not acknowledge old data.
+  useEffect(() => {
+    if (informationReady && detailRow) setDetailRow(currentDetail ?? null);
+  }, [informationReady, currentDetail, detailRow]);
+  const detailIdentity = `${businessScope.storageScope}:${businessScope.contextVerification.authorizationVersion}`;
+  useEffect(() => { setDetailRow(null); }, [detailIdentity]);
   const displayedRows = [...pageRows].sort((a, b) =>
     Number(newInformationRows.getRow(`order:${b.id}`).isNew) -
     Number(newInformationRows.getRow(`order:${a.id}`).isNew));
@@ -581,6 +603,10 @@ export default function OutboundManagement({ readOnly = false }: OutboundManagem
 
         <AdminDataPanel id="sales-order-panel" aria-label="商城订单列表" className="sales-order-table-card overflow-hidden">
           <div className="sales-order-list-toolbar">
+            {listInformationFailed && <span role="alert">新信息确认失败，请重试。</span>}
+            <button type="button" className="sales-order-compact-button"
+              disabled={!informationReady || newInformationRows.query.isFetching}
+              onClick={() => newInformationRows.retryDisplayed()}>重新核验新信息</button>
             <button type="button" className="sales-order-compact-button ml-auto" disabled={exporting || isLoading || list.length === 0}
               onClick={async () => {
                 const epoch = exportEpoch.current;
@@ -592,6 +618,7 @@ export default function OutboundManagement({ readOnly = false }: OutboundManagem
               {exporting ? "导出中…" : selectedIds.size > 0 ? `导出选中（${list.filter(order => selectedIds.has(order.id)).length}）` : "导出筛选结果"}
             </button>
           </div>
+          {sellerOrdersQuery.isError && <p role="alert">订单读取失败，请重试。<button type="button" className="sales-order-compact-button" onClick={() => sellerOrdersQuery.refetch()}>重新读取订单</button></p>}
           <div className="sales-order-table-viewport overflow-x-auto">
             <table className="crm-table sales-order-table min-w-[1040px] table-fixed">
               <colgroup>
@@ -664,10 +691,15 @@ export default function OutboundManagement({ readOnly = false }: OutboundManagem
             role="dialog"
             aria-modal="true"
             aria-labelledby="outbound-detail-title"
+            ref={detailInformationRows.getRow(`order:${detailRow.id}`).ref}
             className="outbound-dialog bg-white rounded-lg w-[640px] max-w-full max-h-[90vh] overflow-y-auto p-6"
             onClick={e => e.stopPropagation()}
           >
             <h3 id="outbound-detail-title" className="text-[18px] font-semibold text-[#222] mb-4">订单详情</h3>
+            {detailInformationFailed && <p role="alert">新信息确认失败，请重试。</p>}
+            <button type="button" className="sales-order-compact-button"
+              disabled={!informationReady || currentDetail !== detailRow || detailInformationRows.query.isFetching}
+              onClick={() => detailInformationRows.retryDisplayed()}>重新核验详情新信息</button>
             <table className="crm-detail-table">
               <tbody>
                 <tr>

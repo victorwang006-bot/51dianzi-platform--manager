@@ -268,6 +268,9 @@ async function mountWorkbench(
       setTimeout(() => callback(Date.now()), 0),
     cancelAnimationFrame: (handle: number) => clearTimeout(handle),
   });
+  // Native read receipts use window's paint boundary, not the Node/global shim.
+  dom.window.requestAnimationFrame = globalThis.requestAnimationFrame;
+  dom.window.cancelAnimationFrame = globalThis.cancelAnimationFrame;
   dom.window.scrollTo = () => undefined;
   dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
   (
@@ -761,7 +764,7 @@ describe("BusinessWorkbenchPage BFF bootstrap and context network behavior", () 
   it.each([
     ["/workbench/orders?merchantId=30061", ["marketplace.seller"], "mall", "order.sellerOrders"],
     ["/workbench/orders?orderSource=business", ["crm.sales_orders"], "business", "crmSalesOrder.list"],
-    ["/workbench/sales-orders?demandNo=XQ-41", ["crm.sales_orders", "marketplace.seller"], "business", "crmSalesOrder.candidates"],
+    ["/workbench/sales-orders?demandNo=XQ-41", ["crm.sales_orders", "marketplace.seller"], "business", "crmSalesOrder.list"],
     ["/workbench/outbound?merchantId=30061&status=paid#detail", ["marketplace.seller"], "mall", "order.sellerOrders"],
   ])("sales consolidation %s renders original %s page only inside verified BFF scope", async (path, capabilities, source, procedure) => {
     const network = installNetwork(call => salesResponse(call, capabilities as string[]));
@@ -780,10 +783,10 @@ describe("BusinessWorkbenchPage BFF bootstrap and context network behavior", () 
       expect(window.location.pathname).toBe("/workbench/orders"); expect(window.location.hash).toBe("#detail");
       expect(new URLSearchParams(window.location.search).get("status")).toBe("paid");
     }
-    if (procedure === "crmSalesOrder.candidates") {
-      await waitFor(() => expect(new URLSearchParams(window.location.search).has("demandNo")).toBe(false));
+    if (path === "/workbench/sales-orders?demandNo=XQ-41") {
       expect(new URLSearchParams(window.location.search).get("orderSource")).toBe("business");
-      expect(mounted.container.textContent).toContain("录入销售订单");
+      expect(mounted.container.textContent).toContain("新建业务订单");
+      expect(procedures).not.toContain("crmSalesOrder.candidates");
     }
   });
 

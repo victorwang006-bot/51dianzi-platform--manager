@@ -1,0 +1,774 @@
+{
+  "status": "MECHANISM_READY_AWAITING_CANONICAL_SOURCE_COMPLETION",
+  "repo": "/home/ubuntu/work/manager",
+  "head": "85e9444a6adf3037e68c8d7ea4faa718d3fc570b",
+  "baselineDirectory": "/home/ubuntu/work/orders-reliability-release/baseline",
+  "frontend": {
+    "oldBwpFilename": "BusinessWorkbenchPage-inbound-package-20261210-466efb68f23a9caa44cafa7e.js",
+    "oldBwpHash": "466efb68f23a9caa44cafa7e5745f6c7bd998fba5cae2dfb31273e052b30e709",
+    "oldHtmlHash": "021ea71a960e15d456b1088440b8e19d9a8b6836676d0623251f56f83d977ef5",
+    "outputDirectory": "/home/ubuntu/work/orders-reliability-release"
+  },
+  "sales": [
+    {
+      "start": 4155848,
+      "end": 4305025,
+      "oldRuntimeHash": "0af4a1a7502d0861b90e5cdc29c7af651345e976070184450b5aaf182924e7f9",
+      "nativeHooks": {
+        "rows": "Un",
+        "scope": "qn"
+      },
+      "bridges": {
+        "React": "p",
+        "trpc": "nt",
+        "useAuth": "ea",
+        "useCompanyStockScope": "be",
+        "Button": "J",
+        "Dialog": "sr",
+        "DialogContent": "or",
+        "DialogHeader": "ir",
+        "DialogTitle": "cr",
+        "SalesCustomerPicker": "cn",
+        "CustomerCreateForm": "Ww",
+        "CompanyStockShipmentForm": "tn",
+        "useAdminNewInformationContextRows": "Un",
+        "useBusinessScope": "qn",
+        "businessStorageScope": "__csLive[\"/home/ubuntu/51-manager/client/src/business/BusinessScope::businessStorageScope\"]",
+        "AdminNewInformationRowBadge": "__csLive[\"/home/ubuntu/51-manager/client/src/components/admin/AdminNewInformationBadge::AdminNewInformationRowBadge\"]"
+      }
+    },
+    {
+      "start": 5456351,
+      "end": 5605528,
+      "oldRuntimeHash": "0af4a1a7502d0861b90e5cdc29c7af651345e976070184450b5aaf182924e7f9",
+      "nativeHooks": {
+        "rows": "Un",
+        "scope": "qn"
+      },
+      "bridges": {
+        "React": "p",
+        "trpc": "nt",
+        "useAuth": "ea",
+        "useCompanyStockScope": "be",
+        "Button": "J",
+        "Dialog": "sr",
+        "DialogContent": "or",
+        "DialogHeader": "ir",
+        "DialogTitle": "cr",
+        "SalesCustomerPicker": "cn",
+        "CustomerCreateForm": "Ww",
+        "CompanyStockShipmentForm": "tn",
+        "useAdminNewInformationContextRows": "Un",
+        "useBusinessScope": "qn",
+        "businessStorageScope": "__csLive[\"/home/ubuntu/51-manager/client/src/business/BusinessScope::businessStorageScope\"]",
+        "AdminNewInformationRowBadge": "__csLive[\"/home/ubuntu/51-manager/client/src/components/admin/AdminNewInformationBadge::AdminNewInformationRowBadge\"]"
+      }
+    }
+  ],
+  "outbound": {
+    "name": "uI",
+    "start": 3113886,
+    "end": 3160455,
+    "bridges": {
+      "React": "c",
+      "trpc": "H",
+      "useAdminNewInformationContextRows": "__NI.useAdminNewInformationContextRows",
+      "useBusinessScope": "__NIUseBusinessScope",
+      "PlatformLayout": "Zs",
+      "AdminPage": "xa",
+      "AdminFilterBar": "rn",
+      "AdminDataPanel": "gs",
+      "WaybillOcrUploader": "dI",
+      "LogisticsDialog": "lI",
+      "AdminNewInformationRowBadge": "__NI.AdminNewInformationRowBadge",
+      "ChevronDown": "Ot",
+      "Search": "pr",
+      "Download": "_g",
+      "toast": "M"
+    },
+    "xlsx": "./xlsx-DGuHH-KN.js",
+    "strategy": "Replace only actual native function; compile full canonical Outbound module and necessary private helpers inside its lazy cached closure; all unrelated native functions preserved byte-for-byte."
+  },
+  "canonicalImports": {
+    "sales": [
+      {
+        "from": "../components/SalesPackageRecovery",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "SalesPackageRecovery",
+            "local": "SalesPackageRecovery",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "react",
+        "typeOnly": false,
+        "names": [],
+        "namespace": "React"
+      },
+      {
+        "from": "../../../../api/business-trpc",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "trpc",
+            "local": "typedTrpc",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../../../../api/business-auth",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "useAuth",
+            "local": "useAuth",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../components/companyStock/useCompanyStockSession",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "useCompanyStockScope",
+            "local": "useCompanyStockScope",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../../../../BusinessScope",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "businessStorageScope",
+            "local": "businessStorageScope",
+            "typeOnly": false
+          },
+          {
+            "imported": "useBusinessScope",
+            "local": "useBusinessScope",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../../../../../lib/adminNewInformation",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "useAdminNewInformationContextRows",
+            "local": "useAdminNewInformationContextRows",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../../../../../components/admin/AdminNewInformationBadge",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "AdminNewInformationRowBadge",
+            "local": "AdminNewInformationRowBadge",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../components/companyStock/SalesCustomerPicker",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "SalesCustomerPicker",
+            "local": "SalesCustomerPicker",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../components/customers/CustomerCreateForm",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "CustomerCreateForm",
+            "local": "CustomerCreateForm",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../components/companyStock/CompanyStockShipmentForm",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "CompanyStockShipmentForm",
+            "local": "CompanyStockShipmentForm",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../components/ui/button",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "Button",
+            "local": "Button",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../components/ui/dialog",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "Dialog",
+            "local": "Dialog",
+            "typeOnly": false
+          },
+          {
+            "imported": "DialogContent",
+            "local": "DialogContent",
+            "typeOnly": false
+          },
+          {
+            "imported": "DialogHeader",
+            "local": "DialogHeader",
+            "typeOnly": false
+          },
+          {
+            "imported": "DialogTitle",
+            "local": "DialogTitle",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../lib/businessSalesOrderMoney",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "__sv2_SCALE",
+            "local": "__sv2_SCALE",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_PRICE",
+            "local": "__sv2_PRICE",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_micro",
+            "local": "__sv2_micro",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_div",
+            "local": "__sv2_div",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_text",
+            "local": "__sv2_text",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_money",
+            "local": "__sv2_money",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_trim",
+            "local": "__sv2_trim",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_id",
+            "local": "__sv2_id",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_date",
+            "local": "__sv2_date",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_today",
+            "local": "__sv2_today",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_paid",
+            "local": "__sv2_paid",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_due",
+            "local": "__sv2_due",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_complete",
+            "local": "__sv2_complete",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_status",
+            "local": "__sv2_status",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_known",
+            "local": "__sv2_known",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_error",
+            "local": "__sv2_error",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_receiptKey",
+            "local": "__sv2_receiptKey",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_receipt",
+            "local": "__sv2_receipt",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_createDraft",
+            "local": "__sv2_createDraft",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_definite",
+            "local": "__sv2_definite",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_form",
+            "local": "__sv2_form",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_new",
+            "local": "__sv2_new",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_totals",
+            "local": "__sv2_totals",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_localFinance",
+            "local": "__sv2_localFinance",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_orderProfit",
+            "local": "__sv2_orderProfit",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_payload",
+            "local": "__sv2_payload",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_editPreview",
+            "local": "__sv2_editPreview",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_validate",
+            "local": "__sv2_validate",
+            "typeOnly": false
+          },
+          {
+            "imported": "__sv2_diffs",
+            "local": "__sv2_diffs",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "./BusinessSalesOrdersPage.css",
+        "typeOnly": false,
+        "names": []
+      }
+    ],
+    "outbound": [
+      {
+        "from": "react",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "useCallback",
+            "local": "useCallback",
+            "typeOnly": false
+          },
+          {
+            "imported": "useEffect",
+            "local": "useEffect",
+            "typeOnly": false
+          },
+          {
+            "imported": "useMemo",
+            "local": "useMemo",
+            "typeOnly": false
+          },
+          {
+            "imported": "useRef",
+            "local": "useRef",
+            "typeOnly": false
+          },
+          {
+            "imported": "useState",
+            "local": "useState",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "sonner",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "toast",
+            "local": "toast",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../../../../api/business-trpc",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "trpc",
+            "local": "trpc",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../../../../BusinessContentFrame",
+        "typeOnly": false,
+        "names": [],
+        "default": "PlatformLayout"
+      },
+      {
+        "from": "../../../../BusinessScope",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "useBusinessScope",
+            "local": "useBusinessScope",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../../../../../lib/adminNewInformation",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "useAdminNewInformationContextRows",
+            "local": "useAdminNewInformationContextRows",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../../../../../components/admin/AdminNewInformationBadge",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "AdminNewInformationRowBadge",
+            "local": "AdminNewInformationRowBadge",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "lucide-react",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "ChevronDown",
+            "local": "ChevronDown",
+            "typeOnly": false
+          },
+          {
+            "imported": "Download",
+            "local": "Download",
+            "typeOnly": false
+          },
+          {
+            "imported": "Search",
+            "local": "Search",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../../../shared/cartUtils",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "ORDER_STATUS_META",
+            "local": "ORDER_STATUS_META",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "../components/LogisticsDialog",
+        "typeOnly": false,
+        "names": [],
+        "default": "LogisticsDialog"
+      },
+      {
+        "from": "../components/WaybillOcrUploader",
+        "typeOnly": false,
+        "names": [],
+        "default": "WaybillOcrUploader"
+      },
+      {
+        "from": "../../../shared/beijingTime",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "formatBeijingDateCompact",
+            "local": "formatBeijingDateCompact",
+            "typeOnly": false
+          },
+          {
+            "imported": "formatBeijingDateTime",
+            "local": "formatBeijingDateTime",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "@/components/admin/UnifiedAdminPage",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "AdminDataPanel",
+            "local": "AdminDataPanel",
+            "typeOnly": false
+          },
+          {
+            "imported": "AdminFilterBar",
+            "local": "AdminFilterBar",
+            "typeOnly": false
+          },
+          {
+            "imported": "AdminPage",
+            "local": "AdminPage",
+            "typeOnly": false
+          }
+        ]
+      },
+      {
+        "from": "./OutboundManagement.css",
+        "typeOnly": false,
+        "names": []
+      },
+      {
+        "from": "../lib/mallOrderListAmounts",
+        "typeOnly": false,
+        "names": [
+          {
+            "imported": "sumMallOrderAmounts",
+            "local": "sumMallOrderAmounts",
+            "typeOnly": false
+          }
+        ]
+      }
+    ]
+  },
+  "compileAllowlist": [
+    "/home/ubuntu/work/manager/client/src/business/platform/client/src/pages/BusinessSalesOrdersPage.tsx",
+    "/home/ubuntu/work/manager/client/src/business/platform/client/src/pages/OutboundManagement.tsx",
+    "/home/ubuntu/work/manager/client/src/business/platform/client/src/lib/businessSalesOrderMoney.ts",
+    "/home/ubuntu/work/manager/client/src/business/platform/client/src/components/SalesPackageRecovery.tsx",
+    "/home/ubuntu/work/manager/client/src/business/platform/client/src/lib/mallOrderListAmounts.ts",
+    "/home/ubuntu/work/manager/client/src/business/platform/shared/cartUtils.ts",
+    "/home/ubuntu/work/manager/client/src/business/platform/shared/beijingTime.ts"
+  ],
+  "cssAllowlist": [
+    "/home/ubuntu/work/manager/client/src/business/platform/client/src/pages/BusinessSalesOrdersPage.css",
+    "/home/ubuntu/work/manager/client/src/business/platform/client/src/components/SalesPackageRecovery.css",
+    "/home/ubuntu/work/manager/client/src/business/platform/client/src/pages/OutboundManagement.css"
+  ],
+  "protectedInboundFunctions": [
+    {
+      "name": "__i2_scaled",
+      "sha256": "09d5d8d135f5b0e23126e978012f82e7687167788e0817b73f4f2e1dd069fe9d",
+      "bytes": 325
+    },
+    {
+      "name": "__i2_round",
+      "sha256": "5fb56a766094d4a5ea197da36a73cf7ee735c6e9691a9fdbff08d9c203e41851",
+      "bytes": 70
+    },
+    {
+      "name": "__i2_decimal",
+      "sha256": "b170a8c4d3644c848b0d55074bd294badf18830bd72732020f847ab63405b0ef",
+      "bytes": 245
+    },
+    {
+      "name": "__i2_fmt",
+      "sha256": "90ce97ae5ca21eca190ec8caae2baf8b3d05961114e8b5fec684ac148e6e7bfa",
+      "bytes": 529
+    },
+    {
+      "name": "__i2_money",
+      "sha256": "e7bbe820aeceff36317c849f6415a1f689df05451da812a4c87cf3deafb9e721",
+      "bytes": 89
+    },
+    {
+      "name": "__i2_error",
+      "sha256": "536ff0592e49cf2f21216f8ffa8d7d452118239f6c2536d41b1df48e9d2b8f13",
+      "bytes": 2146
+    },
+    {
+      "name": "__i2_feeRows",
+      "sha256": "dbc600083395f7ba00c82959f019ea4ca7a2c07fc241b0b754e112f7581187d3",
+      "bytes": 256
+    },
+    {
+      "name": "__i2_feeJson",
+      "sha256": "4d8518f2255ae03ebf7d7bcc6f8a93523990238d3d5b92a16be1e3ae3b2e013d",
+      "bytes": 163
+    },
+    {
+      "name": "__i2_figures",
+      "sha256": "9fd4418784b06d267309541c7aa8e81a256dddd0ac4e05214d6367fef01b812d",
+      "bytes": 1088
+    },
+    {
+      "name": "__i2_historyDiff",
+      "sha256": "040730020c0a9aeed33f0c91310f65c91aebb0f2715d741638de6c06d4c970f6",
+      "bytes": 1695
+    },
+    {
+      "name": "__i2_Part",
+      "sha256": "e9e4d53cebef98d70876b69ac8dd2ca09b3c491be8f6ae3f5cded625700e4355",
+      "bytes": 2347
+    },
+    {
+      "name": "__i2_SupplierPicker",
+      "sha256": "f5624af419f71799b5a276c09a56801caae4e568c4ecd1455cac5d29032efb17",
+      "bytes": 7657
+    },
+    {
+      "name": "__i2_Dialog",
+      "sha256": "2894009e6149e7c17eeeb3322331fe04415420777c9b1739fb503bc510204a56",
+      "bytes": 111782
+    },
+    {
+      "name": "__i2_Part",
+      "sha256": "91e5039a9dbddbcf9170d0ea2dd0ae05e0ef2b27164b2c91d87c85c34ae8de56",
+      "bytes": 2675
+    },
+    {
+      "name": "__i2_SupplierPicker",
+      "sha256": "37092904f530e7df6e7f1344e03f44bdc11151d18ff892cb750d437c5314e5fa",
+      "bytes": 8304
+    }
+  ],
+  "protectedComboboxFunctions": [
+    {
+      "name": "rw",
+      "start": 1973593,
+      "end": 1977620,
+      "bytes": 4123,
+      "sha256": "a2404b3aab0b6a3a53bb08610e4027d48c1b1760442d3b9c47ee35ca715b0a7a"
+    },
+    {
+      "name": "Zp",
+      "start": 2215386,
+      "end": 2218028,
+      "bytes": 2650,
+      "sha256": "64d94418077805a4aee3b895b3b6100810a3287c6ed0c36cfa79931425903f67"
+    },
+    {
+      "name": "__i2_Part",
+      "start": 2568562,
+      "end": 2570891,
+      "bytes": 2347,
+      "sha256": "e9e4d53cebef98d70876b69ac8dd2ca09b3c491be8f6ae3f5cded625700e4355"
+    },
+    {
+      "name": "__i2_Part",
+      "start": 2584855,
+      "end": 2587530,
+      "bytes": 2675,
+      "sha256": "91e5039a9dbddbcf9170d0ea2dd0ae05e0ef2b27164b2c91d87c85c34ae8de56"
+    },
+    {
+      "name": "__i2_SupplierPicker",
+      "start": 2587531,
+      "end": 2595650,
+      "bytes": 8304,
+      "sha256": "37092904f530e7df6e7f1344e03f44bdc11151d18ff892cb750d437c5314e5fa"
+    },
+    {
+      "name": "__i2_Dialog",
+      "start": 2584042,
+      "end": 2692669,
+      "bytes": 111782,
+      "sha256": "2894009e6149e7c17eeeb3322331fe04415420777c9b1739fb503bc510204a56"
+    },
+    {
+      "name": "sI",
+      "start": 2960923,
+      "end": 3053607,
+      "bytes": 96609,
+      "sha256": "6d8cde07c342bbabaa1f0180134fe6d5057e7980aff8738c695607cdd7f5ef5c"
+    },
+    {
+      "name": "T_",
+      "start": 4019562,
+      "end": 4022518,
+      "bytes": 2956,
+      "sha256": "39fceb04116a3caf2367b63e69e154567dd1c83e3fdeffbc823839bc386c452e"
+    },
+    {
+      "name": "Gy",
+      "start": 5270801,
+      "end": 5273759,
+      "bytes": 2958,
+      "sha256": "c22c9d3cc9ed86aeaa2ef7c3ce740e096f93e3dacacb36a05445838432d87138"
+    },
+    {
+      "name": "sk",
+      "start": 6824031,
+      "end": 6827909,
+      "bytes": 3878,
+      "sha256": "3a684828cfb242826dc2bf966c2a5cf049baf901d590610c840809ad8215bbad"
+    }
+  ],
+  "finalBuildGate": "ORDERS_RELIABILITY_SOURCES_READY=1 or --sources-ready AFTER parent confirms source completion; --inspect never compiles or writes release files",
+  "guarantees": [
+    "No Vite rebuild",
+    "No business source edits",
+    "No SSH/publish/commit",
+    "Only BWP/HTML/frontend-manifest outputs",
+    "Original same-instance native hooks/UI/providers",
+    "Full ESM syntax and inserted lexical binding checks",
+    "Exact reversible byte restore for all BWP edits and HTML URL substitutions"
+  ]
+}
