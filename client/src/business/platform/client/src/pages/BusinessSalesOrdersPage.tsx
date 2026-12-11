@@ -300,11 +300,12 @@ function __sv2_matchingDetail(details: any, row: any) {
 }
 function __sv2_InformationRetry({ rows, refs, ready }: any) {
   const failed = rows.query.isError || refs.some((id: string) => rows.getRow(id).markError);
-  return <span>
-    {failed ? <span role="alert">新信息确认失败，请重试。</span> : null}
+  if (!failed) return null;
+  return <div role="alert" className="__sv2_alert __sv2_info_error">
+    <span>新信息确认失败，请重试。</span>
     <__sv2_Button disabled={!ready || rows.query.isFetching}
-      onClick={() => rows.retryDisplayed()}>重新核验新信息</__sv2_Button>
-  </span>;
+      onClick={() => rows.retryDisplayed()}>重试</__sv2_Button>
+  </div>;
 }
 export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
   const identity = useCompanyStockScope(),
@@ -484,26 +485,17 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
       completed: rows.filter((o: any) => completed(o)).length,
       cancelled: rows.filter((o: any) => o.status === "cancelled").length,
     },
-    profitRows = filtered.filter((o: any) => __sv2_known(__sv2_matchingDetail(details, o))),
-    showProfit = rows.some((o: any) => __sv2_known(__sv2_matchingDetail(details, o))),
     informationRefs = filtered.map((o: any) => `crm-sales:${o.id}`),
     newInformationRows = useAdminNewInformationContextRows({ module: "sales",
       refs: informationRefs, scope: String(businessScope.merchantId), listReady,
       expectedAccountKey: businessScope.staffPrincipal.adminAccountId });
   let sales = 0n,
-    due = 0n,
-    gross = 0n,
-    net = 0n;
+    due = 0n;
   filtered.forEach((o: any) => {
     if (tab === "cancelled" || o.status !== "cancelled") {
       sales += __sv2_micro(o.totalAmount);
     }
     if (o.status !== "cancelled") due += __sv2_due(o);
-    const p = o.status !== "cancelled" ? __sv2_orderProfit(__sv2_matchingDetail(details, o)) : null;
-    if (p) {
-      gross += p.gross;
-      net += p.net;
-    }
   });
   const refresh = () => {
     list.refetch();
@@ -533,7 +525,16 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
           筛选
         </__sv2_Button>
         <__sv2_Button onClick={refresh}>刷新</__sv2_Button>
-        <__sv2_InformationRetry rows={newInformationRows} refs={informationRefs} ready={listReady} />
+        <div className="__sv2_summary">
+          <div>
+            <span>订单金额</span>
+            <b>{initialPending ? "—" : __sv2_money(sales)}</b>
+          </div>
+          <div>
+            <span>待收款</span>
+            <b>{initialPending ? "—" : __sv2_money(due)}</b>
+          </div>
+        </div>
         <__sv2_Button
           primary
           disabled={!writeReady}
@@ -541,33 +542,6 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
         >
           新建业务订单
         </__sv2_Button>
-      </div>
-      <div className="__sv2_summary">
-        <div>
-          <span>订单金额</span>
-          <b>{initialPending ? "—" : __sv2_money(sales)}</b>
-        </div>
-        <div>
-          <span>待收款</span>
-          <b>{initialPending ? "—" : __sv2_money(due)}</b>
-        </div>
-        {showProfit ? (
-          <>
-            <div>
-              <span>毛利</span>
-              <b>{__sv2_money(gross)}</b>
-            </div>
-            <div>
-              <span>净利润</span>
-              <b className={net < 0n ? "__sv2_red" : "__sv2_green"}>
-                {__sv2_money(net)}
-              </b>
-              <small>
-                已核算 {profitRows.length}/{filtered.length}
-              </small>
-            </div>
-          </>
-        ) : null}
       </div>
       <div className="__sv2_tabs" role="tablist">
         {[
@@ -595,6 +569,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
           {__sv2_error(list.error)}
         </div>
       ) : null}
+      <__sv2_InformationRetry rows={newInformationRows} refs={informationRefs} ready={listReady} />
       <div className="__sv2_listwrap">
         <table className="crm-sales-orders-table admin-table-readable __sv2_list">
           <thead>
@@ -605,12 +580,6 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                 ["料号 / 入库单号", ""],
                 ["数量 / 单价", "__sv2_n"],
                 ["订单金额", "__sv2_n"],
-                ...(showProfit
-                  ? [
-                      ["毛利", "__sv2_n"],
-                      ["净利润", "__sv2_n"],
-                    ]
-                  : []),
                 ["收款", ""],
                 ["出货", ""],
                 ["负责人", ""],
@@ -636,7 +605,6 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                     setSession({ id: o.id, key: scope + ":" + o.id, action }),
                   cancel = o.status === "cancelled",
                 ro = cancel || completed(o),
-                profit = !cancel ? __sv2_orderProfit(d) : null,
                 dueAmt = __sv2_due(o),
                 paidAmt = __sv2_paid(o),
                 qtyText = Number(o.orderedQty ?? 0).toLocaleString("en-US"),
@@ -728,42 +696,6 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
                       </small>
                     ) : null}
                   </td>
-                  {showProfit ? (
-                    <>
-                      <td className="__sv2_n">
-                        {cancel ? (
-                          "—"
-                        ) : profit ? (
-                          <b
-                            className={
-                              "__sv2_profit_val " +
-                              (profit.gross < 0n ? "__sv2_red" : "")
-                            }
-                          >
-                            {__sv2_money(profit.gross)}
-                          </b>
-                        ) : (
-                          <small className="__sv2_subline">—</small>
-                        )}
-                      </td>
-                      <td className="__sv2_n">
-                        {cancel ? (
-                          "—"
-                        ) : profit ? (
-                          <b
-                            className={
-                              "__sv2_profit_val " +
-                              (profit.net < 0n ? "__sv2_red" : "__sv2_green")
-                            }
-                          >
-                            {__sv2_money(profit.net)}
-                          </b>
-                        ) : (
-                          <small className="__sv2_subline">—</small>
-                        )}
-                      </td>
-                    </>
-                  ) : null}
                   <td className="__sv2_status_cell">
                     <div className="__sv2_status_row">
                       <span
@@ -861,13 +793,13 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
             })}
             {initialPending ? (
               <tr>
-                <td colSpan={showProfit ? 11 : 9} className="__sv2_empty">
+                <td colSpan={9} className="__sv2_empty">
                   正在读取订单…
                 </td>
               </tr>
             ) : !filtered.length && !list.isFetching ? (
               <tr>
-                <td colSpan={showProfit ? 11 : 9} className="__sv2_empty">
+                <td colSpan={9} className="__sv2_empty">
                   当前页暂无符合此页签的订单
                 </td>
               </tr>

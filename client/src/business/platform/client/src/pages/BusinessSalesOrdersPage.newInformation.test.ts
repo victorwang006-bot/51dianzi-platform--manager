@@ -146,6 +146,15 @@ describe("业务销售真实页面 + 原始新信息hook", () => {
   it("成功可视list确认crm-sales引用，复用跨QueryClient summary失效链", async () => {
     await render(); expect(api.inspect).toHaveBeenCalledWith({ module: "sales", refs: ["crm-sales:11"], scope: "30061" }, expect.anything());
     expect(api.markDisplayed).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain("重新核验新信息");
+    expect(button("重试")).toBeUndefined();
+    expect(host.querySelector(".__sv2_toolbar .__sv2_summary")?.textContent).toContain("订单金额¥37.02");
+    expect(host.querySelector(".__sv2_toolbar .__sv2_summary")?.textContent).toContain("待收款¥37.02");
+    expect(host.querySelector(".__sv2_toolbar .__sv2_summary")?.textContent).not.toContain("毛利");
+    expect(host.querySelector(".__sv2_toolbar .__sv2_summary")?.textContent).not.toContain("净利润");
+    expect([...host.querySelectorAll("thead th")].map(th => th.textContent?.trim())).toEqual([
+      "订单号 / 日期", "客户", "料号 / 入库单号", "数量 / 单价", "订单金额", "收款", "出货", "负责人", "操作",
+    ]);
     const summaries = vi.mocked(api.summary).mock.calls.length;
     await visible(); expect(api.markDisplayed).toHaveBeenCalledWith({ receipts: ["native-receipt-1:crm-sales:11"] }, expect.anything());
     expect(vi.mocked(api.summary).mock.calls.length).toBeGreaterThan(summaries);
@@ -167,7 +176,7 @@ describe("业务销售真实页面 + 原始新信息hook", () => {
     vi.mocked(api.markDisplayed).mockRejectedValueOnce(new Error("expired receipt"));
     await render({ mode: "editor" }); await visible(); expect(api.markDisplayed).toHaveBeenCalledOnce();
     expect(host.textContent).toContain("新信息确认失败"); await tick(1500); expect(api.markDisplayed).toHaveBeenCalledOnce();
-    receiptEpoch = 2; await click("重新核验新信息"); await visible();
+    receiptEpoch = 2; await click("重试"); await visible();
     expect(vi.mocked(api.markDisplayed).mock.calls[1][0]).toEqual({ receipts: ["native-receipt-2:crm-sales:11"] });
   });
   it("详情读取error不inspect/ack，实际重新读取成功后恢复确认", async () => {
@@ -178,7 +187,7 @@ describe("业务销售真实页面 + 原始新信息hook", () => {
   it("inspect失败提供显式重试，fresh inspect成功后才ack", async () => {
     vi.mocked(api.inspect).mockRejectedValueOnce(new Error("inspect unavailable"));
     await render(); await visible(); expect(host.textContent).toContain("新信息确认失败"); expect(api.markDisplayed).not.toHaveBeenCalled();
-    await click("重新核验新信息"); await visible(); expect(api.markDisplayed).toHaveBeenCalledOnce();
+    await click("重试"); await visible(); expect(api.markDisplayed).toHaveBeenCalledOnce();
   });
   it("同身份授权后台revalidating保留行与汇总但所有写/ack仍禁", async () => {
     await render(); const summary = host.querySelector(".__sv2_summary")?.textContent;
@@ -219,7 +228,9 @@ describe("业务销售真实页面 + 原始新信息hook", () => {
     await render(); expect(host.querySelectorAll("[data-order-id]")).toHaveLength(6);
     expect(runtime.fetchDetail).not.toHaveBeenCalled();
     expect([...host.querySelectorAll(".__sv2_owner_cell")].every(el => el.textContent === "旧创建人")).toBe(true);
-    expect(host.querySelector(".__sv2_summary")?.textContent).toContain("¥75.52");
+    expect(host.querySelector(".__sv2_summary")?.textContent).toContain("¥222.12");
+    expect(host.querySelector(".__sv2_summary")?.textContent).not.toContain("毛利");
+    expect(host.querySelector(".__sv2_summary")?.textContent).not.toContain("净利润");
   });
   it("不采用旧版本或另一customer的按条预取响应，预取本身不ack", async () => {
     runtime.orders = [{ ...businessOrder(113, 2), items: undefined, profitBreakdown: undefined }];

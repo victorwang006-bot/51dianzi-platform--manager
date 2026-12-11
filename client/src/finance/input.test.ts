@@ -33,11 +33,11 @@ describe("finance exact input and native navigation", () => {
     expect(hasNativeFinanceAccount({ id: -3, role: "admin", hasNativeAdminAccount: true })).toBe(false);
     expect(hasNativeFinanceAccount({ id: 3, role: "user", hasNativeAdminAccount: true })).toBe(false);
   });
-  it("places only the parent-authorized finance item in operations, never organization", () => {
-    const finance = { path: "/operations/finance", label: "财务管理" };
-    expect(getAdminWorkspaceNavigationRoute("/operations/finance?year=2026")).toMatchObject({ pathname: "/operations/finance", canonicalPath: "/operations/finance", workspaceId: "operations", label: "财务管理", isAlias: false });
-    expect(groupAdminWorkspaceNavigationItems([finance])).toEqual([{ id: "operations", label: "平台运营", items: [finance] }]);
-    expect(groupAdminOperationsNavigationItems([finance])[0]).toMatchObject({ kind: "group", id: "transactions-services", items: [finance] });
+  it("places only the parent-authorized finance item in standalone 财务中心 workspace, never operations or organization", () => {
+    const finance = { path: "/operations/finance", label: "财务中心" };
+    expect(getAdminWorkspaceNavigationRoute("/operations/finance?year=2026")).toMatchObject({ pathname: "/operations/finance", canonicalPath: "/operations/finance", workspaceId: "finance", label: "财务中心", isAlias: false });
+    expect(groupAdminWorkspaceNavigationItems([finance])).toEqual([{ id: "finance", label: "财务中心", items: [finance] }]);
+    expect(groupAdminOperationsNavigationItems([finance])).toEqual([]);
     expect(groupAdminWorkspaceNavigationItems([])).toEqual([]);
     expect(getAdminWorkspaceNavigationRoute("/profile/equity/manage")?.workspaceId).not.toBe("operations");
   });

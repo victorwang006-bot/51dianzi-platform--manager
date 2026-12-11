@@ -148,6 +148,7 @@ export function AdminWorkspaceLocation<T extends AdminWorkspaceNavigationItem>({
       : customer ? [activeItem.label, ...(route?.label && route.label !== activeItem.label ? [route.label] : [])]
       : reception ? ["询价接待"]
       : activeItem.path === "/workbench/inbound" ? ["采购入库"]
+      : activeItem.path === "/operations/finance" ? ["财务中心"]
       : activeWorkspace.id === "business" && entry?.kind === "group" ? [entry.label, activeItem.label]
       : [activeWorkspace.label, ...(entry?.kind === "group" ? [entry.label] : []), activeItem.label];
   })();
@@ -214,7 +215,7 @@ export function WorkspaceTabs<T extends AdminWorkspaceNavigationItem>({
     ...state.workspaces.filter(workspace => workspace.id !== "business").map(workspace => ({
       ...workspace,
       workspaceId: workspace.id,
-      directItem: workspace.id === "personal" ? workspace.items[0] : undefined,
+      directItem: workspace.id === "personal" || workspace.id === "finance" ? workspace.items[0] : undefined,
     })),
   ];
   const activeWorkspaceId = state.activeWorkspace?.id === "business"

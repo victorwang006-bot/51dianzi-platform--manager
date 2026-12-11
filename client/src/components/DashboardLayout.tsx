@@ -265,7 +265,7 @@ const menuGroups: Array<{ label: string; items: MenuItem[] }> = [
       },
       {
         icon: ReceiptText,
-        label: "财务管理",
+        label: "财务中心",
         path: "/operations/finance",
         selfAccount: true,
         chunk: "operationsFinance",

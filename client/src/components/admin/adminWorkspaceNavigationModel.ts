@@ -27,7 +27,7 @@ export function hasAdminChannelInventoryRead(user: {
   );
 }
 
-export type AdminWorkspaceId = "business" | "operations" | "personal" | "organization";
+export type AdminWorkspaceId = "business" | "finance" | "operations" | "personal" | "organization";
 export type AdminWorkspaceNavigationItem = AdminWorkbenchNavigationItem;
 
 export type AdminWorkspaceDefinition = {
@@ -117,7 +117,7 @@ const OPERATIONS_MODULE_ENTRIES = [
     kind: "group",
     id: "transactions-services",
     label: "交易与服务",
-    paths: ["/orders", "/messages", "/reviews", "/operations/finance"],
+    paths: ["/orders", "/messages", "/reviews"],
   },
   {
     kind: "group",
@@ -198,6 +198,11 @@ export const ADMIN_WORKSPACE_DEFINITIONS: readonly AdminWorkspaceDefinition[] =
       ],
     },
     {
+      id: "finance",
+      label: "财务中心",
+      paths: ["/operations/finance"],
+    },
+    {
       id: "personal",
       label: "个人中心",
       paths: ["/profile"],
@@ -205,7 +210,12 @@ export const ADMIN_WORKSPACE_DEFINITIONS: readonly AdminWorkspaceDefinition[] =
     {
       id: "operations",
       label: "平台运营",
-      paths: [...pathsForGroup("operations"), "/exception-logs"],
+      paths: [
+        ...pathsForGroup("operations").filter(
+          path => path !== "/operations/finance"
+        ),
+        "/exception-logs",
+      ],
     },
     {
       id: "organization",
@@ -308,6 +318,8 @@ export function getAdminWorkspaceNavigationRoute(
   const workspaceId =
     route.canonicalPath === "/profile"
       ? "personal"
+      : route.canonicalPath === "/operations/finance"
+        ? "finance"
       : route.canonicalPath === "/workbench/company-info"
         ? "business" // Legacy route context only; never a visible menu item.
       : ADMIN_WORKSPACE_DEFINITIONS.find(workspace =>
@@ -319,7 +331,12 @@ export function getAdminWorkspaceNavigationRoute(
     pathname,
     canonicalPath: route.canonicalPath,
     workspaceId,
-    label: route.canonicalPath === "/profile" ? "个人中心" : route.label,
+    label:
+      route.canonicalPath === "/profile"
+        ? "个人中心"
+        : route.canonicalPath === "/operations/finance"
+          ? "财务中心"
+          : route.label,
     isAlias: route.isAlias || canonicalLocation !== pathname,
   };
 }
