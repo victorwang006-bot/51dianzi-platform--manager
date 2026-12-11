@@ -1188,7 +1188,7 @@ export default function InboundManagement() {
       : { operator: buyer!.name, buyerUserId: buyer!.userId };
     if (editingRow?.status === "received") {
       if (!form.supplierName.trim()) return toast.error("请输入供应商名称");
-      if (!form.location.trim()) return toast.error("请输入存放仓位");
+      if (!form.location.trim()) return toast.error("请输入库房位置");
       updateDetailsMutation.mutate({
         id: editingRow.id,
         supplierName: form.supplierName.trim(),
@@ -1217,7 +1217,7 @@ export default function InboundManagement() {
         form.status === "in_transit" ? "请选择预计到货日期" : "请选择入库日期",
       );
     if (form.status === "received" && !form.location.trim())
-      return toast.error("直接入库时请填写存放仓位");
+      return toast.error("直接入库时请填写库房位置");
     const unitCost = form.unitCost.trim() ? Number(form.unitCost) : undefined;
     if (unitCost != null && (!Number.isFinite(unitCost) || unitCost < 0))
       return toast.error("请输入有效采购单价");
@@ -1336,7 +1336,7 @@ export default function InboundManagement() {
     if (!selected.length) return toast.error("请选择本次到货的在途物料");
     for (const member of selected) {
       if (!/^\d+$/.test(member.actualQty) || Number(member.actualQty) < 1 || Number(member.actualQty) > MAX_INBOUND_QTY) return toast.error("实到数量须为1–999,999,999的整数");
-      if (!member.actualInboundDate || !member.location.trim()) return toast.error("每行到货物料必须填写日期及仓位");
+      if (!member.actualInboundDate || !member.location.trim()) return toast.error("每行到货物料必须填写日期及库房位置");
     }
     receiveMutation.mutate({ id: receiveRow.id, expectedRevision: receiveRow.documentRevision, clientRequestId: receiveRequestId,
       rows: selected.map(({ id, actualQty, actualInboundDate, location }) => ({ id, actualQty: Number(actualQty), actualInboundDate, location: location.trim() })),
@@ -1874,7 +1874,7 @@ export default function InboundManagement() {
                     <th>货物状态</th>
                     <th>付款情况</th>
                     <th>供应商</th>
-                    <th>采购员 / 仓位</th>
+                    <th>采购员 / 库房位置</th>
                     <th className="inbound-actions">操作</th>
                   </tr>
                 </thead>
@@ -2116,7 +2116,7 @@ export default function InboundManagement() {
                           className="mt-0.5 truncate text-[11px] text-muted-foreground"
                           title={row.location || ""}
                         >
-                          {row.location || "未填仓位"}
+                          {row.location || "未填库房位置"}
                         </div>
                       </td>
                       <td className="inbound-actions">
@@ -2892,7 +2892,7 @@ export default function InboundManagement() {
                 <InboundPricingRows row={detailRow} />
                 <InboundPaymentRows row={detailRow} />
                 <tr>
-                  <td className="label-cell">仓位</td>
+                  <td className="label-cell">库房位置</td>
                   <td>{detailRow.location || "-"}</td>
                   <td className="label-cell">供应商</td>
                   <td>{detailRow.supplierName || "-"}</td>
@@ -3261,7 +3261,7 @@ function InboundSlip({
       <div className="grid grid-cols-3 gap-2 text-[12px] mb-2">
         <span>供应商：{first?.supplierName || "　"}</span>
         <span>采购员：{first?.operator || "　"}</span>
-        <span>仓位：{first?.location || "　"}</span>
+        <span>库房位置：{first?.location || "　"}</span>
       </div>
       <table className="slip-table">
         <thead>

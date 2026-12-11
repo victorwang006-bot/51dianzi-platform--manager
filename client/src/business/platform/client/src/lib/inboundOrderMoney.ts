@@ -70,7 +70,7 @@ export function __i2_error(error: any) {
         costs: "采购费用",
         amount: "金额",
         supplierName: "供应商",
-        location: "仓位",
+        location: "库房位置",
         prodYear: "年份/DC",
         reason: "修改原因",
       };
@@ -174,7 +174,7 @@ export function __i2_historyDiff(event: any, moneyVisible: any) {
     supplierPhone: "联系方式",
     packageType: "封装",
     lotNumber: "批次",
-    location: "仓位",
+    location: "库房位置",
     supplierOrderNo: "供应商订单号",
     inboundDate: "日期",
     prodYear: "年份/DC",

@@ -79,7 +79,7 @@ export function InboundLogicalDocumentMembers({
             type="search"
             className="i2-members-filter"
             aria-label="筛选本单物料"
-            placeholder="筛选料号 / 品牌 / 仓位"
+            placeholder="筛选料号 / 品牌 / 库房位置"
             value={keyword}
             onChange={event => setKeyword(event.target.value)}
             onClick={event => event.stopPropagation()}
@@ -94,7 +94,7 @@ export function InboundLogicalDocumentMembers({
               <th>料号 / 品牌</th>
               <th>DC</th>
               <th className="inbound-numeric">计划 / 实到</th>
-              <th>仓位</th>
+              <th>库房位置</th>
               <th>状态</th>
               {showSupplierColumn && <th>供应商</th>}
             </tr>
@@ -126,7 +126,7 @@ export function InboundLogicalDocumentMembers({
                   <td className="inbound-numeric whitespace-nowrap">
                     {formatMemberQty(member.qty)} / {member.actualQty == null ? "—" : formatMemberQty(member.actualQty)}
                   </td>
-                  <td>{member.location || "未填仓位"}</td>
+                  <td>{member.location || "未填库房位置"}</td>
                   <td className="whitespace-nowrap">
                     <span
                       className={`mr-1 text-[10px] ${memberStatusDotClass[member.status] || "text-slate-400"}`}
@@ -277,8 +277,8 @@ export function InboundReceiveMembers({
             <input
               type="text"
               className="crm-input i2-receive-batch-input"
-              aria-label="批量入库仓位"
-              placeholder="批量填写入库仓位地址"
+              aria-label="批量库房位置"
+              placeholder="批量填写库房位置"
               value={batchLocation}
               disabled={disabled || selectedInTransitCount === 0}
               onChange={event => setBatchLocation(event.target.value)}
@@ -328,7 +328,7 @@ export function InboundReceiveMembers({
               <th>RK / 物料</th>
               <th>实到数量</th>
               <th>日期</th>
-              <th>仓位</th>
+              <th>库房位置</th>
             </tr>
           </thead>
           <tbody>
@@ -386,8 +386,8 @@ export function InboundReceiveMembers({
                   <td>
                     <input
                       className="crm-input i2-receive-input"
-                      aria-label={`到货仓位 ${member.slipNo}`}
-                      placeholder="输入仓位"
+                      aria-label={`库房位置 ${member.slipNo}`}
+                      placeholder="输入库房位置"
                       value={row?.location ?? member.location ?? ""}
                       disabled={readonly || !row?.selected}
                       onChange={event =>

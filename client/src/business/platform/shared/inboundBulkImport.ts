@@ -48,7 +48,7 @@ export function validateInboundBulkDraft(drafts:InboundBulkDraftRow[],status:"in
     const parsed=inboundBulkRowSchema.safeParse(candidate);
     if(!parsed.success){for(const issue of parsed.error.issues){const key=issue.path[0] as InboundBulkField;const field=INBOUND_BULK_FIELDS.find(item=>item.key===key);errors.push({rowKey:draft.rowKey,sourceRow:draft.sourceRow,field:field?.key||"partNumber",message:key==="qty"?"数量须为1–999999999的整数":key==="unitCost"?"请填有效单价，最多6位小数":issue.message});}}
     if(used.has(draft.sourceRow))errors.push({rowKey:draft.rowKey,sourceRow:draft.sourceRow,field:"partNumber",message:"行号重复"});used.add(draft.sourceRow);
-    if(status==="received"&&!draft.location.trim())errors.push({rowKey:draft.rowKey,sourceRow:draft.sourceRow,field:"location",message:"请填仓位"});
+    if(status==="received"&&!draft.location.trim())errors.push({rowKey:draft.rowKey,sourceRow:draft.sourceRow,field:"location",message:"请填库房位置"});
     if(parsed.success)rows.push(parsed.data);
   }
   return {rows,errors,missingPriceRows};

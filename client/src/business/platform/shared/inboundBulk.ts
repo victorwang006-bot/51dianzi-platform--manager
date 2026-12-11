@@ -13,7 +13,7 @@ export const INBOUND_BULK_FIELDS = [
   {key:"unitCost",label:"采购单价",required:false,maxLength:30,aliases:["采购价格","采购价","单价","含税单价","未税单价","unitcost","unitprice","price"]},
   {key:"operator",label:"采购员",required:true,maxLength:64,aliases:["经办人","采购人","经手人","buyer","operator"]},
   {key:"supplierName",label:"供应商",required:true,maxLength:128,aliases:["供应商名称","供货公司","供货商","supplier"]},
-  {key:"location",label:"仓位",required:false,maxLength:64,aliases:["存放仓位","货位","库位","location","bin"]},
+  {key:"location",label:"库房位置",required:false,maxLength:64,aliases:["仓位","存放仓位","存放位置","货位","库位","location","bin"]},
   {key:"brand",label:"品牌",required:false,maxLength:64,aliases:["厂牌","制造商","品牌/制造商","brand","manufacturer"]},
   {key:"supplierContact",label:"供应商联系人",required:false,maxLength:64,aliases:["对接人","联系人","suppliercontact","contact"]},
   {key:"procurementRegion",label:"采购地区",required:false,maxLength:128,aliases:["采购地","供应商地区","采购区域","地区","procurementregion"]},
@@ -57,7 +57,7 @@ export const inboundBulkCreateSchema=z.object({
   if(value.pricingMode!=="package"&&missing.length&&!value.acceptMissingPrices)ctx.addIssue({code:z.ZodIssueCode.custom,path:["acceptMissingPrices"],message:`有${missing.length}条物料未填写价格，请确认按0元录入`});
   const seen=new Set<number>();value.rows.forEach((row,index)=>{
     if(seen.has(row.sourceRow))ctx.addIssue({code:z.ZodIssueCode.custom,path:["rows",index,"sourceRow"],message:"行号重复"});seen.add(row.sourceRow);
-    if(value.status==="received"&&!row.location)ctx.addIssue({code:z.ZodIssueCode.custom,path:["rows",index,"location"],message:"请填仓位"});
+    if(value.status==="received"&&!row.location)ctx.addIssue({code:z.ZodIssueCode.custom,path:["rows",index,"location"],message:"请填库房位置"});
   });
 });
 export type InboundBulkRow=z.infer<typeof inboundBulkRowSchema>;

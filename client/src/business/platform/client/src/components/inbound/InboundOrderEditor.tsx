@@ -611,7 +611,7 @@ export function InboundOrderEditor(props: any) {
       if (!it.prodYear.trim()) return fail(tag + "请输入年份/DC。");
       if ((!editing && form.status === "received" || editing && members[i]?.status === "received") && !it.location.trim()) {
         setMore((m: any) => ({ ...m, [i]: true }));
-        return fail(tag + "直接入库时必须填写仓位（“更多”中）。");
+        return fail(tag + "直接入库时必须填写库房位置（“更多”中）。");
       }
       if (
         !packageMode && it.unitCost.trim() &&
@@ -632,7 +632,7 @@ export function InboundOrderEditor(props: any) {
         ["prodYear", 16, "年份/DC"],
         ["packageType", 64, "封装"],
         ["lotNumber", 64, "批次"],
-        ["location", 64, "仓位"],
+        ["location", 64, "库房位置"],
       ])
         if (it[key].length > max)
           return fail(tag + label + "不能超过" + max + "个字符。");
@@ -1547,7 +1547,7 @@ export function InboundOrderEditor(props: any) {
                                   {[
                                     ["packageType", "封装"],
                                     ["lotNumber", "批次 / Lot No."],
-                                    ["location", "仓位"],
+                                    ["location", "库房位置"],
                                     ...(!editing && index > 0 ? [["supplierName", "供应商（可覆盖）"], ["supplierContact", "供应商联系人（可覆盖）"]] : []),
                                   ].map(([key, label]: any) => (
                                     <label className="i2-field" key={key}>

@@ -589,7 +589,7 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
         .click()
     );
     await fill("实到数量 RK-2", "18");
-    await fill("到货仓位 RK-2", "B-9");
+    await fill("库房位置 RK-2", "B-9");
     await click("确认入库", receiveModal);
     expect(runtime.mutations.receiveDocument).toHaveBeenCalledTimes(1);
     expect(runtime.mutations.receiveDocument.mock.calls[0][0]).toMatchObject({
@@ -616,21 +616,21 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
         .querySelector<HTMLInputElement>('[aria-label="本次到货 RK-4"]')!
         .click()
     );
-    await fill("批量入库仓位", "中电迪富大厦 A3");
+    await fill("批量库房位置", "中电迪富大厦 A3");
     await click("应用到已选", receiveModal);
     expect(
-      receiveModal.querySelector<HTMLInputElement>('[aria-label="到货仓位 RK-1"]')!.value
+      receiveModal.querySelector<HTMLInputElement>('[aria-label="库房位置 RK-1"]')!.value
     ).toBe("OLD-A1");
     expect(
-      receiveModal.querySelector<HTMLInputElement>('[aria-label="到货仓位 RK-2"]')!.value
+      receiveModal.querySelector<HTMLInputElement>('[aria-label="库房位置 RK-2"]')!.value
     ).toBe("中电迪富大厦 A3");
     expect(
-      receiveModal.querySelector<HTMLInputElement>('[aria-label="到货仓位 RK-3"]')!.value
+      receiveModal.querySelector<HTMLInputElement>('[aria-label="库房位置 RK-3"]')!.value
     ).toBe("中电迪富大厦 A3");
     expect(
-      receiveModal.querySelector<HTMLInputElement>('[aria-label="到货仓位 RK-4"]')!.value
+      receiveModal.querySelector<HTMLInputElement>('[aria-label="库房位置 RK-4"]')!.value
     ).toBe("A-4");
-    await fill("到货仓位 RK-3", "中电迪富大厦 B2");
+    await fill("库房位置 RK-3", "中电迪富大厦 B2");
     await click("确认入库", receiveModal);
     expect(runtime.mutations.receiveDocument).toHaveBeenCalledTimes(1);
     expect(runtime.mutations.receiveDocument.mock.calls[0][0]).toMatchObject({
