@@ -445,6 +445,35 @@ export interface FinanceEquityMeta {
   grants?: FinanceEquityGrant[];
   grantsRevision?: number;
 }
+export type FinanceAutoEntrySource =
+  | "business_order"
+  | "mall_order"
+  | "procurement_inbound";
+export interface FinanceAutoEntry {
+  id: string;
+  source: FinanceAutoEntrySource;
+  kind: "income" | "salesCost";
+  period: string;
+  orderNo: string;
+  counterparty: string;
+  description: string;
+  status: string;
+  amountCents: number;
+  paidCents: number;
+  paidDate?: string;
+}
+export interface FinanceAutoSyncSummary {
+  businessOrderCents: number;
+  businessOrderCount: number;
+  mallOrderCents: number;
+  mallOrderCount: number;
+  procurementCents: number;
+  procurementCount: number;
+  businessCashInCents: number;
+  mallCashInCents: number;
+  procurementCashOutCents: number;
+  syncedAt: string;
+}
 export interface FinanceEquityWorkspace {
   companyId: typeof FINANCE_EQUITY_COMPANY_ID;
   year: number;
@@ -472,6 +501,8 @@ export interface FinanceEquityWorkspace {
     cashInCents: number;
     cashOutCents: number;
   }>;
+  autoSync?: FinanceAutoSyncSummary;
+  autoEntries?: FinanceAutoEntry[];
 }
 /** 本人响应不含企业利润、基数、分享池、业绩分母、完整名单或他人工资。 */
 export interface FinanceEquityMine {

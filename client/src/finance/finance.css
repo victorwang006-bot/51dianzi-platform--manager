@@ -280,6 +280,17 @@ html:has(.fc-finance) {
   color: #185fa5;
   font-variant-numeric: tabular-nums;
 }
+.fc-finance .fc-stat-sub, .pc-equity .fc-stat-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 15px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .fc-finance .fc-muted, .pc-equity .fc-muted {
   color: #64748b;
   font-size: 12px;
@@ -394,6 +405,60 @@ html:has(.fc-finance) {
   font-weight: 500;
   background: #eff6ff;
   color: #185fa5;
+}
+.fc-finance .fc-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.fc-finance .fc-filter-btn {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 22px;
+  border: 1px solid #d9e2ec;
+  border-radius: 4px;
+  background: #fff;
+  color: #475569;
+  cursor: pointer;
+}
+.fc-finance .fc-filter-btn:hover {
+  border-color: #93c5fd;
+  color: #185fa5;
+}
+.fc-finance .fc-filter-btn.is-active {
+  border-color: #185fa5;
+  background: #eff6ff;
+  color: #185fa5;
+  font-weight: 500;
+}
+.fc-finance .fc-source-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+.fc-finance .fc-source-tag--business_order {
+  background: #eff6ff;
+  color: #185fa5;
+}
+.fc-finance .fc-source-tag--mall_order {
+  background: #f0fdf4;
+  color: #15803d;
+}
+.fc-finance .fc-source-tag--procurement_inbound {
+  background: #fff7ed;
+  color: #c2410c;
+}
+.fc-finance .fc-source-tag--manual {
+  background: #f1f5f9;
+  color: #475569;
 }
 .fc-finance.fc-dialog {
   max-height: 85vh;

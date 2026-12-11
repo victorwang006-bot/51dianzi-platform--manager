@@ -53,7 +53,7 @@ describe("finance native real-RPC frontend", () => {
     await render();
     expect(state.rpc.mine.query).toHaveBeenCalledOnce(); expect(state.rpc.workspace.query).not.toHaveBeenCalled();
     expect(text()).toContain("本人已确认工资"); expect(text()).toContain("850.00"); expect(text()).not.toContain("650.00");
-    expect(host.querySelector('[role="tablist"]')).toBeNull(); expect(text()).not.toMatch(/利润统计|收入销售成本|测试员工乙|权益管理|年度权益管理/);
+    expect(host.querySelector('[role="tablist"]')).toBeNull(); expect(text()).not.toMatch(/利润统计|收入采购成本|测试员工乙|权益管理|年度权益管理/);
     expect(state.rpc.mine.query.mock.calls[0][0]).toEqual({ year: Number((document.getElementById("fc-year") as HTMLInputElement).value) });
   });
   it("virtual OAuth users never mount financial RPCs", async () => {
@@ -77,13 +77,15 @@ describe("finance native real-RPC frontend", () => {
     expect(text()).not.toContain("利润仅展示服务端已复核且来源未变化的年度快照");
     expect(text()).not.toContain("以下为服务端实时汇总，尚未代表年度核定");
     expect(text()).not.toContain("尚无真实年度核定，不展示假利润或分配数字");
-    expect(Array.from(host.querySelectorAll('[role="tab"]')).slice(0, 4).map(item => item.textContent)).toEqual(["利润统计", "收入销售成本", "费用记录", "工资记录"]);
+    expect(text()).toContain("采购成本");
+    expect(text()).not.toContain("销售成本");
+    expect(Array.from(host.querySelectorAll('[role="tab"]')).slice(0, 4).map(item => item.textContent)).toEqual(["利润统计", "收入采购成本", "费用记录", "工资记录"]);
     await click("权益管理"); expect(text()).toContain("年度权益管理"); expect(text()).toContain("参与总业绩");
     expect(host.querySelector('a[href="/profile/equity/manage"]')).toBeNull();
     await click("本人工资"); expect(state.rpc.mine.query).toHaveBeenCalledOnce(); expect(text()).toContain("850.00");
   });
   it("sends contract-complete entry drafts with integer cents and optimistic revision", async () => {
-    state.rpc.meta.query.mockImplementation(async () => meta(true)); await render(); await click("收入销售成本"); await click("新增单据");
+    state.rpc.meta.query.mockImplementation(async () => meta(true)); await render(); await click("收入采购成本"); await click("新增单据");
     await fill("fc-entry-amount", "10.29"); await fill("fc-entry-source", "SYNTHETIC-NEW"); await fill("fc-entry-description", "合成测试新增说明"); await fill("fc-entry-proof", "合成凭证编号");
     await submit("fc-entry-amount");
     expect(state.rpc.mutate.mutate).toHaveBeenCalledOnce();
@@ -96,7 +98,7 @@ describe("finance native real-RPC frontend", () => {
     state.rpc.mutate.mutate.mockImplementation(async (input: FinanceEquityMutation) => {
       const next = workspace(input.year); next.revision = 8; next.store.entries[0].workflow.status = "review"; return next;
     });
-    await render(); await click("收入销售成本"); await click("提交复核");
+    await render(); await click("收入采购成本"); await click("提交复核");
     expect(state.rpc.mutate.mutate.mock.calls[0][0].action).toEqual({ type: "entry.submit", id: "synthetic-entry-1" });
     await click("退回"); await fill("fc-return-reason", "合成测试凭证需补充"); await submit("fc-return-reason");
     expect(state.rpc.mutate.mutate.mock.calls[1][0]).toMatchObject({ expectedRevision: 8, action: { type: "entry.return", id: "synthetic-entry-1", reason: "合成测试凭证需补充" } });
@@ -133,8 +135,37 @@ describe("finance native real-RPC frontend", () => {
     expect(onGrant).toHaveBeenCalledWith(202, true, false); expect(state.rpc.mutate.mutate).not.toHaveBeenCalled();
   });
   it("reuses an identical failed write request ID and blocks synchronous duplicate submits", async () => {
-    state.rpc.meta.query.mockImplementation(async () => meta(true)); state.rpc.mutate.mutate.mockRejectedValueOnce(new Error("合成网络异常")); await render(); await click("收入销售成本"); await click("提交复核");
+    state.rpc.meta.query.mockImplementation(async () => meta(true)); state.rpc.mutate.mutate.mockRejectedValueOnce(new Error("合成网络异常")); await render(); await click("收入采购成本"); await click("提交复核");
     const first = state.rpc.mutate.mutate.mock.calls[0][0]; await click("提交复核"); expect(state.rpc.mutate.mutate.mock.calls[1][0].requestId).toBe(first.requestId);
+  });
+  it("displays live business/mall/procurement autoSync breakdown and filters auto-synced entries", async () => {
+    state.rpc.meta.query.mockImplementation(async () => meta(true));
+    state.rpc.workspace.query.mockImplementation(async (input: { year: number }) => ({
+      ...workspace(input.year),
+      profit: { ...zeroProfit, income: 50731703, salesCost: 58517100, netProfitCents: -7785397 },
+      autoSync: {
+        businessOrderCents: 45963750, businessOrderCount: 5,
+        mallOrderCents: 4767953, mallOrderCount: 14,
+        procurementCents: 58517100, procurementCount: 9,
+        businessCashInCents: 45553750, mallCashInCents: 4767953, procurementCashOutCents: 58017100,
+        syncedAt: "2026-12-11T13:00:00.000Z",
+      },
+      autoEntries: [
+        { id: "auto:biz:4", source: "business_order", kind: "income", period: "2026-11", orderNo: "XS20261118-4", counterparty: "客户甲", description: "业务订单 · 客户甲", status: "已确认", amountCents: 7070000, paidCents: 6660000, paidDate: "2026-11-18" },
+        { id: "auto:inb:90050", source: "procurement_inbound", kind: "salesCost", period: "2026-11", orderNo: "RK202611190001", counterparty: "供应商A", description: "供应商A · MCU", status: "已入库", amountCents: 16628000, paidCents: 16128000, paidDate: "2026-11-19" },
+      ],
+    }));
+    await render();
+    expect(text()).toContain("507,317.03");
+    expect(text()).toContain("585,171.00");
+    expect(text()).toContain("业务 459,637.50 · 商城 47,679.53");
+    expect(text()).toContain("采购入库 9 单");
+    await click("收入采购成本");
+    expect(text()).toContain("XS20261118-4");
+    expect(text()).toContain("RK202611190001");
+    await click("采购入库（1）");
+    expect(text()).toContain("RK202611190001");
+    expect(text()).not.toContain("XS20261118-4");
   });
   it("drops late old-session workspace responses and cached old-identity data", async () => {
     const pending = deferred<FinanceEquityWorkspace>(); state.rpc.meta.query.mockImplementation(async () => meta(true)); state.rpc.workspace.query.mockReturnValueOnce(pending.promise);

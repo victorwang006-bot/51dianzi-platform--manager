@@ -36,6 +36,10 @@ import {
   financeEquityGrants,
   financeEquityAudits,
 } from "../drizzle/financeEquitySchema";
+import {
+  loadLiveFinanceAutoLedger,
+  mergeFinanceAutoLedger,
+} from "./financeEquityAutoSync";
 
 export type FinanceDatabase = MySql2Database<Record<string, unknown>>;
 export type FinanceDatabaseProvider = () =>
@@ -1341,7 +1345,7 @@ export function createFinanceEquityService(database: FinanceDatabaseProvider) {
       year: number
     ): Promise<FinanceEquityWorkspace> {
       financeYearSchema.parse(year);
-      return transact(async tx => {
+      const base = await transact(async tx => {
         await loadYear(tx, 0, false);
         const actor = await lockActor(tx, proof);
         const cap = await actorCapabilities(tx, actor);
@@ -1353,6 +1357,8 @@ export function createFinanceEquityService(database: FinanceDatabaseProvider) {
           row?.revision ?? 0
         );
       });
+      const auto = await loadLiveFinanceAutoLedger(await database(), year);
+      return mergeFinanceAutoLedger(base, auto);
     },
     async mine(
       proof: FinanceActorSession,
@@ -1371,7 +1377,7 @@ export function createFinanceEquityService(database: FinanceDatabaseProvider) {
       raw: FinanceEquityMutation
     ): Promise<FinanceEquityWorkspace> {
       const input = financeEquityMutationSchema.parse(raw);
-      return transact(async tx => {
+      const base = await transact(async tx => {
         // Global row before actor/year locks gives cross-year requestId replay a single serial order.
         await loadYear(tx, 0, true);
         const actor = await lockActor(tx, proof);
@@ -1419,6 +1425,11 @@ export function createFinanceEquityService(database: FinanceDatabaseProvider) {
           });
         return response;
       });
+      const auto = await loadLiveFinanceAutoLedger(
+        await database(),
+        input.year
+      );
+      return mergeFinanceAutoLedger(base, auto);
     },
     async grant(
       proof: FinanceActorSession,

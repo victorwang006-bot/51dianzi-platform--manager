@@ -2,7 +2,7 @@ import type { FinanceEntryInput } from "@shared/financeEquity";
 import { parseCsv } from "./input";
 
 export const ENTRY_KINDS: readonly FinanceEntryInput["kind"][] = ["income", "salesCost", "expense", "payroll", "incomeTax", "otherIncome", "otherExpense", "profitShare", "asset", "deposit", "prepayment"];
-export const ENTRY_LABELS: Record<FinanceEntryInput["kind"], string> = { income: "销售收入", salesCost: "销售成本", payroll: "工资", expense: "运营费用", incomeTax: "企业所得税", otherIncome: "其他收入", otherExpense: "其他支出", profitShare: "利润分享", asset: "资产购置", deposit: "押金", prepayment: "预付款" };
+export const ENTRY_LABELS: Record<FinanceEntryInput["kind"], string> = { income: "销售收入", salesCost: "采购成本", payroll: "工资", expense: "运营费用", incomeTax: "企业所得税", otherIncome: "其他收入", otherExpense: "其他支出", profitShare: "利润分享", asset: "资产购置", deposit: "押金", prepayment: "预付款" };
 export const CSV_HEADERS = ["kind", "period", "amountCents", "paidCents", "description", "proof", "sourceKey", "paidDate", "beneficiaryId", "grossCents", "commissionCents", "employerCostCents", "taxCents", "personalDeductionsCents"] as const;
 const REQUIRED = ["kind", "period", "amountCents", "paidCents", "description", "proof", "sourceKey"];
 export function csvInteger(value: string, label: string): number {
