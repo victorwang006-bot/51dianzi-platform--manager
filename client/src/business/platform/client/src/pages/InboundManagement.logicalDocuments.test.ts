@@ -393,12 +393,58 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
       host.querySelectorAll(".inbound-list-table tbody > tr")
     ).toHaveLength(2);
     const first = host.querySelector(".inbound-list-table tbody > tr")!;
-    expect(first.textContent).toContain("多物料 2 种");
+    expect(first.textContent).toContain("PN-1");
+    expect(first.textContent).toContain("共 2 种");
+    expect(first.textContent).not.toContain("展开完整明细");
     expect(first.textContent).toContain("30");
     expect(first.textContent).toContain("¥4,100.00");
-    expect(first.textContent).toContain("已付 ¥1,000.00");
+    expect(first.textContent).toContain("部分付款");
+    expect(first.textContent).toContain("待付 ¥3,100.00");
+    expect(first.textContent).not.toContain("已付 24%");
+    expect(first.querySelector('td[title*="已付 ¥1,000.00"]')).toBeTruthy();
     expect(host.textContent).toContain("共 2 条");
     expect(runtime.queryInputs[0]).toEqual({ status: "all" });
+  });
+  it("未付款与已付全款仅展示单行状态；多品牌汇总与超5种物料快速筛选正常", async () => {
+    const many = [
+      { ...member(1, 100), brand: "INFINEON" },
+      { ...member(2, 100), brand: "TI" },
+      { ...member(3, 100), brand: "ST" },
+      { ...member(4, 100), brand: "INFINEON" },
+      { ...member(5, 100), brand: "NXP" },
+      { ...member(6, 100), brand: "ADI" },
+    ];
+    const unpaidDoc = {
+      ...logicalDoc(many),
+      documentPaymentCategory: "unpaid",
+      documentPaidAmount: "0.00",
+      documentOutstandingAmount: "4100.00",
+    };
+    const paidDoc = {
+      ...logicalDoc([member(7, 200)]),
+      documentPaymentCategory: "paid",
+      documentPaidAmount: "4100.00",
+      documentOutstandingAmount: "0.00",
+    };
+    runtime.documents = [unpaidDoc, paidDoc];
+    await render();
+    const rows = host.querySelectorAll(".inbound-list-table tbody > tr");
+    expect(rows[0].textContent).toContain("PN-1");
+    expect(rows[0].textContent).toContain("共 6 种");
+    expect(rows[0].textContent).toContain("INFINEON 等 5 品牌");
+    expect(rows[0].textContent).toContain("未付款");
+    expect(rows[0].textContent).not.toContain("已付 0%");
+    expect(rows[0].textContent).not.toContain("应付 ¥");
+    expect(rows[1].textContent).toContain("已付全款");
+    expect(rows[1].textContent).not.toContain("应付 ¥");
+    const pill = rows[0].querySelector<HTMLButtonElement>('[aria-label="展开物料 RK-1"]')!;
+    await act(async () => pill.click());
+    expect(host.textContent).toContain("供应商：合成供应商");
+    const memberHeaders = Array.from(host.querySelectorAll(".i2-members-table th")).map(th => th.textContent);
+    expect(memberHeaders).not.toContain("供应商");
+    await fill("筛选本单物料", "PN-6");
+    expect(host.querySelectorAll(".i2-members-table tbody tr")).toHaveLength(1);
+    expect(host.querySelector(".i2-members-table tbody")?.textContent).toContain("PN-6");
   });
   it("整单金额未返回时列表与详情保持未知，不把已付金额补为零", async () => {
     const document = runtime.documents[0];
@@ -406,7 +452,9 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
       delete document[key];
     await render();
     expect(host.querySelector(".inbound-list-table tbody > tr")?.textContent)
-      .toContain("应付 — · 已付 — · 未付 —");
+      .toContain("待付 —");
+    expect(host.querySelector(".inbound-list-table tbody > tr")?.textContent)
+      .not.toContain("¥0.00");
     await menu("查看详情");
     const detail = host.querySelector('[aria-label="入库单详情"]')!;
     const label = Array.from(detail.querySelectorAll("td")).find(node => node.textContent === "已付金额")!;
@@ -421,7 +469,9 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
     ).toBe("新");
     expect(runtime.refs.has("inbound:1")).toBe(true);
     expect(runtime.refs.has("inbound:2")).toBe(false);
-    await click("展开完整明细");
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[aria-label="展开物料 RK-1"]')!.click();
+    });
     expect(host.textContent).toContain("PN-2");
     expect(runtime.refs.has("inbound:2")).toBe(true);
   });

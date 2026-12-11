@@ -102,6 +102,33 @@ export function documentSuppliers(document: any): string[] {
     ),
   ];
 }
+export function documentBrands(document: any): string[] {
+  return [
+    ...new Set<string>(
+      documentMembers(document)
+        .map((item: any) => String(item.brand || "").trim())
+        .filter(Boolean)
+    ),
+  ];
+}
+export function documentBrandSummary(document: any): string {
+  const brands = documentBrands(document);
+  if (brands.length === 0) return "—";
+  if (brands.length === 1) return brands[0];
+  return `${brands[0]} 等 ${brands.length} 品牌`;
+}
+export function documentPartPreviewTitle(document: any): string {
+  const members = documentMembers(document);
+  if (members.length <= 1) return String(document.partNumber || "");
+  const preview = members
+    .slice(0, 5)
+    .map((member: any) => String(member.partNumber || "").trim())
+    .filter(Boolean)
+    .join("、");
+  return members.length > 5
+    ? `${preview} 等共 ${members.length} 种物料`
+    : preview;
+}
 export function documentEditRows(
   document: any,
   items: any[],

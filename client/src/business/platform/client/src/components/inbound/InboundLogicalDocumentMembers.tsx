@@ -2,10 +2,22 @@ import * as React from "react";
 import {
   documentMembers,
   documentStatusLabel,
+  documentSuppliers,
 } from "../../lib/inboundLogicalDocument";
 import { useAdminNewInformationContextRows } from "../../../../../../lib/adminNewInformation";
 import { AdminNewInformationRowBadge } from "../../../../../../components/admin/AdminNewInformationBadge";
 import { InboundDocumentDetails } from "./InboundDocuments";
+
+const memberStatusDotClass: Record<string, string> = {
+  in_transit: "text-[#378ADD]",
+  received: "text-[#2E7D32]",
+  cancelled: "text-[#94A3B8]",
+};
+
+function formatMemberQty(value: unknown): string {
+  const num = Number(value);
+  return Number.isFinite(num) ? num.toLocaleString("zh-CN") : "—";
+}
 
 export function InboundLogicalDocumentMembers({
   document,
@@ -18,6 +30,28 @@ export function InboundLogicalDocumentMembers({
   attachments = false,
 }: any) {
   const members: any[] = documentMembers(document);
+  const [keyword, setKeyword] = React.useState("");
+  const suppliers = documentSuppliers(document).filter(Boolean);
+  const showSupplierColumn = suppliers.length > 1;
+  const totalQty = members.reduce(
+    (sum, member) => sum + (Number(member.actualQty ?? member.qty) || 0),
+    0
+  );
+  const normalized = keyword.trim().toLowerCase();
+  const visibleMembers = normalized
+    ? members.filter(member =>
+        [
+          member.slipNo,
+          member.partNumber,
+          member.brand,
+          member.prodYear,
+          member.location,
+          member.supplierName,
+        ]
+          .map(value => String(value || "").toLowerCase())
+          .some(value => value.includes(normalized))
+      )
+    : members;
   const notifications = useAdminNewInformationContextRows({
     module: "inbound",
     scope: String(scope),
@@ -26,44 +60,89 @@ export function InboundLogicalDocumentMembers({
   });
   return (
     <div className="inbound-document-members">
-      <table className="crm-table" aria-label="完整物料明细">
-        <thead>
-          <tr>
-            <th>追踪RK</th>
-            <th>料号 / 品牌</th>
-            <th>DC</th>
-            <th>计划 / 实到</th>
-            <th>仓位</th>
-            <th>状态</th>
-            <th>供应商</th>
-          </tr>
-        </thead>
-        <tbody>
-          {members.map(member => (
-            <tr
-              key={member.id}
-              ref={notifications.getRow(`inbound:${member.id}`).ref}
-            >
-              <td>
-                {member.slipNo}
-                <AdminNewInformationRowBadge
-                  isNew={notifications.getRow(`inbound:${member.id}`).isNew}
-                />
-              </td>
-              <td>
-                {member.partNumber} / {member.brand || "—"}
-              </td>
-              <td>{member.prodYear || "—"}</td>
-              <td>
-                {member.qty} / {member.actualQty ?? "—"}
-              </td>
-              <td>{member.location || "未填仓位"}</td>
-              <td>{documentStatusLabel(member)}</td>
-              <td>{member.supplierName || "—"}</td>
+      <div className="i2-members-head">
+        <div className="i2-members-meta">
+          <span>共 <strong>{members.length}</strong> 种物料</span>
+          <span className="i2-members-sep">·</span>
+          <span>合计 <strong>{formatMemberQty(totalQty)}</strong> 件</span>
+          {!showSupplierColumn && suppliers[0] && (
+            <>
+              <span className="i2-members-sep">·</span>
+              <span className="i2-members-supplier" title={suppliers[0]}>
+                供应商：{suppliers[0]}
+              </span>
+            </>
+          )}
+        </div>
+        {members.length > 5 && (
+          <input
+            type="search"
+            className="i2-members-filter"
+            aria-label="筛选本单物料"
+            placeholder="筛选料号 / 品牌 / 仓位"
+            value={keyword}
+            onChange={event => setKeyword(event.target.value)}
+            onClick={event => event.stopPropagation()}
+          />
+        )}
+      </div>
+      <div className="i2-members-scroll">
+        <table className="crm-table i2-members-table" aria-label="完整物料明细">
+          <thead>
+            <tr>
+              <th>追踪RK</th>
+              <th>料号 / 品牌</th>
+              <th>DC</th>
+              <th className="inbound-numeric">计划 / 实到</th>
+              <th>仓位</th>
+              <th>状态</th>
+              {showSupplierColumn && <th>供应商</th>}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {visibleMembers.length === 0 ? (
+              <tr>
+                <td colSpan={showSupplierColumn ? 7 : 6} className="i2-members-empty">
+                  未找到匹配“{keyword.trim()}”的物料
+                </td>
+              </tr>
+            ) : (
+              visibleMembers.map(member => (
+                <tr
+                  key={member.id}
+                  ref={notifications.getRow(`inbound:${member.id}`).ref}
+                >
+                  <td className="i2-members-rk">
+                    <span>{member.slipNo}</span>
+                    <AdminNewInformationRowBadge
+                      isNew={notifications.getRow(`inbound:${member.id}`).isNew}
+                    />
+                  </td>
+                  <td>
+                    <div className="i2-members-part">{member.partNumber}</div>
+                    <div className="i2-members-brand">{member.brand || "—"}</div>
+                  </td>
+                  <td className="whitespace-nowrap">{member.prodYear || "—"}</td>
+                  <td className="inbound-numeric whitespace-nowrap">
+                    {formatMemberQty(member.qty)} / {member.actualQty == null ? "—" : formatMemberQty(member.actualQty)}
+                  </td>
+                  <td>{member.location || "未填仓位"}</td>
+                  <td className="whitespace-nowrap">
+                    <span
+                      className={`mr-1 text-[10px] ${memberStatusDotClass[member.status] || "text-slate-400"}`}
+                      aria-hidden="true"
+                    >
+                      ●
+                    </span>
+                    {documentStatusLabel(member)}
+                  </td>
+                  {showSupplierColumn && <td>{member.supplierName || "—"}</td>}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
       {attachments &&
         members.map(member => (
           <section key={member.id} aria-label={`附件 ${member.slipNo}`}>

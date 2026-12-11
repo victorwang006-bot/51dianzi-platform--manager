@@ -5,7 +5,7 @@ import {
   uppercasePartNumber,
   type InboundPhoto,
 } from "../lib/inboundOrderEditorModel";
-import { documentMembers, documentMemberIds, documentHasNew, documentHasSales, documentStatusLabel, documentSuppliers, presentInboundDocument } from "../lib/inboundLogicalDocument";
+import { documentMembers, documentMemberIds, documentHasNew, documentHasSales, documentStatusLabel, documentSuppliers, documentBrands, documentBrandSummary, documentPartPreviewTitle, presentInboundDocument } from "../lib/inboundLogicalDocument";
 import { InboundLogicalDocumentMembers, InboundReceiveMembers, type ReceiveMemberDraft } from "../components/inbound/InboundLogicalDocumentMembers";
 import { inboundPackageFormValues } from "../lib/inboundPackagePricing";
 import { InboundOrderEditor } from "../components/inbound/InboundOrderEditor";
@@ -1937,24 +1937,54 @@ export default function InboundManagement() {
                         </div>
                       </td>
                       <td>
-                        <div
-                          className="truncate font-semibold text-slate-800"
-                          title={row.partNumber}
-                        >
-                          {documentMembers(row).length > 1 ? `多物料 ${row.documentItemCount ?? documentMembers(row).length} 种` : row.partNumber}
-                        </div>
-                        {documentMembers(row).length > 1 && <button className="crm-link" aria-label={`展开物料 ${row.slipNo}`} onClick={() => setExpandedDocuments(previous => { const next = new Set(previous); next.has(row.id) ? next.delete(row.id) : next.add(row.id); return next; })}>{expandedDocuments.has(row.id) ? "收起完整明细" : "展开完整明细"}</button>}
-                        <div
-                          className="mt-0.5 truncate text-[11px] text-muted-foreground"
-                          title={row.brand || ""}
-                        >
-                          {row.brand || "—"}
-                          {Boolean(row.priceMissing) && (
-                            <span className="ml-1 text-[11px] text-amber-700">
-                              未录价格
-                            </span>
-                          )}
-                        </div>
+                        {(() => {
+                          const members = documentMembers(row);
+                          const isMulti = members.length > 1;
+                          const itemCount = row.documentItemCount ?? members.length;
+                          const expanded = expandedDocuments.has(row.id);
+                          const brandText = isMulti ? documentBrandSummary(row) : row.brand || "—";
+                          return (
+                            <>
+                              <div className="i2-part-line" title={documentPartPreviewTitle(row)}>
+                                <span className="i2-part-main truncate font-semibold text-slate-800">
+                                  {row.partNumber}
+                                </span>
+                                {isMulti && (
+                                  <button
+                                    type="button"
+                                    className={`i2-multi-pill${expanded ? " on" : ""}`}
+                                    aria-label={`展开物料 ${row.slipNo}`}
+                                    aria-expanded={expanded}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setExpandedDocuments((previous) => {
+                                        const next = new Set(previous);
+                                        next.has(row.id) ? next.delete(row.id) : next.add(row.id);
+                                        return next;
+                                      });
+                                    }}
+                                  >
+                                    <span>共 {itemCount} 种</span>
+                                    <span className="i2-multi-caret" aria-hidden="true">
+                                      {expanded ? "▴" : "▾"}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                              <div
+                                className="mt-0.5 truncate text-[11px] text-muted-foreground"
+                                title={isMulti ? documentBrands(row).join("、") : row.brand || ""}
+                              >
+                                {brandText}
+                                {Boolean(row.priceMissing) && (
+                                  <span className="ml-1 text-[11px] text-amber-700">
+                                    未录价格
+                                  </span>
+                                )}
+                              </div>
+                            </>
+                          );
+                        })()}
                       </td>
                       <td className="inbound-numeric">
                         <div className="font-medium tabular-nums text-slate-800">
@@ -2024,26 +2054,45 @@ export default function InboundManagement() {
                           </span>
                         </div>
                       </td>
-                      <td>
-                        <div className="flex items-center gap-1.5 whitespace-nowrap text-[12px] text-slate-600">
-                          <span
-                            className={`text-[10px] ${paymentStatusDotClass[row.paymentCategory]}`}
-                            aria-hidden="true"
-                          >
-                            ●
-                          </span>
-                          <span className="font-medium text-slate-700">
-                            {paymentMeta[row.paymentCategory].label}
-                          </span>
-                        </div>
-                        {row.paymentPercentage != null &&
-                          row.paymentCategory !== "paid" && (
-                            <div className="mt-0.5 whitespace-nowrap text-[11px] text-muted-foreground">
-                              已付 {row.paymentPercentage}%
+                      {(() => {
+                        const paymentTitle =
+                          row.payableAmount == null &&
+                          row.paidAmount == null &&
+                          row.outstandingAmount == null
+                            ? undefined
+                            : `应付 ${row.payableAmount == null ? "—" : "¥" + __i2_fmt(row.payableAmount)} · 已付 ${row.paidAmount == null ? "—" : "¥" + __i2_fmt(row.paidAmount)} · 未付 ${row.outstandingAmount == null ? "—" : "¥" + __i2_fmt(row.outstandingAmount)}`;
+                        const showSubAmount =
+                          row.paymentCategory === "partial" ||
+                          row.paymentCategory === "overpaid";
+                        const outstandingCents =
+                          row.outstandingAmount != null
+                            ? __i2_scaled(row.outstandingAmount, 2)
+                            : null;
+                        const subLabel =
+                          row.paymentCategory === "overpaid"
+                            ? `超付 ${outstandingCents != null ? __i2_money(outstandingCents < 0n ? -outstandingCents : outstandingCents) : "—"}`
+                            : `待付 ${row.outstandingAmount == null ? "—" : "¥" + __i2_fmt(row.outstandingAmount)}`;
+                        return (
+                          <td title={paymentTitle}>
+                            <div className="flex items-center gap-1.5 whitespace-nowrap text-[12px] text-slate-600">
+                              <span
+                                className={`text-[10px] ${paymentStatusDotClass[row.paymentCategory]}`}
+                                aria-hidden="true"
+                              >
+                                ●
+                              </span>
+                              <span className="font-medium text-slate-700">
+                                {paymentMeta[row.paymentCategory].label}
+                              </span>
                             </div>
-                          )}
-                        <div className="text-[11px]">应付 {row.payableAmount == null ? "—" : "¥" + __i2_fmt(row.payableAmount)} · 已付 {row.paidAmount == null ? "—" : "¥" + __i2_fmt(row.paidAmount)} · 未付 {row.outstandingAmount == null ? "—" : "¥" + __i2_fmt(row.outstandingAmount)}</div>
-                      </td>
+                            {showSubAmount && (
+                              <div className="mt-0.5 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
+                                {subLabel}
+                              </div>
+                            )}
+                          </td>
+                        );
+                      })()}
                       <td>
                         <div
                           className="truncate text-[12px] text-slate-700"
@@ -2081,7 +2130,7 @@ export default function InboundManagement() {
                         </button>
                       </td>
                     </tr>
-                    {expandedDocuments.has(row.id) && <tr><td colSpan={batchMode ? 10 : 9}><InboundLogicalDocumentMembers document={row} scope={merchantId} enabled={notificationListReady} /></td></tr>}
+                    {expandedDocuments.has(row.id) && <tr className="i2-expand-row"><td className="i2-expand-cell" colSpan={batchMode ? 10 : 9}><InboundLogicalDocumentMembers document={row} scope={merchantId} enabled={notificationListReady} /></td></tr>}
                     </React.Fragment>
                   ))}
                 </tbody>
