@@ -70,7 +70,7 @@ export default function EntriesPanel({ kinds, ...props }: FinancePanelProps & { 
       return <button key={item.key} type="button" className={`fc-filter-btn${sourceFilter === item.key ? " is-active" : ""}`} onClick={() => setSourceFilter(item.key)}>{item.label}（{count}）</button>;
     })}</div>}
     {kinds.includes("expense") && <p className="fc-note">资产、押金和预付款保留独立记录，不直接扣利润。固定月度费用请在下方模板中配置，再按月份生成草稿。</p>}
-    {kinds.includes("payroll") && <p className="fc-note">gross已含提成；个人净工资仅扣个人税费和个人扣款，不能再次扣提成。本人已确认净工资在财务页面“本人工资”查看。</p>}
+    {kinds.includes("payroll") && <p className="fc-note">gross已含提成；个人净工资仅扣个人税费和个人扣款，不能再次扣提成。</p>}
     <div className="fc-table-wrap"><table><thead><tr><th>月份 / 来源编号</th><th>类型 / 业务说明</th><th className="fc-number">金额（元）</th>{kinds.includes("payroll") && <><th>员工</th><th>gross / 提成</th><th>个人税 / 扣款</th></>}<th>凭证 / 支付日期</th><th>版本 / 状态</th><th>操作</th></tr></thead><tbody>{visibleAutoEntries.map(item => <tr key={item.id}>
       <td>{item.period}<div className="fc-muted">{item.orderNo}</div></td>
       <td><span className={`fc-source-tag fc-source-tag--${item.source}`}>{SOURCE_LABELS[item.source]}</span> {ENTRY_LABELS[item.kind]}<div>{item.description}</div></td>

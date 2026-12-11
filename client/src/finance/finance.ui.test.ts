@@ -49,12 +49,11 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); client.clear(); host.remove(); vi.restoreAllMocks(); });
 
 describe("finance native real-RPC frontend", () => {
-  it("ordinary native staff only query mine and never show company figures or employee lists", async () => {
+  it("ordinary native staff without finance read permission see no company figures or tabs", async () => {
     await render();
-    expect(state.rpc.mine.query).toHaveBeenCalledOnce(); expect(state.rpc.workspace.query).not.toHaveBeenCalled();
-    expect(text()).toContain("本人已确认工资"); expect(text()).toContain("850.00"); expect(text()).not.toContain("650.00");
-    expect(host.querySelector('[role="tablist"]')).toBeNull(); expect(text()).not.toMatch(/利润统计|收入采购成本|测试员工乙|权益管理|年度权益管理/);
-    expect(state.rpc.mine.query.mock.calls[0][0]).toEqual({ year: Number((document.getElementById("fc-year") as HTMLInputElement).value) });
+    expect(state.rpc.mine.query).not.toHaveBeenCalled(); expect(state.rpc.workspace.query).not.toHaveBeenCalled();
+    expect(text()).toContain("暂无财务中心查看权限"); expect(text()).not.toContain("本人已确认工资");
+    expect(host.querySelector('[role="tablist"]')).toBeNull(); expect(text()).not.toMatch(/利润统计|收入采购成本|本人工资|测试员工乙|权益管理|年度权益管理/);
   });
   it("virtual OAuth users never mount financial RPCs", async () => {
     state.user.hasNativeAdminAccount = false; await render();
@@ -79,11 +78,11 @@ describe("finance native real-RPC frontend", () => {
     expect(text()).not.toContain("尚无真实年度核定，不展示假利润或分配数字");
     expect(text()).toContain("采购成本");
     expect(text()).not.toContain("销售成本");
-    expect(Array.from(host.querySelectorAll('[role="tab"]')).map(item => item.textContent)).toEqual(["利润统计", "费用记录", "工资记录", "权益管理", "本人工资"]);
+    expect(Array.from(host.querySelectorAll('[role="tab"]')).map(item => item.textContent)).toEqual(["利润统计", "费用记录", "工资记录", "权益管理"]);
     expect(host.querySelector("#fc-tab-income")).toBeNull();
+    expect(host.querySelector("#fc-tab-mine")).toBeNull();
     await click("权益管理"); expect(text()).toContain("年度权益管理"); expect(text()).toContain("参与总业绩");
     expect(host.querySelector('a[href="/profile/equity/manage"]')).toBeNull();
-    await click("本人工资"); expect(state.rpc.mine.query).toHaveBeenCalledOnce(); expect(text()).toContain("850.00");
   });
   it("sends contract-complete entry drafts with integer cents and optimistic revision", async () => {
     state.rpc.meta.query.mockImplementation(async () => meta(true)); await render(); await click("费用记录"); await click("新增单据");
@@ -107,7 +106,7 @@ describe("finance native real-RPC frontend", () => {
   it("clears company records after read permission is revoked and switches to mine", async () => {
     state.rpc.meta.query.mockImplementation(async () => meta(true)); await render(); expect(text()).toContain("9,876.00");
     state.rpc.meta.query.mockImplementation(async () => meta(false)); await click("刷新");
-    expect(text()).not.toContain("9,876.00"); expect(host.querySelector('[role="tablist"]')).toBeNull(); expect(text()).toContain("本人已确认工资");
+    expect(text()).not.toContain("9,876.00"); expect(host.querySelector('[role="tablist"]')).toBeNull(); expect(text()).toContain("暂无财务中心查看权限");
   });
   it("requires all seven evidence/tax checks and sends a complete server year.save draft", async () => {
     state.rpc.meta.query.mockImplementation(async () => meta(true)); await render(); await click("年度核对与核定");

@@ -16,14 +16,13 @@ import EntriesPanel from "@/finance/EntriesPanel";
 import OverviewPanel from "@/finance/OverviewPanel";
 import TemplatesPanel from "@/finance/TemplatesPanel";
 import EquityPanel from "@/finance/EquityPanel";
-import MinePayroll from "@/finance/MinePayroll";
 import { currentFinanceYear, financeError, requestId, validFinanceYear } from "@/finance/input";
 import { useFinanceQuery } from "@/finance/query";
 import { personalCenterIdentity } from "./profileModel";
 import "@/finance/finance.css";
 
 const TABS = [{ key: "overview", label: "利润统计" }, { key: "expense", label: "费用记录" }, { key: "payroll", label: "工资记录" }] as const;
-type FinanceTab = typeof TABS[number]["key"] | "equity" | "mine";
+type FinanceTab = typeof TABS[number]["key"] | "equity";
 function Loading() { return <div className="fc-loading" role="status" aria-label="正在加载财务记录"><Skeleton className="h-28 w-full rounded-lg" /><Skeleton className="h-[460px] w-full rounded-lg" /></div>; }
 function Failure({ error, retry, busy = false }: { error: unknown; retry(): void; busy?: boolean }) { return <div className="fc-error" role="alert">{financeError(error)} <Button size="sm" variant="outline" disabled={busy} onClick={retry}>重试</Button></div>; }
 
@@ -74,8 +73,6 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
     void queryClient.cancelQueries({ queryKey: [...prefix, "workspace"] });
     queryClient.removeQueries({ queryKey: [...prefix, "workspace"] });
   }, [meta?.canRead, prefix, queryClient]);
-  const mineQuery = useFinanceQuery({ queryKey: [...prefix, "mine", year, selectionEpoch], enabled: !!meta && validFinanceYear(year) && (!meta.canRead || tab === "mine"), isCurrent: selected,
-    read: async signal => { const result = await rpc.mine.query({ year }, { signal }); if (result.year !== year || result.actorId !== meta?.actorId) throw new Error("本人工资读取主体或年度不匹配"); return result; } });
   const workspace = !workspaceQuery.isFetching && !workspaceQuery.isError ? workspaceQuery.data : undefined;
   const mutation = useMutation({ mutationKey: [...prefix, "mutate"], gcTime: 0,
     mutationFn: (input: FinanceEquityMutation) => { if (!selected()) throw new Error("登录主体或年度已变化"); return rpc.mutate.mutate(input); },
@@ -93,7 +90,6 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
       if (next.year !== year || next.companyId !== meta.companyId) throw new Error("返回财务账套不匹配，请刷新");
       pendingRequest.current = null;
       queryClient.setQueryData(workspaceKey, next);
-      void queryClient.invalidateQueries({ queryKey: [...prefix, "mine"] });
       toast.success("已保存服务端财务记录"); return true;
     } catch (caught) { if (current() && selectionRef.current === token) setError(financeError(caught)); return false; }
     finally { lock.current = false; if (current()) setBusy(false); }
@@ -102,25 +98,24 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
     const next = Number(value); if (!validFinanceYear(next) || next === year || busy) return;
     const nextEpoch = selectionEpoch + 1; selectionRef.current = `${next}:${nextEpoch}`;
     void queryClient.cancelQueries({ queryKey: [...prefix, "workspace"] }); queryClient.removeQueries({ queryKey: [...prefix, "workspace"] });
-    void queryClient.cancelQueries({ queryKey: [...prefix, "mine"] }); queryClient.removeQueries({ queryKey: [...prefix, "mine"] });
     pendingRequest.current = null;
     setYear(next); setSelectionEpoch(nextEpoch); setReturnAction(null); setReturnReason(""); setError(null);
   }
   const panelProps = workspace && meta ? { workspace, meta, send, busy, onReturn: (action: (reason: string) => FinanceEquityAction) => { setReturnAction(() => action); setReturnReason(""); } } : null;
-  const visibleTabs = [...TABS, { key: "equity", label: "权益管理" }, { key: "mine", label: "本人工资" }];
-  const yearTools = <div className="fc-top-tools"><Label htmlFor="fc-year">年度</Label><Input id="fc-year" type="number" min={2000} max={2100} value={year} disabled={busy} onWheel={event => event.currentTarget.blur()} onChange={event => changeYear(event.target.value)} /><Button size="sm" variant="outline" disabled={busy || metaQuery.isFetching} onClick={() => { setError(null); void metaQuery.refetch(); if (meta?.canRead) void workspaceQuery.refetch(); else if (meta) void mineQuery.refetch(); }}>刷新</Button></div>;
+  const visibleTabs = [...TABS, { key: "equity", label: "权益管理" }];
+  const yearTools = <div className="fc-top-tools"><Label htmlFor="fc-year">年度</Label><Input id="fc-year" type="number" min={2000} max={2100} value={year} disabled={busy} onWheel={event => event.currentTarget.blur()} onChange={event => changeYear(event.target.value)} /><Button size="sm" variant="outline" disabled={busy || metaQuery.isFetching} onClick={() => { setError(null); void metaQuery.refetch(); if (meta?.canRead) void workspaceQuery.refetch(); }}>刷新</Button></div>;
   const showTabs = !metaQuery.isFetching && !metaQuery.isPending && !metaQuery.isError && meta?.canRead === true;
   return <><div className={showTabs ? "fc-top-bar" : "fc-top-bar fc-top-bar--tools-only"}>
-    {showTabs && <div className="fc-tabs" role="tablist" aria-label="财务功能">{visibleTabs.map((item, index) => <button key={item.key} id={`fc-tab-${item.key}`} type="button" role="tab" aria-selected={tab === item.key} tabIndex={tab === item.key ? 0 : -1} aria-controls={`fc-panel-${item.key}`} onClick={() => setTab(item.key === "equity" || item.key === "mine" ? item.key : TABS.find(candidate => candidate.key === item.key)?.key ?? "overview")} onKeyDown={event => {
+    {showTabs && <div className="fc-tabs" role="tablist" aria-label="财务功能">{visibleTabs.map((item, index) => <button key={item.key} id={`fc-tab-${item.key}`} type="button" role="tab" aria-selected={tab === item.key} tabIndex={tab === item.key ? 0 : -1} aria-controls={`fc-panel-${item.key}`} onClick={() => setTab(item.key === "equity" ? item.key : TABS.find(candidate => candidate.key === item.key)?.key ?? "overview")} onKeyDown={event => {
       const next = event.key === "ArrowRight" ? (index + 1) % visibleTabs.length : event.key === "ArrowLeft" ? (index + visibleTabs.length - 1) % visibleTabs.length : event.key === "Home" ? 0 : event.key === "End" ? visibleTabs.length - 1 : null;
-      if (next === null) return; event.preventDefault(); const target = visibleTabs[next]; setTab(target.key === "equity" || target.key === "mine" ? target.key : TABS.find(candidate => candidate.key === target.key)?.key ?? "overview"); document.getElementById(`fc-tab-${target.key}`)?.focus();
+      if (next === null) return; event.preventDefault(); const target = visibleTabs[next]; setTab(target.key === "equity" ? target.key : TABS.find(candidate => candidate.key === target.key)?.key ?? "overview"); document.getElementById(`fc-tab-${target.key}`)?.focus();
     }}>{item.label}</button>)}</div>}
     {yearTools}
   </div>
     {error && <div className="fc-error" role="alert">{error}<p className="fc-muted">如版本冲突请刷新后核对最新数据再提交；未收到成功响应不代表写入失败，请先核对记录，勿重复付款。</p></div>}
-    {metaQuery.isFetching || metaQuery.isPending ? <Loading /> : metaQuery.isError ? <Failure error={metaQuery.error} retry={() => { void metaQuery.refetch(); }} /> : !meta ? <p className="fc-note">财务资格暂不可核实。</p> : !meta.canRead ? <>{mineQuery.isFetching || mineQuery.isPending ? <Loading /> : mineQuery.isError ? <Failure error={mineQuery.error} retry={() => { void mineQuery.refetch(); }} /> : mineQuery.data ? <MinePayroll mine={mineQuery.data} /> : <p>暂无已确认本人工资。</p>}</> : <>
+    {metaQuery.isFetching || metaQuery.isPending ? <Loading /> : metaQuery.isError ? <Failure error={metaQuery.error} retry={() => { void metaQuery.refetch(); }} /> : !meta ? <p className="fc-note">财务资格暂不可核实。</p> : !meta.canRead ? <p className="fc-note">暂无财务中心查看权限。</p> : <>
       <div id={`fc-panel-${tab}`} role="tabpanel" aria-labelledby={`fc-tab-${tab}`} key={selection}>
-        {tab === "mine" ? mineQuery.isFetching || mineQuery.isPending ? <Loading /> : mineQuery.isError ? <Failure error={mineQuery.error} retry={() => { void mineQuery.refetch(); }} /> : mineQuery.data ? <MinePayroll mine={mineQuery.data} /> : null : workspaceQuery.isFetching || workspaceQuery.isPending ? <Loading /> : workspaceQuery.isError ? <Failure error={workspaceQuery.error} retry={() => { void workspaceQuery.refetch(); }} /> : panelProps ? <>
+        {workspaceQuery.isFetching || workspaceQuery.isPending ? <Loading /> : workspaceQuery.isError ? <Failure error={workspaceQuery.error} retry={() => { void workspaceQuery.refetch(); }} /> : panelProps ? <>
           {tab === "overview" && <OverviewPanel {...panelProps} />}
           {tab === "expense" && <><EntriesPanel {...panelProps} kinds={["expense", "otherExpense", "asset", "deposit", "prepayment"]} /><TemplatesPanel {...panelProps} /></>}
           {tab === "payroll" && <EntriesPanel {...panelProps} kinds={["payroll"]} />}
