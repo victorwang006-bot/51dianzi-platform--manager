@@ -37,7 +37,9 @@ import {
   __i2_figures,
   __i2_historyDiff,
 } from "../../lib/inboundOrderMoney";
-import { inboundEntryFigures, packageTotalError, convertInboundPriceBasis, type InboundEntrySummary } from "../../lib/inboundPackagePricing";
+import { inboundEntryFigures, packageTotalError, type InboundEntrySummary } from "../../lib/inboundPackagePricing";
+import { inboundEntryTaxBasis, inboundGoodsLabel, inboundIncludedTaxRate } from "../../lib/inboundEntryTax";
+import { CNY_TAX_EXCLUDED, CNY_TAX_INCLUDED, DEFAULT_INBOUND_TAX_RATE } from "../../../../shared/inboundPricing";
 import "./InboundOrderEditor.css";
 // 与原页面相同：线上扩展接口尚未完整同步到前端 AppRouter 声明。
 const trpc = typedTrpc as any;
@@ -394,6 +396,12 @@ export function InboundOrderEditor(props: any) {
   const [confirmOpen, setConfirmOpen] = React.useState<any>(false);
   const [reason, setReason] = React.useState<any>("");
   const [error, setError] = React.useState<any>("");
+  const [notice, setNotice] = React.useState<any>("");
+  const lastIncludedTaxRate = React.useRef<string>(
+    form.unitCostBasis === CNY_TAX_INCLUDED
+      ? inboundIncludedTaxRate(form.taxRate || "")
+      : String(DEFAULT_INBOUND_TAX_RATE),
+  );
   const [busy, setBusy] = React.useState<any>(false);
   const [uncertain, setUncertain] = React.useState<any>(null);
   const [partial, setPartial] = React.useState<any>(false);
@@ -533,6 +541,7 @@ export function InboundOrderEditor(props: any) {
   const set = (key: any, value: any) => {
     if (uncertain || partial) return;
     setError("");
+    setNotice("");
     revisionRequest.current = null;
     documentRequest.current = null;
     packageRequest.current = null;
@@ -541,7 +550,7 @@ export function InboundOrderEditor(props: any) {
   const setItem = (index: any, key: any, value: any) =>
     index === 0
       ? set(key, value)
-      : (documentRequest.current = null, setError(""),
+      : (documentRequest.current = null, setError(""), setNotice(""),
         setAdditional((rows: any) =>
           rows.map((it: any, k: any) =>
             k === index - 1 ? { ...it, [key]: value } : it,
@@ -551,6 +560,7 @@ export function InboundOrderEditor(props: any) {
   const setFee = (index: any, patch: any) => {
     if (!feeEditable(feeList[index])) return;
     setError("");
+    setNotice("");
     revisionRequest.current = null;
     documentRequest.current = null;
     setFees((rows: any) =>
@@ -559,38 +569,20 @@ export function InboundOrderEditor(props: any) {
   };
   const switchBasis = (value: any) => {
     if (value === form.unitCostBasis) return;
-    const rate = __i2_scaled(form.taxRate, 1)!;
-    if (rate == null) return fail("请先填写有效税率。");
-    if (packageMode) {
-      const total = convertInboundPriceBasis(form.packageTotalCost || "", value, form.taxRate);
-      if (form.packageTotalCost?.trim() && total == null) return fail("请先填写有效打包总价。");
-      setForm((f: any) => ({ ...f, packageTotalCost: total ?? f.packageTotalCost, unitCostBasis: value }));
-      setError(""); revisionRequest.current = null; packageRequest.current = null;
-      return;
+    if (form.unitCostBasis === CNY_TAX_INCLUDED) {
+      lastIncludedTaxRate.current = inboundIncludedTaxRate(form.taxRate || "");
     }
-    const convert = (item: any) => {
-      const price = __i2_scaled(item.unitCost)!;
-      return {
-        ...item,
-        unitCost:
-          price == null
-            ? item.unitCost
-            : __i2_decimal(
-                value === "CNY_TAX_EXCLUDED"
-                  ? __i2_round(price * 1000n, 1000n + rate)
-                  : __i2_round(price * (1000n + rate), 1000n),
-                6,
-              ),
-      };
-    };
-    setForm((f: any) => ({ ...convert(f), unitCostBasis: value }));
-    setAdditional((rows: any) => rows.map(convert));
+    const nextTax = inboundEntryTaxBasis(value, lastIncludedTaxRate.current);
+    setForm((f: any) => ({ ...f, ...nextTax }));
     setError("");
+    setNotice("");
     revisionRequest.current = null;
+    documentRequest.current = null;
+    packageRequest.current = null;
   };
   const fail = (message: any) => {
+    setNotice("");
     setError(message);
-    toast.error(message);
     return false;
   };
   const validate = () => {
@@ -827,6 +819,7 @@ export function InboundOrderEditor(props: any) {
       return fail("请填写至少2个字的修改原因（最多200字）。");
     setBusy(true);
     setError("");
+    setNotice("");
     let revised = false;
     try {
       if (!editing) {
@@ -903,16 +896,18 @@ export function InboundOrderEditor(props: any) {
             ? (result.status === "received" ? "已确认入库 " : "已保存为在途 ") +
                 result.slipNo
             : "已生成 " + result.count + " 张入库单",
+          { position: "top-center" },
         );
       } else if (logicalDocument) {
-        if (packageChanged && !priceOnly) throw new Error("打包总价与资料分开保存，请先独立修改打包总价；本次没有保存任何资料。");
+        if (packageChanged && !priceOnly) throw new Error("总价需单独保存，请先点击“修改总价”。");
         if (priceOnly) {
-          if (!packageRequest.current) packageRequest.current = { inboundOrderId: row.id, packageTotalCost: Number(form.packageTotalCost), unitCostBasis: form.unitCostBasis, taxRate: Number(form.taxRate), reason: reason.trim(), ...(row.packagePoolVersion > 0 ? { version: Number(row.packagePoolVersion) } : {}), requestId: "pkg-" + newRequestId().slice(0, 50) };
+          const submittedTaxRate = form.unitCostBasis === CNY_TAX_EXCLUDED ? 0 : Number(form.taxRate);
+          if (!packageRequest.current) packageRequest.current = { inboundOrderId: row.id, packageTotalCost: Number(form.packageTotalCost), unitCostBasis: form.unitCostBasis, taxRate: submittedTaxRate, reason: reason.trim(), ...(row.packagePoolVersion > 0 ? { version: Number(row.packagePoolVersion) } : {}), requestId: "pkg-" + newRequestId().slice(0, 50) };
           await updatePackageTotal.mutateAsync(packageRequest.current);
           setPartial(true); setConfirmOpen(false);
           await refresh();
-          toast.success("打包总价已独立保存；其他资料未提交，请关闭并重新打开后继续编辑。");
-          setError("打包总价已保存，其他资料未提交。请关闭并重新打开；不得重复提交本次改价。");
+          setError("");
+          setNotice("总价已保存；其他资料未提交，请关闭并重新打开后再编辑。");
           return;
         }
         if (draft.isDocumentsOnly()) {
@@ -925,10 +920,11 @@ export function InboundOrderEditor(props: any) {
           await updateDocument.mutateAsync(documentRequest.current);
         }
         setUncertain(null);
-        toast.success("整单修改已保存（全部物料同一事务）");
+        toast.success("整单修改已保存（全部物料同一事务）", { position: "top-center" });
       } else {
         if (packageChanged) {
-          if (!packageRequest.current) packageRequest.current = { inboundOrderId: row.id, packageTotalCost: Number(form.packageTotalCost), unitCostBasis: form.unitCostBasis, taxRate: Number(form.taxRate), reason: reason.trim(), ...((costQuery.data?.packagePool?.version ?? row.packagePoolVersion) > 0 ? { version: Number(costQuery.data?.packagePool?.version ?? row.packagePoolVersion) } : {}), requestId: "pkg-" + newRequestId().slice(0, 50) };
+          const submittedTaxRate = form.unitCostBasis === CNY_TAX_EXCLUDED ? 0 : Number(form.taxRate);
+          if (!packageRequest.current) packageRequest.current = { inboundOrderId: row.id, packageTotalCost: Number(form.packageTotalCost), unitCostBasis: form.unitCostBasis, taxRate: submittedTaxRate, reason: reason.trim(), ...((costQuery.data?.packagePool?.version ?? row.packagePoolVersion) > 0 ? { version: Number(costQuery.data?.packagePool?.version ?? row.packagePoolVersion) } : {}), requestId: "pkg-" + newRequestId().slice(0, 50) };
           await updatePackageTotal.mutateAsync(packageRequest.current);
           revised = true;
         }
@@ -974,7 +970,7 @@ export function InboundOrderEditor(props: any) {
             });
           else await details.mutateAsync(makePayload());
         }
-        toast.success("修改已保存，库存与成本已同步");
+        toast.success("修改已保存，库存与成本已同步", { position: "top-center" });
       }
       await refresh();
       if (live.current.isCurrentScope()) props.onDone();
@@ -1015,7 +1011,7 @@ export function InboundOrderEditor(props: any) {
   };
   const trySave = () => {
     setPriceOnly(false);
-    if (logicalDocument && packageChanged) return fail("请使用独立修改打包总价。资料保存不会连带改价，避免半保存。");
+    if (logicalDocument && packageChanged) return fail("总价需单独保存，请先点击“修改总价”。");
     if (editing && !reviseNeeded && !detailsChanged) return props.onClose();
     if (!validate()) return;
     if (editing && reviseNeeded) {
@@ -1140,6 +1136,15 @@ export function InboundOrderEditor(props: any) {
       __i2_fmt(form.unitCost, 6),
     ]);
   if (packageChanged) rowsDiff.push(["打包总价", __i2_fmt(original.current.packageTotalCost), __i2_fmt(form.packageTotalCost)]);
+  if (taxChanged) {
+    const taxLabel = (b: string, r: string) =>
+      `${b === CNY_TAX_EXCLUDED ? "未税" : "含税"} ${b === CNY_TAX_EXCLUDED ? "0" : r}%`;
+    rowsDiff.push([
+      "计价与税率",
+      taxLabel(original.current.unitCostBasis, original.current.taxRate),
+      taxLabel(form.unitCostBasis, form.taxRate),
+    ]);
+  }
   if (feeChanged)
     rowsDiff.push([
       "采购费用",
@@ -1222,6 +1227,25 @@ export function InboundOrderEditor(props: any) {
             </button>
           </div>
         </header>
+        {(cancelled || error || notice) && (
+          <div className="i2-top-banners">
+            {cancelled && (
+              <div className="i2-banner i2-banner-error" role="alert">
+                已作废单当前后端仅允许查看。附件接口不允许读取；资料修改需要后端扩展，请勿作重复入库。
+              </div>
+            )}
+            {error && (
+              <div className="i2-banner i2-banner-error" role="alert">
+                {error}
+              </div>
+            )}
+            {notice && (
+              <div className="i2-banner i2-banner-success" role="status">
+                {notice}
+              </div>
+            )}
+          </div>
+        )}
         <div className="i2-scroll">
           <div className="i2-grid">
             <main>
@@ -1337,9 +1361,12 @@ export function InboundOrderEditor(props: any) {
                   {visibleMoney && <div className="i2-package-controls">
                     <div className="i2-pricing-mode"><span>计价方式</span>{segment(packageMode ? "package" : "unit", [["unit", "按单价"], ["package", "整单打包价"]], (v: any) => set("pricingMode", v), locked || editing)}</div>
                     {packageMode && h("packageTotalCost", "整单打包总价", { inputMode: "decimal", placeholder: "本单全部物料货款总额", disabled: !costEditable })}
-                    {packageMode && logicalDocument && <button className="crm-btn" disabled={locked || !packageChanged} onClick={() => { if (!validate()) return; setPriceOnly(true); setReason(""); setConfirmOpen(true); }}>独立修改打包总价</button>}
-                    {logicalDocument && <p className="i2-note">已有包成员固定：全部物料一次保存，不支持新增或删除。{documentSuppliers(row).length > 1 ? "不同供应商保持各RK原归属，禁止混付。" : ""}</p>}
-                    {packageMode && editing && <p className="i2-note">共用成本池 {row.packagePoolCode || ""}，修改总价将同步关联单据。</p>}
+                    {packageMode && logicalDocument && (
+                      <>
+                        <button className="crm-btn" disabled={locked || !packageChanged} onClick={() => { if (!validate()) return; setPriceOnly(true); setReason(""); setConfirmOpen(true); }}>修改总价</button>
+                        <span className="i2-inline-hint">总价需单独保存</span>
+                      </>
+                    )}
                   </div>}
                   <table className={"i2-table i2-items" + (packageMode ? " i2-package-items" : "")}>
                     <colgroup>
@@ -1606,8 +1633,19 @@ export function InboundOrderEditor(props: any) {
                         className="crm-input i2-input i2-num"
                         aria-label="税率"
                         value={form.taxRate}
-                        onChange={(ev: any) => set("taxRate", ev.target.value)}
-                        disabled={locked || (received && !packageMode) || cancelled}
+                        onChange={(ev: any) => {
+                          const nextValue = ev.target.value;
+                          if (
+                            form.unitCostBasis === CNY_TAX_INCLUDED &&
+                            /^\d+(?:\.\d)?$/.test(nextValue.trim()) &&
+                            Number(nextValue) >= 0 &&
+                            Number(nextValue) <= 13
+                          ) {
+                            lastIncludedTaxRate.current = nextValue.trim();
+                          }
+                          set("taxRate", nextValue);
+                        }}
+                        disabled={locked || form.unitCostBasis === CNY_TAX_EXCLUDED || (received && !packageMode) || cancelled}
                       />
                       <span>%</span>
                     </label>
@@ -1864,7 +1902,7 @@ export function InboundOrderEditor(props: any) {
                   importOpen ? "本批成本与付款" : "成本汇总",
                   <>
                     <div className="i2-srow">
-                      <span>{summaryFigures.pricingMode === "package" ? "整批货款（含税）" : "货款（含税）"}</span>
+                      <span>{inboundGoodsLabel(summaryFigures.unitCostBasis, summaryFigures.pricingMode === "package")}</span>
                       <b>{summaryFigures.valid ? __i2_money(summaryFigures.goods) : "—"}</b>
                     </div>
                     <div className="i2-srow">
@@ -1890,13 +1928,6 @@ export function InboundOrderEditor(props: any) {
                           ¥{__i2_fmt(__i2_decimal(summaryFigures.unit, 6), 4)}
                           {editing && delta(summaryFigures.unit, oldUnit, 6)}
                         </b>
-                      </div>
-                    )}
-                    {(summaryFigures.itemCount > 1 || packageMode) && (
-                      <div className="i2-unit">
-                        {importOpen ? summaryFigures.itemCount : editing && logicalDocument ? row.documentItemCount : editing && packageMode ? row.packagePoolItemCount || 1 : items.length} 种物料 ·{" "}
-                        {__i2_fmt(summaryFigures.qty.toString(), 0)} 件<br />
-                        {summaryFigures.pricingMode === "package" ? "共用一批总价，不按行重复应付" : "费用按货款金额比例分摊"}
                       </div>
                     )}
                     <div className="i2-pay">
@@ -2034,24 +2065,7 @@ export function InboundOrderEditor(props: any) {
               )}
             </aside>
           </div>
-          {cancelled && (
-            <div className="i2-errorbox" role="alert">
-              已作废单当前后端仅允许查看。附件接口不允许读取；资料修改需要后端扩展，请勿作重复入库。
-            </div>
-          )}
-          {error && (
-            <div className="i2-errorbox" role="alert">
-              {error}
-            </div>
-          )}
           <footer className="i2-actions">
-            <span>
-              {editing && reviseNeeded
-                ? "成本修改保存前需确认并填写原因"
-                : items.length > 1
-                  ? editing ? "全部 " + items.length + " 种物料同一事务保存" : "保存后生成一张逻辑入库单（" + items.length + " 种物料）"
-                  : ""}
-            </span>
             <button className="crm-btn" disabled={busy} onClick={close}>
               {partial ? "关闭并重新打开" : "取消"}
             </button>
@@ -2089,7 +2103,7 @@ export function InboundOrderEditor(props: any) {
           onClick={(ev: any) => ev.stopPropagation()}
         >
           <div className="i2-confirm" role="dialog" aria-label="确认修改">
-            <h4>{priceOnly ? "独立修改打包总价" : "确认修改" + (received ? "已入库单" : "入库单")}</h4>
+            <h4>{priceOnly ? "修改总价" : "确认修改" + (received ? "已入库单" : "入库单")}</h4>
             {priceOnly && <p role="alert">仅保存打包总价。本表其他资料及费用不提交；成功后关闭并重新打开再编辑。</p>}
             <p className="i2-note">
               {row.slipNo} · {row.partNumber}

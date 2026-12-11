@@ -4,7 +4,8 @@ import { trpc } from "../../../../../api/business-trpc";
 import { InboundDocuments } from "./InboundDocuments";
 import { stableInboundDocuments, useInboundDocumentDraft, type AccessInboundDocument, type InboundDocumentReference, type UploadInboundDocument } from "./inboundDocumentDraft";
 import { toast } from "sonner";
-import { inboundEntryFigures, packageTotalError, convertInboundPriceBasis, type InboundEntrySummary, type InboundPricingMode } from "../../lib/inboundPackagePricing";
+import { inboundEntryFigures, packageTotalError, type InboundEntrySummary, type InboundPricingMode } from "../../lib/inboundPackagePricing";
+import { inboundEntryTaxBasis, inboundGoodsLabel, inboundIncludedTaxRate } from "../../lib/inboundEntryTax";
 import { __i2_money } from "../../lib/inboundOrderMoney";
 import "./BulkInboundForm.css";
 import { attachImportedProcurementBuyer, defaultProcurementBuyer, procurementBuyerDraftError, procurementBuyerOptionLabel, selectedProcurementBuyer, type ProcurementBuyerScope, type ProcurementBuyerDraftRow, type ProcurementBuyerInboundRow } from "./procurementBuyerSelection";
@@ -135,6 +136,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
   const [inboundDate, setInboundDate] = useState(beijingToday);
   const [unitCostBasis, setUnitCostBasis] = useState<InboundPriceBasis>(CNY_TAX_INCLUDED);
   const [taxRate, setTaxRate] = useState(String(DEFAULT_INBOUND_TAX_RATE));
+  const lastIncludedTaxRate = useRef(String(DEFAULT_INBOUND_TAX_RATE));
   const [showOptionalColumns, setShowOptionalColumns] = useState(false);
   const [mappingOpen, setMappingOpen] = useState(true);
   const [readingFile, setReadingFile] = useState(false);
@@ -404,7 +406,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
 
   const completeSuccess = async (count: number) => {
     everUncertain.current = false;
-    toast.success(`已录入 ${count} 条`);
+    toast.success(`已录入 ${count} 条`, { position: "top-center" });
     // Cache refresh is best effort. A successful mutation must not be presented
     // as failed merely because a refetch/invalidation is interrupted.
     try {
@@ -460,7 +462,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
       status,
       inboundDate,
       unitCostBasis,
-      taxRate: Number(taxRate),
+      taxRate: unitCostBasis === CNY_TAX_EXCLUDED ? 0 : Number(taxRate),
       acceptMissingPrices: false,
       pricingMode,
       ...(pricingMode === "package" ? { packageTotalCost: Number(packageTotalCost) } : {}),
@@ -482,7 +484,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
       status,
       inboundDate,
       unitCostBasis,
-      taxRate: Number(taxRate),
+      taxRate: unitCostBasis === CNY_TAX_EXCLUDED ? 0 : Number(taxRate),
       acceptMissingPrices: true,
       pricingMode: "unit",
       documents: stableInboundDocuments(documentDraft.documents),
@@ -518,12 +520,12 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
   useEffect(() => { onSummaryChange?.(summary); }, [summary, onSummaryChange]);
   const switchBasis = (value: InboundPriceBasis) => {
     if (value === unitCostBasis || !markChanged()) return;
-    if (pricingMode === "package" && packageTotalCost.trim()) {
-      const converted = convertInboundPriceBasis(packageTotalCost, value, taxRate);
-      if (converted == null) { setFormError("请先填写有效总价和税率"); return; }
-      setPackageTotalCost(converted);
+    if (unitCostBasis === CNY_TAX_INCLUDED) {
+      lastIncludedTaxRate.current = inboundIncludedTaxRate(taxRate);
     }
-    setUnitCostBasis(value);
+    const nextTax = inboundEntryTaxBasis(value, lastIncludedTaxRate.current);
+    setUnitCostBasis(nextTax.unitCostBasis);
+    setTaxRate(nextTax.taxRate);
   };
 
   return (
@@ -592,8 +594,26 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
               className="inbound-price-choice"
             />
           </div>
-          <label className="erp-field-label block">{unitCostBasis === CNY_TAX_INCLUDED ? "税率 %" : "换算税率 %"}
-            <input aria-label="税率" inputMode="decimal" className="crm-input mt-1.5 w-full" disabled={locked} value={taxRate} onChange={event => setBatchField(setTaxRate, event.target.value)} />
+          <label className="erp-field-label block">税率 %
+            <input
+              aria-label="税率"
+              inputMode="decimal"
+              className="crm-input mt-1.5 w-full"
+              disabled={locked || unitCostBasis === CNY_TAX_EXCLUDED}
+              value={taxRate}
+              onChange={event => {
+                const nextValue = event.target.value;
+                if (
+                  unitCostBasis === CNY_TAX_INCLUDED &&
+                  /^\d+(?:\.\d)?$/.test(nextValue.trim()) &&
+                  Number(nextValue) >= 0 &&
+                  Number(nextValue) <= 13
+                ) {
+                  lastIncludedTaxRate.current = nextValue.trim();
+                }
+                setBatchField(setTaxRate, nextValue);
+              }}
+            />
           </label>
         </div>
       </div>
@@ -700,11 +720,11 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
       {!embeddedSummary && <aside className="inbound-bulk-summary inbound-entry-card" aria-label="本批成本与付款汇总">
         <div className="inbound-entry-card-title">本批成本与付款</div>
         <div className="p-3 space-y-3 text-[13px]">
-          <div className="flex justify-between gap-2"><span>{pricingMode === "package" ? "整批货款（含税）" : "货款（含税）"}</span><b>{summary.valid ? __i2_money(summary.goods) : "—"}</b></div>
+          <div className="flex justify-between gap-2"><span>{inboundGoodsLabel(unitCostBasis, pricingMode === "package")}</span><b>{summary.valid ? __i2_money(summary.goods) : "—"}</b></div>
           <div className="flex justify-between gap-2 border-t pt-3"><span>应付供应商</span><b className="text-[#185FA5]">{summary.valid ? __i2_money(summary.payable) : "—"}</b></div>
           <div className="flex justify-between gap-2"><span>已付</span><b>¥0.00</b></div>
           <div className="flex justify-between gap-2"><span>待付</span><b>{summary.valid ? __i2_money(summary.payable) : "—"}</b></div>
-          <p className="text-[12px] text-[#64748B]">{drafts.length} 行物料{pricingMode === "package" ? "共用一批总价，仅在主单登记整批货款；其他行不重复应付。" : "，保存后可登记付款。"}</p>
+          {pricingMode !== "package" && <p className="text-[12px] text-[#64748B]">{drafts.length} 行物料，保存后可登记付款。</p>}
         </div>
       </aside>}
     </section>

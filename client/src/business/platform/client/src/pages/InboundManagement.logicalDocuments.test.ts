@@ -490,19 +490,30 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
       "¥4,100.00"
     );
     expect(editor().textContent).toContain("归属 RK-1");
+    expect(editor().textContent).toContain("总价需单独保存");
+    expect(editor().textContent).not.toContain("已有包成员固定");
+    expect(editor().textContent).not.toContain("共用成本池");
+    expect(editor().textContent).not.toContain("共用一批总价，不按行重复应付");
+    expect(editor().querySelector(".i2-actions span")).toBeNull();
     await fill("整单打包总价", "4500");
+    await click("未税", editor());
+    const taxInput = editor().querySelector<HTMLInputElement>('[aria-label="税率"]')!;
+    expect(taxInput.value).toBe("0");
+    expect(taxInput.disabled).toBe(true);
+    expect(editor().querySelector(".i2-summary")?.textContent).toContain("整批货款（未税）");
     await fill("物料2 品牌", "ST");
     await click("保存修改", editor());
     expect(runtime.mutations.updateDocument).not.toHaveBeenCalled();
-    await click("独立修改打包总价", editor());
+    expect(editor().querySelector(".i2-top-banners .i2-banner-error")?.textContent).toContain("总价需单独保存");
+    await click("修改总价", editor());
     await fill("修改原因", "合成独立改价");
     await click("确认保存");
     expect(runtime.mutations.updatePackageTotal).toHaveBeenCalledTimes(1);
     expect(runtime.mutations.updatePackageTotal.mock.calls[0][0]).toMatchObject(
-      { inboundOrderId: 1, packageTotalCost: 4500 }
+      { inboundOrderId: 1, packageTotalCost: 4500, unitCostBasis: "CNY_TAX_EXCLUDED", taxRate: 0 }
     );
     expect(runtime.mutations.updateDocument).not.toHaveBeenCalled();
-    expect(editor().textContent).toContain("其他资料未提交");
+    expect(editor().querySelector(".i2-top-banners .i2-banner-success")?.textContent).toContain("其他资料未提交");
     expect(button("保存修改", editor()).disabled).toBe(true);
   });
   it("partial显示部分入库，在途成员逐行选本次到货，整次只调用receiveDocument", async () => {

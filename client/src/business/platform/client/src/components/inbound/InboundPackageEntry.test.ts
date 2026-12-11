@@ -54,16 +54,61 @@ describe("package entry actual components", () => {
     expect(host.querySelector<HTMLInputElement>('[aria-label="整批打包总价"]')!.disabled).toBe(true); await click("重试原请求"); expect(runtime.mutate.mock.calls[1][0]).toBe(original);
   });
   it("manual multi-item package hides price/subtotal, changes tax basis and submits one batch amount", async () => {
-    await renderEditor(); await click("整单打包价"); await fill("整单打包总价", "113"); await click("未税");
+    await renderEditor(); await click("整单打包价"); await fill("整单打包总价", "113"); await fill("税率", "9"); await click("未税");
     expect(host.textContent).not.toContain("整单货款只计一次，不按物料重复应付。");
     expect(host.querySelector(".i2-package-controls .i2-note")).toBeNull();
     expect(host.querySelector(".i2-package-controls .i2-pricing-mode")).not.toBeNull();
     expect(host.querySelector(".i2-title .i2-tax")).not.toBeNull();
-    expect(host.querySelector<HTMLInputElement>('[aria-label="整单打包总价"]')!.value).toBe("100.000000");
+    expect(host.querySelector<HTMLInputElement>('[aria-label="整单打包总价"]')!.value).toBe("113");
+    const taxInput = host.querySelector<HTMLInputElement>('[aria-label="税率"]')!;
+    expect(taxInput.value).toBe("0");
+    expect(taxInput.disabled).toBe(true);
+    expect(host.querySelector(".i2-summary")?.textContent).toContain("整批货款（未税）");
+    await click("含税");
+    expect(taxInput.value).toBe("9");
+    expect(taxInput.disabled).toBe(false);
+    expect(host.querySelector(".i2-summary")?.textContent).toContain("整批货款（含税）");
+    await click("未税");
+    expect(taxInput.value).toBe("0");
+    expect(taxInput.disabled).toBe(true);
     await click("＋ 添加物料"); await fill("物料2 料号/型号", "PN2"); await fill("物料2 数量", "20");
     expect(host.querySelector('[aria-label="物料1 单价"]')).toBeNull(); expect([...host.querySelectorAll("th")].some(th => th.textContent?.includes("小计"))).toBe(false);
-    await click("保存为在途"); expect(runtime.mutations.bulkCreate.mock.calls[0][0]).toMatchObject({ pricingMode: "package", packageTotalCost: 100, unitCostBasis: "CNY_TAX_EXCLUDED", rows: [{ unitCost: null }, { unitCost: null }] });
+    await click("保存为在途"); expect(runtime.mutations.bulkCreate.mock.calls[0][0]).toMatchObject({ pricingMode: "package", packageTotalCost: 113, unitCostBasis: "CNY_TAX_EXCLUDED", taxRate: 0, rows: [{ unitCost: null }, { unitCost: null }] });
     expect(runtime.mutations.create).not.toHaveBeenCalled();
+  });
+  it("bulk form sets tax rate to 0 and disabled on excluded basis, restores rate on included, and updates goods label", async () => {
+    await renderBulk(); await click("整批打包价"); await fill("整批打包总价", "4000"); await fill("税率", "6"); await bulkRow(2);
+    const taxInput = host.querySelector<HTMLInputElement>('[aria-label="税率"]')!;
+    await click("未税");
+    expect(taxInput.value).toBe("0");
+    expect(taxInput.disabled).toBe(true);
+    expect(host.querySelector<HTMLInputElement>('[aria-label="整批打包总价"]')!.value).toBe("4000");
+    expect(host.querySelector(".inbound-bulk-summary")?.textContent).toContain("整批货款（未税）");
+    await click("含税");
+    expect(taxInput.value).toBe("6");
+    expect(taxInput.disabled).toBe(false);
+    expect(host.querySelector(".inbound-bulk-summary")?.textContent).toContain("整批货款（含税）");
+    await click("未税");
+    await click("确认录入");
+    expect(runtime.mutate.mock.calls[0][0]).toMatchObject({ pricingMode: "package", packageTotalCost: 4000, unitCostBasis: "CNY_TAX_EXCLUDED", taxRate: 0 });
+  });
+  it("editing excluded package defaults to 13% when first switched to included and shows errors at top of modal without footer hint", async () => {
+    const excludedRow = { ...packageRow("received", true), packagePricingBasis: "CNY_TAX_EXCLUDED", packageTaxRate: "0", packageTotalCostTaxExcluded: "4000.00", packageTotalCostTaxIncluded: "4000.00" };
+    await renderEditor(excludedRow);
+    const taxInput = host.querySelector<HTMLInputElement>('[aria-label="税率"]')!;
+    expect(taxInput.value).toBe("0");
+    expect(taxInput.disabled).toBe(true);
+    expect(host.querySelector(".i2-summary")?.textContent).toContain("整批货款（未税）");
+    expect(host.textContent).not.toContain("共用成本池");
+    expect(host.textContent).not.toContain("共用一批总价，不按行重复应付");
+    expect(host.querySelector(".i2-actions span")).toBeNull();
+    await click("含税");
+    expect(taxInput.value).toBe("13");
+    expect(taxInput.disabled).toBe(false);
+    expect(host.querySelector(".i2-summary")?.textContent).toContain("整批货款（含税）");
+    await fill("整单打包总价", "0");
+    await click("保存修改");
+    expect(host.querySelector(".i2-top-banners .i2-banner-error")?.textContent).toContain("打包总价");
   });
   it.each(["received", "in_transit"])("editing %s package calls updatePackageTotal once, never row-price update", async status => {
     await renderEditor(packageRow(status)); await fill("整单打包总价", "150"); await confirmEdit();
@@ -83,6 +128,10 @@ describe("package entry actual components", () => {
     const importButton = [...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes("Excel 导入 / 粘贴批量入库"))!;
     await act(async () => importButton.click()); await click("整批打包价"); await fill("整批打包总价", "100"); await bulkRow(2);
     const summary = host.querySelector(".i2-summary")!; expect(summary.textContent).toContain("¥100.00"); expect(summary.textContent).not.toContain("¥113.00"); expect(button("保存为在途").disabled).toBe(true);
+    expect(summary.textContent).toContain("整批货款（含税）");
+    const bulkExcluded = [...host.querySelectorAll<HTMLButtonElement>('[data-testid="inbound-bulk-form"] button')].find(b => b.textContent?.trim() === "未税")!;
+    await act(async () => bulkExcluded.click());
+    expect(summary.textContent).toContain("整批货款（未税）");
     await click("确认录入"); expect(runtime.mutate.mock.calls[0][0].packageTotalCost).toBe(100);
   });
   it("package details remain editable without cost access and never send a price change", async () => {

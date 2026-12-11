@@ -833,6 +833,11 @@
 .inb2 .i2-package-controls .i2-field > span { margin: 0; color: #475569; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .inb2 .i2-package-controls .i2-input { width: 180px; height: 32px; min-height: 32px; }
 .inb2 .i2-package-controls .i2-note { flex-basis: 100%; margin-top: 0; }
+.inb2 .i2-top-banners { display: flex; flex-direction: column; gap: 6px; padding: 10px 16px 0; flex-shrink: 0; }
+.inb2 .i2-banner { padding: 8px 12px; border-radius: 6px; font-size: 12px; line-height: 18px; }
+.inb2 .i2-banner-error { background: #fdecec; border: 1px solid #fecaca; color: #b42318; }
+.inb2 .i2-banner-success { background: #eaf6ee; border: 1px solid #bbf7d0; color: #166534; }
+.inb2 .i2-inline-hint { font-size: 12px; color: #64748b; white-space: nowrap; }
 .inb2 .i2-package-items .i2-part .i2-input { min-width: 180px; }
 .inb2 .i2-tax { flex-wrap: wrap; justify-content: flex-end; }
 .inb2 .i2-title:has(.i2-tax) { flex-wrap: wrap; }

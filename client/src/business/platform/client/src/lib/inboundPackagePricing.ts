@@ -2,7 +2,7 @@ import { __i2_decimal, __i2_figures, __i2_round, __i2_scaled } from "./inboundOr
 import { CNY_TAX_EXCLUDED, type InboundPriceBasis } from "../../../shared/inboundPricing";
 
 export type InboundPricingMode = "unit" | "package";
-export type InboundEntrySummary = ReturnType<typeof __i2_figures> & { pricingMode: InboundPricingMode; itemCount: number };
+export type InboundEntrySummary = ReturnType<typeof __i2_figures> & { pricingMode: InboundPricingMode; unitCostBasis: InboundPriceBasis; itemCount: number };
 
 export function packageTotalError(value: string): string {
   const amount = __i2_scaled(value);
@@ -24,7 +24,7 @@ export function convertInboundPriceBasis(value: string, basis: InboundPriceBasis
 /** A package amount is counted once regardless of item quantities and row count. */
 export function inboundEntryFigures(items: any[], basis: InboundPriceBasis, rate: string, fees: any[], pricingMode: InboundPricingMode = "unit", packageTotalCost = "", primary = true): InboundEntrySummary {
   const regular = __i2_figures(items, basis, rate, fees);
-  if (pricingMode !== "package") return { ...regular, pricingMode, itemCount: items.length };
+  if (pricingMode !== "package") return { ...regular, pricingMode, unitCostBasis: basis, itemCount: items.length };
   const price = __i2_scaled(packageTotalCost);
   const tax = __i2_scaled(rate, 1);
   const validTotal = !packageTotalError(packageTotalCost) && tax != null && tax <= 130n;
@@ -33,7 +33,7 @@ export function inboundEntryFigures(items: any[], basis: InboundPriceBasis, rate
     : 0n;
   const goods = __i2_round(included, 10000n);
   const feeValid = fees.every(f => __i2_scaled(f.amount, 2) != null);
-  return { ...regular, pricingMode, itemCount: items.length, valid: !!validTotal && feeValid,
+  return { ...regular, pricingMode, unitCostBasis: basis, itemCount: items.length, valid: !!validTotal && feeValid,
     parts: regular.parts.map((p: any) => ({ ...p, inc: null, amount: null })),
     goods, total: goods + regular.all, payable: (primary ? goods : 0n) + regular.supplier, unit: null };
 }
@@ -42,7 +42,8 @@ export function inboundEntryFigures(items: any[], basis: InboundPriceBasis, rate
 export function inboundPackageFormValues(row: any) {
   const packageRow = row.packagePoolId != null;
   const basis = (packageRow ? row.packagePricingBasis : row.unitCostBasis) === CNY_TAX_EXCLUDED ? CNY_TAX_EXCLUDED : "CNY_TAX_INCLUDED" as const;
+  const rawRate = packageRow ? row.packageTaxRate : row.taxRate;
   return { pricingMode: packageRow ? "package" as const : "unit" as const,
     packageTotalCost: String((basis === CNY_TAX_EXCLUDED ? row.packageTotalCostTaxExcluded : row.packageTotalCostTaxIncluded) ?? ""),
-    unitCostBasis: basis, taxRate: (packageRow ? row.packageTaxRate : row.taxRate) == null ? (packageRow ? "13" : "") : String(Number(packageRow ? row.packageTaxRate : row.taxRate)) };
+    unitCostBasis: basis, taxRate: rawRate == null ? (basis === CNY_TAX_EXCLUDED ? "0" : packageRow ? "13" : "") : String(Number(rawRate)) };
 }
