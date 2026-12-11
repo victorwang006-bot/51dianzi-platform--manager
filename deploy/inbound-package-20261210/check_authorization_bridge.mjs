@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import ts from 'typescript';
+import { patchStockProtocol } from './patch_stock_protocol.mjs';
 
 assert(vm.SourceTextModule, 'Run Node with --experimental-vm-modules');
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -100,13 +101,18 @@ try {
       assert(ts.isFunctionDeclaration(declaration(nativeAst, name)));
     }
   });
-  await check('front change limited to five replacements and existing inbound capability entries', () => {
+  await check('front change limited to five replacements, inbound capability entries and four strict stock-protocol patches (schema + three guards)', () => {
     const injection = front.match(/\n\/\* inbound package release: native bridge; unrelated code retained \*\/[\s\S]*?\npersonalCommissionRouter=__inboundPackageRuntime.personalCommissionRouter;\n/)[0];
     const replaced = [...injection.matchAll(/^(\w+)=__inboundPackageRuntime\.(\w+);$/gm)].map(m => { assert.equal(m[1], m[2]); return m[1]; });
     assert.deepEqual(replaced, ['inboundRouter', 'crmSalesOrderRouter', 'companyStockService', 'personalPerformanceRouter', 'personalCommissionRouter']);
     let expected = replaceOnce(base, '  "inbound.revise",', '  "inbound.updatePackageTotal",\n  "inbound.revise",');
     expected = replaceOnce(expected, 'BUSINESS_METHOD_CAPABILITIES["inbound.revise"] = INVENTORY_INBOUND;', 'BUSINESS_METHOD_CAPABILITIES["inbound.updatePackageTotal"] = INVENTORY_INBOUND;\nBUSINESS_METHOD_CAPABILITIES["inbound.revise"] = INVENTORY_INBOUND;');
     expected = `import { buildPackageRuntime as __buildInboundPackageRuntime } from '../runtime/${manifest.runtimeName}';\n` + replaceOnce(expected, 'var appRouter = router({', injection + '\nvar appRouter = router({');
+    const stockProtocol = patchStockProtocol(expected, platform);
+    expected = stockProtocol.code;
+    assert.equal(manifest.stockProtocol.records.length, 4, 'Exactly one strict schema and three guard patches');
+    assert.deepEqual(manifest.stockProtocol.records.map(record => record.name), ['officialInventoryPermissionsSchema', 'verifyOfficialInventoryGrant', 'officialInventoryErpEntitled', 'officialInventoryGrantForRequest']);
+    assert.deepEqual(manifest.stockProtocol, { records: stockProtocol.records, sourceHashes: stockProtocol.sourceHashes });
     assert.equal(front, expected);
   });
   await check('BFF change limited to inbound entry and exact context-only proof omission', () => {
@@ -321,6 +327,7 @@ try {
   const report = { status: 'PASS', checks: checks.length, passed: checks,
     runtimeName: manifest.runtimeName, runtimeSha256: manifest.runtimeSha256,
     bridgeRequirements: manifest.bridgeRequirements,
+    stockProtocol: manifest.stockProtocol,
     scope: 'Local temporary builds + native functions extracted from live; mocked DB/ERP; summaries stop at first service SQL sentinel.',
     realDatabaseConnections: state.realDatabaseConnections, packageReleaseUnchanged: true,
   };

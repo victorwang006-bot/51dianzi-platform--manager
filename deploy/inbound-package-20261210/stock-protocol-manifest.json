@@ -1,0 +1,38 @@
+{
+  "oldFrontSha256": "ed9c901ef554b5324c2dfd418e96f98b6fcb952e18a10bd63e5c792952f531ae",
+  "newFrontSha256": "9858d1b3ac5dc954d3f23669622517cfa598e288aaee10babb98f68dbeef1fb4",
+  "sourceHashes": {
+    "schema": "d0bfca4f68aad4a348604bb153c801073862a92ff051143bcb2a3a09ed202433",
+    "grant": "e6c41182fed11e24abef525c22740e3e15f6dffda30fb3be7683c8e00a7e5593"
+  },
+  "edits": [
+    {
+      "name": "officialInventoryPermissionsSchema",
+      "start": 343672,
+      "end": 344760,
+      "oldSha256": "f089566667e1d907dac5a9f4f52259ee18ec9dd8d9c066de6d518fc55e4d172d",
+      "newSha256": "9dcefd1a58520178c879755ca9bd6a6d634e1cc240cb1f828bc0593aa16e455e"
+    },
+    {
+      "name": "verifyOfficialInventoryGrant",
+      "start": 2453887,
+      "end": 2455190,
+      "oldSha256": "96ec8901440b61ff31f361edf6c7453e3ccc3aa71286f3f1c77fb14fa2fc6e5e",
+      "newSha256": "8efee875197676c9adbdb7d1d4483dd68d87722f6d681dd6f9dc51d0f2882b68"
+    },
+    {
+      "name": "officialInventoryErpEntitled",
+      "start": 2453113,
+      "end": 2453886,
+      "oldSha256": "2e7f94728332fa9256e61e039047625a612e30e7cd85c1a6e2613b62acf7fb66",
+      "newSha256": "85b6c57e1a42b2de57d5bb60f6f81a669857530b635923ec771b78f03771df8c"
+    },
+    {
+      "name": "officialInventoryGrantForRequest",
+      "start": 2452236,
+      "end": 2452901,
+      "oldSha256": "bf96134412c6d762d06e515f6d399a900180e491306acca1dcab6d4f5246e0bb",
+      "newSha256": "ad18b88317f1ad9e9483863df0a8f3eaa598c48ad170ac8a9d78755bf7185410"
+    }
+  ]
+}
