@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["../../client/src/business/platform/client/src/components/inbound/InboundOrderEditor.tsx"],
+  "exclude": ["../../node_modules", "../../dist", "**/*.test.ts"],
+  "compilerOptions": { "incremental": false }
+}

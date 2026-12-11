@@ -18,7 +18,7 @@ const scope = { actorUserId: 7, canChooseBuyer: true, scope: "team" as const, te
 let components: any, patched: string, host: HTMLDivElement, root: Root;
 const mutate = vi.fn(), mutations: Record<string, ReturnType<typeof vi.fn>> = {};
 const api = new Proxy({}, { get: (_, name: string) => ({ useQuery: () => ({ data: name === "costs" ? { order: { revision: 2 }, costs: [] } : { events: [] }, isError: false, refetch: vi.fn().mockResolvedValue({}) }), useMutation: () => ({ mutate, mutateAsync: mutations[name] ??= vi.fn().mockResolvedValue({ count: 2, items: [] }) }), invalidate: vi.fn().mockResolvedValue({}) }) });
-const rpc = { inbound: api, useUtils: () => ({ inbound: api }) };
+const rpc = { inbound: api, customer: api, useUtils: () => ({ inbound: api, customer: api }) };
 function nativeFunctions(source: string, names: string[]) { const ast = ts.createSourceFile("native.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS); const found: string[] = []; function walk(n: ts.Node) { if (ts.isFunctionDeclaration(n) && names.includes(n.name?.text || "")) found.push(n.getText(ast)); ts.forEachChild(n, walk); } walk(ast); return found; }
 beforeAll(() => {
   if (!fs.existsSync(baseline)) return;
@@ -41,6 +41,8 @@ suite("real BWP source-compiled native wrappers", () => {
     const form = { ...emptyForm(), supplierName: "测试供应商", buyerUserId: "7", partNumber: "PN", qty: "100", pricingMode: "package", packageTotalCost: "113" };
     const html = renderToString(createElement(components.Editor, { form, setForm: vi.fn(), row: null, draft: { documents: [], busy: false, isBlocked: () => false }, buyerScope: scope, enabled: true, isCurrentScope: () => true }));
     expect(html).toContain("整单打包总价"); expect(html).not.toContain('aria-label="物料1 单价"'); expect(html).toContain("¥113.00");
+    expect(html).toContain('aria-label="供应商名称"'); expect(html).toContain('role="combobox"');
+    expect(html).not.toContain("整单货款只计一次，不按物料重复应付。");
   });
   it("actual native bulk toggles package mode, preserves hooks and submits exactly one package total", async () => {
     await act(async () => root.render(createElement(components.Bulk, { buyerScope: scope, defaultSupplierName: "测试供应商", onSuccess: vi.fn() })));

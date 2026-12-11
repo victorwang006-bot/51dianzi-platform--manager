@@ -125,228 +125,208 @@ function __i2_Part(props: any) {
 }
 function __i2_SupplierPicker(props: {
   enabled: boolean;
+  value: string;
+  disabled: boolean;
   onSelect: (item: any) => void;
+  onClear: () => void;
   onQuickCreate: (keyword: string) => void;
-  onClose: () => void;
 }) {
-  const [draft, setDraft] = React.useState("");
-  const [keyword, setKeyword] = React.useState("");
-  const [range, setRange] = React.useState<"current_team" | "enterprise">("current_team");
-  const [page, setPage] = React.useState(1);
+  const [draft, setDraft] = React.useState(props.value);
+  const [keyword, setKeyword] = React.useState<string | null>(null);
+  const [open, setOpen] = React.useState(false);
+  const [active, setActive] = React.useState(-1);
+  const root = React.useRef<HTMLDivElement>(null);
+  const listId = React.useId();
+  const disabled = props.disabled || !props.enabled;
+  const querying = open && !disabled;
+  const close = () => {
+    setOpen(false);
+    setKeyword(null);
+    setActive(-1);
+  };
+  React.useEffect(() => {
+    // 清空已选供应商时保留正在输入的草稿，但绝不写入表单供应商字段。
+    if (props.value || !open) setDraft(props.value);
+  }, [props.value]);
+  React.useEffect(() => {
+    setKeyword(null);
+    setActive(-1);
+    if (!querying) return;
+    const timer = setTimeout(() => setKeyword(draft.trim()), 220);
+    return () => clearTimeout(timer);
+  }, [draft, querying]);
+  React.useEffect(() => {
+    if (disabled) close();
+  }, [disabled]);
+  React.useEffect(() => {
+    if (!open) return;
+    const outside = (ev: MouseEvent) => {
+      if (!root.current?.contains(ev.target as Node)) close();
+    };
+    document.addEventListener("mousedown", outside);
+    return () => document.removeEventListener("mousedown", outside);
+  }, [open]);
   const context = trpc.customer.context.useQuery(undefined, {
-    enabled: props.enabled,
+    enabled: querying,
     staleTime: 0,
     retry: false,
     refetchOnMount: "always",
   });
   const contextReady =
-    props.enabled &&
+    querying &&
     context.isSuccess &&
     !context.isFetching &&
     !context.isError &&
     !context.isPlaceholderData &&
     context.isFetchedAfterMount !== false;
   const defaults = context.data?.salesOrderPicker;
-  const rangeAllowed = range !== "enterprise" || context.data?.canReadEnterprise === true;
-  const searchReady = Boolean(contextReady && defaults && rangeAllowed && keyword && draft.trim() === keyword);
+  // 特殊picker只读有backend创建证据的客户，会漏掉已授权的历史客户。
+  // 用服务端核验过的当前团队锚定原生CRM查询，绝不开放全企业范围。
+  const teamId = defaults?.teamId;
+  const teamScope = defaults?.scope === "team" && Number.isSafeInteger(teamId) && teamId > 0;
+  const searchReady = Boolean(contextReady && defaults && keyword !== null && draft.trim() === keyword);
   const query = trpc.customer.list.useQuery(
     {
-      keyword,
-      scope: "mine",
-      salesOrderPicker: range,
+      keyword: keyword ?? "",
+      scope: teamScope ? "team" : "mine",
+      ...(teamScope ? { teamId } : {}),
       archived: false,
       due: "all",
-      page,
+      page: 1,
       pageSize: 10,
       expectedActorUserId: context.data?.actorUserId,
     },
     {
-      enabled: props.enabled && searchReady,
+      enabled: searchReady,
       staleTime: 0,
       retry: false,
       placeholderData: undefined,
       refetchOnMount: "always",
     },
   );
-  const rows =
+  const listReady = Boolean(
     searchReady &&
     query.isSuccess &&
     !query.isFetching &&
     !query.isError &&
     !query.isPlaceholderData &&
-    query.isFetchedAfterMount !== false
-      ? (query.data?.items ?? [])
-      : [];
-  const search = () => {
-    const term = draft.trim();
-    if (!term || !contextReady || !defaults || !rangeAllowed) return;
-    if (term === keyword && page === 1) void query.refetch();
-    setKeyword(term);
-    setPage(1);
+    query.isFetchedAfterMount !== false,
+  );
+  const rows = listReady ? (query.data?.items ?? []) : [];
+  const canCreate = listReady && rows.length === 0 && Boolean(keyword);
+  const optionCount = rows.length || (canCreate ? 1 : 0);
+  React.useEffect(() => setActive(-1), [keyword, context.data?.actorUserId, defaults?.scope, teamId, listReady]);
+  React.useEffect(() => {
+    if (active >= optionCount) setActive(-1);
+  }, [active, optionCount]);
+  const choose = (item: any) => {
+    if (!listReady || disabled || item.archivedAt) return;
+    setDraft(item.name || "");
+    close();
+    props.onSelect(item);
   };
-  const switchRange = (next: "current_team" | "enterprise") => {
-    if (next === "enterprise" && !context.data?.canReadEnterprise) return;
-    setRange(next);
-    setDraft("");
-    setKeyword("");
-    setPage(1);
+  const quickCreate = () => {
+    if (!canCreate || disabled) return;
+    const term = keyword!;
+    close();
+    props.onQuickCreate(term);
   };
-  const defaultLabel = defaults?.scope === "team" ? defaults.teamName || "当前团队" : "本人";
   return (
-    <div className="i2-supplier-picker">
-      <div className="i2-supplier-toolbar">
-        <label className="i2-supplier-range">
-          <span>范围</span>
-          <select
-            className="crm-input"
-            aria-label="供应商搜索范围"
-            value={range}
-            disabled={!contextReady || !defaults}
-            onChange={ev => switchRange(ev.target.value === "enterprise" ? "enterprise" : "current_team")}
-          >
-            <option value="current_team">{defaultLabel}</option>
-            {context.data?.canReadEnterprise && <option value="enterprise">全企业</option>}
-          </select>
-        </label>
-        <input
-          className="crm-input i2-supplier-search"
-          aria-label="搜索系统供应商"
-          placeholder="输入供应商名称、联系人或电话后搜索"
-          value={draft}
-          onChange={ev => setDraft(ev.target.value)}
-          onKeyDown={ev => {
-            if (ev.key === "Enter") {
-              ev.preventDefault();
-              search();
+    <div
+      className="i2-supplier-combobox"
+      ref={root}
+      onBlur={ev => {
+        if (!ev.currentTarget.contains(ev.relatedTarget as Node)) close();
+      }}
+    >
+      <input
+        className="crm-input i2-input"
+        aria-label="供应商名称"
+        placeholder="输入名称、联系人或电话"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={querying}
+        aria-controls={querying ? listId : undefined}
+        aria-activedescendant={querying && active >= 0 && active < optionCount ? `${listId}-${active}` : undefined}
+        autoComplete="off"
+        maxLength={128}
+        value={draft}
+        disabled={disabled}
+        onFocus={() => { if (!disabled) setOpen(true); }}
+        onClick={() => { if (!disabled) setOpen(true); }}
+        onChange={ev => {
+          if (disabled) return;
+          setDraft(ev.target.value);
+          setKeyword(null);
+          setActive(-1);
+          setOpen(true);
+          props.onClear();
+        }}
+        onKeyDown={ev => {
+          if (disabled) return;
+          if (ev.key === "Escape" && open) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            close();
+          } else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+            ev.preventDefault();
+            setOpen(true);
+            if (optionCount) setActive(index => index < 0
+              ? ev.key === "ArrowDown" ? 0 : optionCount - 1
+              : (index + (ev.key === "ArrowDown" ? 1 : -1) + optionCount) % optionCount);
+          } else if (ev.key === "Enter" && open) {
+            ev.preventDefault();
+            if (active >= 0 && active < optionCount) {
+              if (canCreate) quickCreate();
+              else choose(rows[active]);
             }
-          }}
-        />
-        <button
-          type="button"
-          className="crm-btn"
-          disabled={!draft.trim() || !contextReady || !defaults || !rangeAllowed}
-          onClick={search}
-        >
-          搜索
-        </button>
-        <button
-          type="button"
-          className="crm-btn"
-          disabled={!props.enabled}
-          onClick={() => props.onQuickCreate(draft.trim())}
-        >
-          录入
-        </button>
-        <button type="button" className="crm-btn" onClick={props.onClose}>
-          收起
-        </button>
-      </div>
-      <div className="i2-supplier-table-wrap">
-        <table className="i2-supplier-table" aria-label="系统供应商列表">
-          <thead>
-            <tr>
-              <th>供应商名称</th>
-              <th>联系人 / 联系方式</th>
-              <th>负责人 / 团队</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {context.isError || (searchReady && query.isError) ? (
-              <tr>
-                <td colSpan={4} role="alert">
-                  {context.error?.message || query.error?.message || "供应商读取失败"}{" "}
-                  <button
-                    type="button"
-                    className="crm-btn"
-                    onClick={() => {
-                      if (context.isError) void context.refetch();
-                      else if (searchReady) void query.refetch();
-                    }}
-                  >
-                    重试
-                  </button>
-                </td>
-              </tr>
-            ) : context.isFetching || (searchReady && query.isFetching) ? (
-              <tr>
-                <td colSpan={4}>正在检索供应商…</td>
-              </tr>
-            ) : contextReady && !defaults ? (
-              <tr>
-                <td colSpan={4} role="alert">
-                  供应商范围暂不可用，请刷新重试。
-                </td>
-              </tr>
-            ) : !searchReady ? (
-              <tr>
-                <td colSpan={4} className="i2-supplier-muted">
-                  输入关键词搜索系统内供应商，或点击右上角“录入”新增
-                </td>
-              </tr>
-            ) : !rows.length ? (
-              <tr>
-                <td colSpan={4}>
-                  <span>当前范围无匹配供应商</span>
-                  <button
-                    type="button"
-                    className="crm-btn"
-                    style={{ marginLeft: 10 }}
-                    onClick={() => props.onQuickCreate(keyword || draft.trim())}
-                  >
-                    录入{keyword ? `“${keyword}”` : "供应商"}
-                  </button>
-                </td>
-              </tr>
-            ) : (
-              rows.map((item: any) => (
-                <tr key={item.id}>
-                  <td>{item.name}</td>
-                  <td>
-                    {item.contactName || "—"}
-                    {item.phone ? <div className="i2-supplier-sub">{item.phone}</div> : null}
-                  </td>
-                  <td>
-                    {item.assignedName || "—"}
-                    <div className="i2-supplier-sub">{item.pickerProvenance?.teamName || "—"}</div>
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="crm-btn"
-                      disabled={Boolean(item.archivedAt)}
-                      onClick={() => {
-                        if (searchReady && !item.archivedAt) props.onSelect(item);
-                      }}
-                    >
-                      选择
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-      <div className="i2-supplier-pager">
-        <button
-          type="button"
-          className="crm-btn"
-          disabled={!searchReady || page <= 1 || query.isFetching}
-          onClick={() => setPage(p => p - 1)}
-        >
-          上一页
-        </button>
-        <span>{page}</span>
-        <button
-          type="button"
-          className="crm-btn"
-          disabled={!searchReady || page * 10 >= (query.data?.total ?? 0) || query.isFetching}
-          onClick={() => setPage(p => p + 1)}
-        >
-          下一页
-        </button>
-      </div>
+          }
+        }}
+      />
+      {querying && (
+        <div className="i2-supplier-dropdown" id={listId} role="listbox" aria-label="供应商匹配结果">
+          {context.isError || (searchReady && query.isError) ? (
+            <div className="i2-supplier-status" role="alert">
+              {context.error?.message || query.error?.message || "供应商读取失败"}{" "}
+              <button type="button" className="crm-btn" onMouseDown={ev => ev.preventDefault()} onClick={() => {
+                if (disabled) return;
+                if (context.isError) void context.refetch();
+                else if (searchReady) void query.refetch();
+              }}>重试</button>
+            </div>
+          ) : contextReady && !defaults ? (
+            <div className="i2-supplier-status" role="alert">供应商范围暂不可用，请刷新重试。</div>
+          ) : !listReady ? (
+            <div className="i2-supplier-status" role="status">正在检索供应商…</div>
+          ) : rows.length ? rows.map((item: any, index: number) => {
+            const label = [item.name, [item.contactName, item.phone].filter(Boolean).join(" / ")].filter(Boolean).join(" · ");
+            return <button
+              key={item.id}
+              id={`${listId}-${index}`}
+              type="button"
+              role="option"
+              aria-selected={active === index}
+              className={active === index ? "i2-supplier-option active" : "i2-supplier-option"}
+              title={label}
+              disabled={Boolean(item.archivedAt)}
+              onMouseDown={ev => ev.preventDefault()}
+              onMouseEnter={() => setActive(index)}
+              onClick={() => choose(item)}
+            >{label}</button>;
+          }) : canCreate ? (
+            <button
+              id={`${listId}-0`}
+              type="button"
+              role="option"
+              aria-selected={active === 0}
+              className={active === 0 ? "i2-supplier-option i2-supplier-create active" : "i2-supplier-option i2-supplier-create"}
+              onMouseDown={ev => ev.preventDefault()}
+              onMouseEnter={() => setActive(0)}
+              onClick={quickCreate}
+            >＋录入客户</button>
+          ) : <div className="i2-supplier-status">输入名称、联系人或电话查找供应商</div>}
+        </div>
+      )}
     </div>
   );
 }
@@ -399,9 +379,9 @@ export function InboundOrderEditor(props: any) {
   const [more, setMore] = React.useState<any>({});
   const [expanded, setExpanded] = React.useState<any>(false);
   const [historyOpen, setHistoryOpen] = React.useState<any>(false);
-  const [supplierPickerOpen, setSupplierPickerOpen] = React.useState<any>(false);
   const [supplierCreateOpen, setSupplierCreateOpen] = React.useState<any>(false);
   const [supplierCreateSeed, setSupplierCreateSeed] = React.useState<any>("");
+  const supplierSelectionVersion = React.useRef(0);
   const [importOpen, setImportOpen] = React.useState<any>(false);
   const [importSummary, setImportSummary] = React.useState<InboundEntrySummary | null>(null);
   const [confirmOpen, setConfirmOpen] = React.useState<any>(false);
@@ -422,6 +402,7 @@ export function InboundOrderEditor(props: any) {
   );
   const live = React.useRef<any>(props);
   live.current = props;
+  React.useEffect(() => () => { supplierSelectionVersion.current++; }, []);
   React.useEffect(() => {
     if (received && form.qty !== original.current.qty)
       setForm((f: any) => ({ ...f, qty: original.current.qty }));
@@ -1064,8 +1045,8 @@ export function InboundOrderEditor(props: any) {
       ))}
     </span>
   );
-  const card = (title: any, body: any, extra?: any) => (
-    <section className="inbound-entry-card i2-card">
+  const card = (title: any, body: any, extra?: any, className = "") => (
+    <section className={"inbound-entry-card i2-card " + className}>
       <header className="i2-title">
         <span>{title}</span>
         {extra}
@@ -1208,31 +1189,35 @@ export function InboundOrderEditor(props: any) {
                     <span>
                       供应商名称<em>*</em>
                     </span>
-                    <div
-                      className={"crm-input i2-input i2-supplier-trigger" + (locked ? " is-disabled" : "")}
-                      role="button"
-                      tabIndex={locked ? -1 : 0}
-                      aria-label="选择供应商"
-                      title={form.supplierName || "请从系统中选择供应商"}
-                      onClick={() => {
-                        if (!locked) setSupplierPickerOpen((v: boolean) => !v);
+                    <__i2_SupplierPicker
+                      value={form.supplierName}
+                      enabled={props.enabled}
+                      disabled={locked || supplierCreateOpen}
+                      onClear={() => {
+                        if (locked || !props.enabled) return;
+                        supplierSelectionVersion.current++;
+                        setError("");
+                        revisionRequest.current = null;
+                        setForm((f: any) => ({ ...f, supplierName: "", supplierContact: "", supplierPhone: "" }));
                       }}
-                      onKeyDown={(ev: any) => {
-                        if (!locked && (ev.key === "Enter" || ev.key === " ")) {
-                          ev.preventDefault();
-                          setSupplierPickerOpen((v: boolean) => !v);
-                        }
+                      onQuickCreate={kw => {
+                        if (locked || !props.enabled || !props.isCurrentScope()) return;
+                        setSupplierCreateSeed(kw);
+                        setSupplierCreateOpen(true);
                       }}
-                    >
-                      <span className={form.supplierName ? "i2-supplier-val" : "i2-supplier-placeholder"}>
-                        {form.supplierName || "请选择供应商"}
-                      </span>
-                      {!locked && (
-                        <span className="i2-supplier-action">
-                          {form.supplierName ? "更换" : "选择"}
-                        </span>
-                      )}
-                    </div>
+                      onSelect={item => {
+                        if (locked || !props.enabled || !props.isCurrentScope()) return;
+                        supplierSelectionVersion.current++;
+                        setError("");
+                        revisionRequest.current = null;
+                        setForm((f: any) => ({
+                          ...f,
+                          supplierName: item.name || "",
+                          supplierContact: item.contactName || "",
+                          supplierPhone: item.phone || "",
+                        }));
+                      }}
+                    />
                   </div>
                   {h("supplierContact", "供应商联系人", {
                     maxLength: 64,
@@ -1298,34 +1283,17 @@ export function InboundOrderEditor(props: any) {
                     </p>
                   )}
                 </div>
-                {supplierPickerOpen && !locked && (
-                  <__i2_SupplierPicker
-                    enabled={props.enabled && !locked}
-                    onClose={() => setSupplierPickerOpen(false)}
-                    onQuickCreate={kw => {
-                      setSupplierCreateSeed(kw);
-                      setSupplierCreateOpen(true);
-                    }}
-                    onSelect={item => {
-                      setForm((f: any) => ({
-                        ...f,
-                        supplierName: item.name || "",
-                        supplierContact: item.contactName || "",
-                        supplierPhone: item.phone || "",
-                      }));
-                      setSupplierPickerOpen(false);
-                    }}
-                  />
-                )}
                 </>,
+                undefined,
+                "i2-supplier-card",
               )}
               {card(
                 "采购物料",
                 <>
                   {visibleMoney && <div className="i2-package-controls">
-                    <div className="i2-field"><span>计价方式</span>{segment(packageMode ? "package" : "unit", [["unit", "按单价"], ["package", "整单打包价"]], (v: any) => set("pricingMode", v), locked || editing)}</div>
+                    <div className="i2-pricing-mode"><span>计价方式</span>{segment(packageMode ? "package" : "unit", [["unit", "按单价"], ["package", "整单打包价"]], (v: any) => set("pricingMode", v), locked || editing)}</div>
                     {packageMode && h("packageTotalCost", "整单打包总价", { inputMode: "decimal", placeholder: "本单全部物料货款总额", disabled: !costEditable })}
-                    {packageMode && <p className="i2-note">{editing ? `共用成本池 ${row.packagePoolCode || ""}，修改总价将同步关联单据。` : "整单货款只计一次，不按物料重复应付。"}</p>}
+                    {packageMode && editing && <p className="i2-note">共用成本池 {row.packagePoolCode || ""}，修改总价将同步关联单据。</p>}
                   </div>}
                   <table className={"i2-table i2-items" + (packageMode ? " i2-package-items" : "")}>
                     <colgroup>
@@ -2209,14 +2177,25 @@ export function InboundOrderEditor(props: any) {
                 onCollapse={() => setSupplierCreateOpen(false)}
                 onDiscarded={() => setSupplierCreateOpen(false)}
                 onStateChange={() => {}}
+                onIdentityInvalidated={() => {
+                  supplierSelectionVersion.current++;
+                  setSupplierCreateOpen(false);
+                  setSupplierCreateSeed("");
+                }}
                 onSaved={({ id, name }) => {
+                  if (!id || !live.current.enabled || !live.current.isCurrentScope()) return;
                   const nextName = (name || supplierCreateSeed || "").trim();
+                  if (!nextName) return;
+                  const version = ++supplierSelectionVersion.current;
+                  setError("");
+                  revisionRequest.current = null;
                   setForm((f: any) => ({
                     ...f,
-                    supplierName: nextName || f.supplierName,
+                    supplierName: nextName,
+                    supplierContact: "",
+                    supplierPhone: "",
                   }));
                   setSupplierCreateOpen(false);
-                  setSupplierPickerOpen(false);
                   setSupplierCreateSeed("");
                   void utils.customer?.list?.invalidate?.();
                   if (id && utils.customer?.get?.fetch) {
@@ -2224,11 +2203,11 @@ export function InboundOrderEditor(props: any) {
                       .fetch({ id })
                       .then((detail: any) => {
                         const c = detail?.customer;
-                        if (!c) return;
-                        setForm((f: any) => ({
+                        if (!c || version !== supplierSelectionVersion.current || !live.current.enabled || !live.current.isCurrentScope()) return;
+                        setForm((f: any) => version !== supplierSelectionVersion.current || f.supplierName !== nextName ? f : ({
                           ...f,
-                          supplierContact: c.contactName || f.supplierContact,
-                          supplierPhone: c.phone || f.supplierPhone,
+                          supplierContact: f.supplierContact || c.contactName || "",
+                          supplierPhone: f.supplierPhone || c.phone || "",
                         }));
                       })
                       .catch(() => {});

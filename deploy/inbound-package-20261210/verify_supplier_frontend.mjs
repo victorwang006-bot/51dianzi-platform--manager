@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+import ts from 'typescript';
+import { checkNativeBindings } from './check_native_bindings.mjs';
+const out = process.env.RELEASE_OUT_DIR || '/home/ubuntu/work/supplier-dropdown-release';
+const current = process.env.CURRENT_FRONTEND_DIR || '/home/ubuntu/work/package-release';
+const oldName = 'BusinessWorkbenchPage-inbound-package-20261210-6637f6b438e3c7df0ee48d73.js';
+const sha = x => crypto.createHash('sha256').update(x).digest('hex');
+const manifest = JSON.parse(fs.readFileSync(path.join(out, 'frontend-manifest.json')));
+const oldSource = fs.readFileSync(path.join(current, oldName), 'utf8');
+const newSource = fs.readFileSync(path.join(out, manifest.newBwpName), 'utf8');
+const oldHtml = fs.readFileSync(path.join(current, 'admin-index.html'), 'utf8');
+const newHtml = fs.readFileSync(path.join(out, 'admin-index.html'), 'utf8');
+assert.equal(sha(oldSource), '6637f6b438e3c7df0ee48d733b13592c7ff80af78d9f9d6de6d1908cb6eaac9c');
+assert.equal(sha(oldHtml), 'ae101bf7307ce45bb5a0e93168d65cee158cf0a2357e142363f6e908d0d4d0b3');
+assert.equal(sha(newSource), manifest.newBwpSha256);
+assert.equal(sha(newHtml), manifest.newHtmlSha256);
+assert.equal(oldHtml.replaceAll(oldName, manifest.newBwpName), newHtml, 'HTML changes beyond the active asset/import-map references');
+assert.equal(manifest.replacedHtmlReferences, 68);
+assert.equal(newHtml.includes(oldName), false);
+function ast(source) {
+  const a = ts.createSourceFile('native.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  assert.equal(a.parseDiagnostics.length, 0);
+  return a;
+}
+function functionNode(a, name, root = a) {
+  const nodes = [];
+  const walk = n => { if (ts.isFunctionDeclaration(n) && n.name?.text === name) nodes.push(n); ts.forEachChild(n, walk); };
+  walk(root);
+  assert.equal(nodes.length, 1, 'Expected exactly one active function: ' + name);
+  return nodes[0];
+}
+const oldAst = ast(oldSource), newAst = ast(newSource);
+const oldDialog = functionNode(oldAst, '__i2_Dialog'), newDialog = functionNode(newAst, '__i2_Dialog');
+const normalize = (source, a, n) => source.slice(0, n.getStart(a)) + '__APPROVED_INBOUND_EDITOR_UI__' + source.slice(n.end);
+assert.equal(normalize(oldSource, oldAst, oldDialog), normalize(newSource, newAst, newDialog), 'Unrelated native module bytes changed');
+const customerFactory = '__CW_CUSTOMER_LIST_UPDATED_20261116_GET';
+const customerHash = sha(functionNode(newAst, customerFactory).getText(newAst));
+assert.equal(customerHash, '46e2bf3a84ed94e31a67372898aafa2c8aa97a10b34ce4d49092b9fa57188894');
+const editor = newDialog.getText(newAst);
+assert.equal(editor.includes('整单货款只计一次，不按物料重复应付。'), false, 'Removed package hint is still active');
+for (const marker of ['combobox', 'listbox', 'salesOrderPicker', 'teamId', 'expectedActorUserId', 'isPlaceholderData', 'isFetchedAfterMount', '整单打包价', 'updatePackageTotal']) assert(editor.includes(marker), 'Required editor behavior missing: ' + marker);
+const supplier = functionNode(newAst, '__i2_SupplierPicker', newDialog), listCalls = [];
+const inspectQuery = n => { if (ts.isCallExpression(n) && n.expression.getText(newAst) === 'trpc.customer.list.useQuery') listCalls.push(n); ts.forEachChild(n, inspectQuery); };
+inspectQuery(supplier);
+assert.equal(listCalls.length, 1);
+const input = listCalls[0].arguments[0];
+assert(ts.isObjectLiteralExpression(input));
+assert.equal(input.properties.some(p => p.name?.getText(newAst) === 'salesOrderPicker'), false, 'Legacy origin filter would hide authorized existing customers');
+const scope = input.properties.find(p => p.name?.getText(newAst) === 'scope');
+assert(scope && scope.initializer.getText(newAst).includes('"team"') && scope.initializer.getText(newAst).includes('"mine"'));
+assert.equal(scope.initializer.getText(newAst).includes('"all"'), false, 'Supplier query must not expand to the enterprise directory');
+assert.equal(manifest.nativePatchRecords.length, 12);
+const bindings = checkNativeBindings(newSource);
+const result = { status: 'pass', newBwpName: manifest.newBwpName, newBwpSha256: manifest.newBwpSha256, newHtmlSha256: manifest.newHtmlSha256, replacedHtmlReferences: 68, onlyActiveEditorChanged: true, customerFactory, customerFactorySha256: customerHash, nativePatchCount: 12, nativeBindingCount: Object.keys(bindings).length };
+fs.writeFileSync(path.join(out, 'supplier-frontend-verification.json'), JSON.stringify(result, null, 2) + '\n');
+console.log('SUPPLIER_FRONTEND_ONLY_VERIFICATION_PASS', JSON.stringify(result));

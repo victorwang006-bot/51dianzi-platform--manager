@@ -10,7 +10,7 @@ vi.mock("../../../../../api/business-trpc", () => {
     useMutation: () => ({ mutate: runtime.mutate, mutateAsync: runtime.mutations[name] ??= vi.fn().mockResolvedValue(name === "bulkCreate" ? { count: 2, items: [] } : { status: "in_transit", slipNo: "TEST-ONLY" }) }),
     invalidate: vi.fn().mockResolvedValue({}),
   }) });
-  return { trpc: { inbound: api, useUtils: () => ({ inbound: api, crmSalesOrder: { invalidate: runtime.salesInvalidation }, personalCommission: { invalidate: runtime.commissionInvalidation }, personalPerformance: { invalidate: runtime.performanceInvalidation } }) } };
+  return { trpc: { inbound: api, customer: api, useUtils: () => ({ inbound: api, crmSalesOrder: { invalidate: runtime.salesInvalidation }, personalCommission: { invalidate: runtime.commissionInvalidation }, personalPerformance: { invalidate: runtime.performanceInvalidation } }) } };
 });
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 import { BulkInboundForm } from "./BulkInboundForm";
@@ -55,6 +55,10 @@ describe("package entry actual components", () => {
   });
   it("manual multi-item package hides price/subtotal, changes tax basis and submits one batch amount", async () => {
     await renderEditor(); await click("整单打包价"); await fill("整单打包总价", "113"); await click("未税");
+    expect(host.textContent).not.toContain("整单货款只计一次，不按物料重复应付。");
+    expect(host.querySelector(".i2-package-controls .i2-note")).toBeNull();
+    expect(host.querySelector(".i2-package-controls .i2-pricing-mode")).not.toBeNull();
+    expect(host.querySelector(".i2-title .i2-tax")).not.toBeNull();
     expect(host.querySelector<HTMLInputElement>('[aria-label="整单打包总价"]')!.value).toBe("100.000000");
     await click("＋ 添加物料"); await fill("物料2 料号/型号", "PN2"); await fill("物料2 数量", "20");
     expect(host.querySelector('[aria-label="物料1 单价"]')).toBeNull(); expect([...host.querySelectorAll("th")].some(th => th.textContent?.includes("小计"))).toBe(false);

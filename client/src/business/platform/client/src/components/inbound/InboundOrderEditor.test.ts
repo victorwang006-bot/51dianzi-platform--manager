@@ -10,7 +10,7 @@ vi.mock("../../../../../api/business-trpc", () => {
     useMutation: () => ({ mutateAsync: runtime.mutations[name] ??= vi.fn().mockImplementation(async () => { runtime.calls.push(name); return name === "bulkCreate" ? { count: 2, items: [{ id: 1, sourceRow: 1 }, { id: 2, sourceRow: 2 }] } : { status: "in_transit", slipNo: "SYNTHETIC-ONLY" }; }), isPending: false }),
     invalidate: vi.fn().mockResolvedValue({}),
   }) });
-  return { trpc: { inbound: api, useUtils: () => ({ inbound: api }) } };
+  return { trpc: { inbound: api, customer: api, useUtils: () => ({ inbound: api }) } };
 });
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 import { InboundOrderEditor } from "./InboundOrderEditor";
