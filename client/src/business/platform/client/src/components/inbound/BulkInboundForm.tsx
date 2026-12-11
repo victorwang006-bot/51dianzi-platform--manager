@@ -410,6 +410,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
     try {
       await Promise.all([
         utils.inbound.list.invalidate(),
+        (utils.inbound as any).listDocuments?.invalidate?.(),
         utils.inbound.overview.invalidate(),
       ]);
     } catch {

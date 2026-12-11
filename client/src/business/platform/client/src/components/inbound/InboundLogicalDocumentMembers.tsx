@@ -1,0 +1,233 @@
+import * as React from "react";
+import {
+  documentMembers,
+  documentStatusLabel,
+} from "../../lib/inboundLogicalDocument";
+import { useAdminNewInformationContextRows } from "../../../../../../lib/adminNewInformation";
+import { AdminNewInformationRowBadge } from "../../../../../../components/admin/AdminNewInformationBadge";
+import { InboundDocumentDetails } from "./InboundDocuments";
+
+export function InboundLogicalDocumentMembers({
+  document,
+  enabled,
+  scope,
+  storageScope,
+  isCurrentScope,
+  utils,
+  onAuthorizationError,
+  attachments = false,
+}: any) {
+  const members: any[] = documentMembers(document);
+  const notifications = useAdminNewInformationContextRows({
+    module: "inbound",
+    scope: String(scope),
+    listReady: Boolean(enabled),
+    refs: enabled ? members.map(member => `inbound:${member.id}`) : [],
+  });
+  return (
+    <div className="inbound-document-members">
+      <table className="crm-table" aria-label="完整物料明细">
+        <thead>
+          <tr>
+            <th>追踪RK</th>
+            <th>料号 / 品牌</th>
+            <th>DC</th>
+            <th>计划 / 实到</th>
+            <th>仓位</th>
+            <th>状态</th>
+            <th>供应商</th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map(member => (
+            <tr
+              key={member.id}
+              ref={notifications.getRow(`inbound:${member.id}`).ref}
+            >
+              <td>
+                {member.slipNo}
+                <AdminNewInformationRowBadge
+                  isNew={notifications.getRow(`inbound:${member.id}`).isNew}
+                />
+              </td>
+              <td>
+                {member.partNumber} / {member.brand || "—"}
+              </td>
+              <td>{member.prodYear || "—"}</td>
+              <td>
+                {member.qty} / {member.actualQty ?? "—"}
+              </td>
+              <td>{member.location || "未填仓位"}</td>
+              <td>{documentStatusLabel(member)}</td>
+              <td>{member.supplierName || "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {attachments &&
+        members.map(member => (
+          <section key={member.id} aria-label={`附件 ${member.slipNo}`}>
+            <h4>{member.slipNo} · 附件与实拍</h4>
+            <InboundDocumentDetails
+              id={member.id}
+              scope={storageScope}
+              enabled={enabled}
+              isCurrentScope={isCurrentScope}
+              load={(id: number) =>
+                utils.documents.fetch({ id }, { staleTime: 0 })
+              }
+              access={(id: number, key: string, mode: string) =>
+                utils.documentAccess.fetch({ id, key, mode }, { staleTime: 0 })
+              }
+              onAuthorizationError={onAuthorizationError}
+            />
+            <MemberPhotos
+              id={member.id}
+              enabled={enabled}
+              isCurrentScope={isCurrentScope}
+              utils={utils}
+              onAuthorizationError={onAuthorizationError}
+            />
+          </section>
+        ))}
+    </div>
+  );
+}
+function MemberPhotos({
+  id,
+  enabled,
+  isCurrentScope,
+  utils,
+  onAuthorizationError,
+}: any) {
+  const [photos, setPhotos] = React.useState<any[]>([]);
+  React.useEffect(() => {
+    let live = true;
+    if (enabled)
+      void utils.photos
+        .fetch({ id }, { staleTime: 0 })
+        .then((rows: any[]) => {
+          if (live && isCurrentScope()) setPhotos(rows || []);
+        })
+        .catch((error: any) => {
+          if (live && isCurrentScope()) onAuthorizationError?.(error);
+        });
+    return () => {
+      live = false;
+    };
+  }, [id, enabled]);
+  return (
+    <div className="flex gap-2">
+      {photos.map(photo => (
+        <a key={photo.key} href={photo.url} target="_blank" rel="noreferrer">
+          <img
+            width={80}
+            height={80}
+            src={photo.url}
+            alt={`入库实拍 ${photo.name || id}`}
+          />
+        </a>
+      ))}
+    </div>
+  );
+}
+export type ReceiveMemberDraft = {
+  id: number;
+  selected: boolean;
+  actualQty: string;
+  actualInboundDate: string;
+  location: string;
+};
+export function InboundReceiveMembers({
+  document,
+  rows,
+  setRows,
+  disabled,
+}: {
+  document: any;
+  rows: ReceiveMemberDraft[];
+  setRows: React.Dispatch<React.SetStateAction<ReceiveMemberDraft[]>>;
+  disabled: boolean;
+}) {
+  const patch = (id: number, data: Partial<ReceiveMemberDraft>) =>
+    setRows(current =>
+      current.map(row => (row.id === id ? { ...row, ...data } : row))
+    );
+  return (
+    <table className="crm-table" aria-label="本次到货物料">
+      <thead>
+        <tr>
+          <th>本次到货</th>
+          <th>RK / 物料</th>
+          <th>实到数量</th>
+          <th>日期</th>
+          <th>仓位</th>
+        </tr>
+      </thead>
+      <tbody>
+        {documentMembers(document).map((member: any) => {
+          const row = rows.find(item => item.id === member.id);
+          const readonly = disabled || member.status !== "in_transit";
+          return (
+            <tr key={member.id}>
+              <td>
+                <input
+                  type="checkbox"
+                  aria-label={`本次到货 ${member.slipNo}`}
+                  checked={row?.selected || false}
+                  disabled={readonly}
+                  onChange={event =>
+                    patch(member.id, { selected: event.target.checked })
+                  }
+                />
+              </td>
+              <td>
+                {member.slipNo} · {member.partNumber}
+                {member.status === "received" && (
+                  <small> · 已入库（只读）</small>
+                )}
+              </td>
+              <td>
+                <input
+                  className="crm-input"
+                  aria-label={`实到数量 ${member.slipNo}`}
+                  value={row?.actualQty ?? member.actualQty ?? ""}
+                  disabled={readonly || !row?.selected}
+                  onChange={event =>
+                    patch(member.id, { actualQty: event.target.value })
+                  }
+                />
+              </td>
+              <td>
+                <input
+                  type="date"
+                  className="crm-input"
+                  aria-label={`到货日期 ${member.slipNo}`}
+                  value={
+                    row?.actualInboundDate ??
+                    String(member.actualInboundDate || "").slice(0, 10)
+                  }
+                  disabled={readonly || !row?.selected}
+                  onChange={event =>
+                    patch(member.id, { actualInboundDate: event.target.value })
+                  }
+                />
+              </td>
+              <td>
+                <input
+                  className="crm-input"
+                  aria-label={`到货仓位 ${member.slipNo}`}
+                  value={row?.location ?? member.location ?? ""}
+                  disabled={readonly || !row?.selected}
+                  onChange={event =>
+                    patch(member.id, { location: event.target.value })
+                  }
+                />
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}

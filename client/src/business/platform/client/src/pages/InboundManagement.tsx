@@ -5,6 +5,8 @@ import {
   uppercasePartNumber,
   type InboundPhoto,
 } from "../lib/inboundOrderEditorModel";
+import { documentMembers, documentMemberIds, documentHasNew, documentHasSales, documentStatusLabel, documentSuppliers, presentInboundDocument } from "../lib/inboundLogicalDocument";
+import { InboundLogicalDocumentMembers, InboundReceiveMembers, type ReceiveMemberDraft } from "../components/inbound/InboundLogicalDocumentMembers";
 import { inboundPackageFormValues } from "../lib/inboundPackagePricing";
 import { InboundOrderEditor } from "../components/inbound/InboundOrderEditor";
 import {
@@ -14,6 +16,7 @@ import {
   __i2_money,
 } from "../lib/inboundOrderMoney";
 import "./InboundManagement.v2.css";
+import * as React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import PlatformLayout from "../../../../BusinessContentFrame";
 import {
@@ -170,6 +173,19 @@ type InboundRow = {
   paymentPercentage: number | null;
   linkedSalesOrderCount?: number;
   createdAt: Date;
+  revision?: number;
+  documentKey?: string;
+  items?: InboundRow[];
+  documentStatus?: "in_transit" | "partial" | "received" | "cancelled";
+  documentItemCount?: number;
+  documentTotalQty?: number;
+  documentCostTotal?: string | null;
+  documentPayableAmount?: string | null;
+  documentPaidAmount?: string;
+  documentOutstandingAmount?: string | null;
+  documentPaymentCategory?: InboundPaymentCategory;
+  documentRevision?: string;
+  costs?: any[];
 };
 type InboundCancelScope = { ids: number[] } | { bulkBatchId: number };
 type InboundCancelPreview = {
@@ -299,6 +315,10 @@ export default function InboundManagement() {
     actualQty: "",
     location: "",
   });
+  const [receiveMembers, setReceiveMembers] = useState<ReceiveMemberDraft[]>([]);
+  const [expandedDocuments, setExpandedDocuments] = useState<Set<number>>(new Set());
+  const [documentPaymentData, setDocumentPaymentData] = useState<any>(null);
+  const [documentPaymentLoading, setDocumentPaymentLoading] = useState(false);
   const [receiveRequestId, setReceiveRequestId] = useState(newRequestId());
   const [createRequestId, setCreateRequestId] = useState(newRequestId());
   const [cancelRow, setCancelRow] = useState<InboundRow | null>(null);
@@ -318,6 +338,8 @@ export default function InboundManagement() {
     paymentDate: todayLocal(),
     note: "",
   });
+  const paymentOpenGeneration = useRef(0);
+  const closePayment = () => { paymentOpenGeneration.current++; setPaymentRow(null); setDocumentPaymentData(null); };
   const [paymentRequestId, setPaymentRequestId] = useState(newRequestId());
   const [voidPaymentEntry, setVoidPaymentEntry] = useState<{
     id: number;
@@ -427,8 +449,8 @@ export default function InboundManagement() {
       if (value) next[key] = value;
     return Object.keys(next).length ? (next as any) : undefined;
   }, [filters]);
-  const allRowsQuery = trpc.inbound.list.useQuery({ status: "all" });
-  const listQuery = trpc.inbound.list.useQuery(queryInput);
+  const allRowsQuery = inboundApi.listDocuments.useQuery({ status: "all" });
+  const listQuery = inboundApi.listDocuments.useQuery(queryInput);
   const { data: rows = [], isLoading, refetch } = listQuery;
   const { data: overview } = inboundApi.overview.useQuery() as {
     data?: {
@@ -541,7 +563,7 @@ export default function InboundManagement() {
       payableCents > paidCents ? payableCents - paidCents : BigInt(0),
     );
   }, [initialPaidPreview, payablePreview]);
-  const list = rows as unknown as InboundRow[];
+  const list = useMemo(() => (rows as any[]).map(presentInboundDocument) as InboundRow[], [rows]);
   const filteredPaidSummary = useMemo(() => {
     let totalCents = BigInt(0);
     let inTransitCents = BigInt(0);
@@ -568,10 +590,11 @@ export default function InboundManagement() {
   useEffect(() => {
     const slip = readUrlSlipNo();
     if (!slip || autoOpenedSlipRef.current === slip || !list.length) return;
-    const matched = list.find((row) => row.slipNo === slip);
+    const matched = list.find((row) => documentMembers(row).some(member => member.slipNo === slip));
     if (matched) {
       autoOpenedSlipRef.current = slip;
-      setDetailRow(matched);
+      const member = documentMembers(matched).find(item => item.slipNo === slip)!;
+      void openDetail({ ...matched, id: member.id });
     }
   }, [list]);
   // Never inspect the returned full array, hidden pages, preview rows or bulk proof rows.
@@ -582,10 +605,11 @@ export default function InboundManagement() {
     !listQuery.isError &&
     !listQuery.isFetching &&
     !listQuery.isPlaceholderData;
+  const editorNotifications = useAdminNewInformationContextRows({ module: "inbound", scope: String(merchantId), listReady: Boolean(activeInboundIdentity && companyScope.ready && formOpen && editingRow), refs: activeInboundIdentity && companyScope.ready && formOpen && editingRow ? documentMemberIds(editingRow).map(id => `inbound:${id}`) : [] });
   const newInformationRows = useAdminNewInformationContextRows({
     module: "inbound",
     refs: notificationListReady
-      ? pageRows.map((row) => `inbound:${row.id}`)
+      ? pageRows.flatMap((row) => documentMemberIds(row).map(id => `inbound:${id}`))
       : [],
     scope: String(merchantId),
     listReady: notificationListReady,
@@ -593,8 +617,8 @@ export default function InboundManagement() {
   // Preserve the original filtered page membership/pagination; only stable-sort this page.
   const displayedPageRows = [...pageRows].sort(
     (a, b) =>
-      Number(newInformationRows.getRow(`inbound:${b.id}`).isNew) -
-      Number(newInformationRows.getRow(`inbound:${a.id}`).isNew),
+      Number(documentHasNew(b, newInformationRows.getRow)) -
+      Number(documentHasNew(a, newInformationRows.getRow)),
   );
 
   const createMutation = trpc.inbound.create.useMutation({
@@ -657,19 +681,15 @@ export default function InboundManagement() {
     },
     [],
   );
-  const receiveMutation = trpc.inbound.receive.useMutation({
-    onSuccess: (result) => {
-      toast.success(
-        result.alreadyReceived
-          ? "该单已完成入库，未重复增加库存"
-          : `入库单 ${result.slipNo} 已完成入库`,
-      );
+  const receiveMutation = inboundApi.receiveDocument.useMutation({
+    onSuccess: (result: any) => {
+      toast.success(result.replayed ? "本次到货已处理，未重复增加库存" : `本次到货已确认：${result.document?.documentStatus === "partial" ? "部分入库" : "已入库"}`);
       setReceiveRow(null);
       setDetailRow(null);
       refetch();
       void inboundUtils.overview.invalidate();
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error: { message: string }) => toast.error(error.message),
   });
   const cancelMutation = trpc.inbound.cancel.useMutation({
     onSuccess: (result) => {
@@ -702,6 +722,9 @@ export default function InboundManagement() {
       setBatchCancelReason("");
       setBatchRefundConfirmed(false);
       setSelectedIds(new Set());
+      setDetailRow(null);
+      setFormOpen(false);
+      setEditingRow(null);
       await refetch();
       void inboundUtils.overview.invalidate();
     },
@@ -716,7 +739,7 @@ export default function InboundManagement() {
   const refreshPaymentViews = async () => {
     await Promise.all([
       refetch(),
-      paymentRow ? refetchPaymentHistory() : Promise.resolve(),
+      paymentRow ? loadDocumentPayments(paymentRow) : Promise.resolve(),
       inboundUtils.overview.invalidate(),
     ]);
   };
@@ -727,7 +750,7 @@ export default function InboundManagement() {
     },
     onError: (error: { message: string }) => toast.error(error.message),
   });
-  const recordPaymentMutation = inboundApi.recordPayment.useMutation({
+  const recordPaymentMutation = inboundApi.recordDocumentPayment.useMutation({
     onSuccess: async (result: { replayed: boolean }) => {
       toast.success(
         result.replayed ? "该笔付款已登记，未重复入账" : "付款已登记",
@@ -925,6 +948,19 @@ export default function InboundManagement() {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [formOpen, bulkDirty]);
+  const loadCompleteDocument = async (row: InboundRow) => {
+    if (!liveInboundIdentity.current || businessStorageScope() !== storageScope) throw new Error("业务身份尚未核验，请稍后重试");
+    const result = await inboundUtils.getDocument.fetch({ id: row.id }, { staleTime: 0 });
+    if (!liveInboundIdentity.current || businessStorageScope() !== storageScope) throw new Error("业务身份已变化，请重新打开单据");
+    return presentInboundDocument(result) as InboundRow;
+  };
+  const openDetail = async (row: InboundRow) => {
+    const ticket = ++editOpenGeneration.current;
+    try {
+      const document = await loadCompleteDocument(row);
+      if (ticket === editOpenGeneration.current) setDetailRow(document);
+    } catch (error) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "完整入库单读取失败"); }
+  };
   const openEdit = async (row: InboundRow) => {
     if (!activeInboundIdentity)
       return toast.error("业务身份尚未核验，请稍后重试");
@@ -932,6 +968,7 @@ export default function InboundManagement() {
     let photos: InboundPhoto[] = [];
     let documents: AuthorizedInboundDocument[] = [];
     try {
+      row = await loadCompleteDocument(row);
       [photos, documents] = await Promise.all([
         inboundUtils.photos.fetch({ id: row.id }),
         row.status === "cancelled"
@@ -1026,30 +1063,44 @@ export default function InboundManagement() {
       if (photoInputRef.current) photoInputRef.current.value = "";
     }
   };
-  const openReceive = (row: InboundRow) => {
-    setReceiveRow(row);
-    setReceiveRequestId(newRequestId());
-    setReceiveForm({
-      actualInboundDate: todayLocal(),
-      actualQty: String(row.qty),
-      location: row.location || "",
-    });
+  const openReceive = async (row: InboundRow) => {
+    try {
+      const document = await loadCompleteDocument(row);
+      setReceiveRow(document);
+      setReceiveRequestId(newRequestId());
+      setReceiveMembers(documentMembers(document).filter(member => member.status === "in_transit").map(member => ({
+        id: member.id, selected: true, actualInboundDate: todayLocal(), actualQty: String(member.qty), location: member.location || "",
+      })));
+    } catch (error) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "读取失败"); }
   };
-  const openPayment = (row: InboundRow) => {
-    setPaymentRow(row);
-    setPaymentForm({
-      amount:
-        row.outstandingAmount != null &&
-        inboundMoneyCents(row.outstandingAmount) > BigInt(0)
-          ? row.outstandingAmount
-          : "",
-      paymentDate: todayLocal(),
-      note: "",
-    });
-    setPaymentRequestId(newRequestId());
+  const loadDocumentPayments = async (row: InboundRow, ticket = paymentOpenGeneration.current) => {
+    setDocumentPaymentLoading(true);
+    try {
+      const document = await loadCompleteDocument(row);
+      const histories = await Promise.all(documentMembers(document).map(member => inboundUtils.paymentHistory.fetch({ id: member.id }, { staleTime: 0 })));
+      if (ticket !== paymentOpenGeneration.current || !liveInboundIdentity.current || businessStorageScope() !== storageScope) return;
+      setPaymentRow(document);
+      setDocumentPaymentData({ order: document, entries: histories.flatMap((history: any, index) => (history?.entries || []).map((entry: any) => ({ ...entry, inboundOrderId: documentMembers(document)[index].id, slipNo: documentMembers(document)[index].slipNo, supplierName: documentMembers(document)[index].supplierName }))) });
+    } catch (error) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "付款记录读取失败"); }
+    finally { if (ticket === paymentOpenGeneration.current) setDocumentPaymentLoading(false); }
+  };
+  const openPayment = async (row: InboundRow) => {
+    if (!activeInboundIdentity) return toast.error("业务身份尚未核验，请稍后重试");
+    const ticket = ++paymentOpenGeneration.current;
+    setDocumentPaymentData(null);
+    try {
+      const document = await loadCompleteDocument(row);
+      if (ticket !== paymentOpenGeneration.current) return;
+      setPaymentRow(document);
+      setPaymentForm({ amount: document.outstandingAmount != null && inboundMoneyCents(document.outstandingAmount) > 0n ? document.outstandingAmount : "", paymentDate: todayLocal(), note: "" });
+      setPaymentRequestId(newRequestId());
+      await loadDocumentPayments(document, ticket);
+    } catch (error) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "读取失败"); }
   };
   const submitPayment = () => {
-    if (!paymentRow) return;
+    if (!paymentRow || recordPaymentMutation.isPending || documentPaymentLoading) return;
+    if (!activeInboundIdentity || businessStorageScope() !== storageScope) return toast.error("业务身份尚未核验，请稍后重试");
+    if (documentSuppliers(paymentRow).length > 1) return toast.error("本单包含不同供应商，请按各RK的供应商分别登记付款，不能混付");
     let amount: string;
     try {
       amount = normalizeInboundMoney(paymentForm.amount);
@@ -1063,6 +1114,7 @@ export default function InboundManagement() {
       return toast.error("付款日期不能晚于今天");
     recordPaymentMutation.mutate({
       id: paymentRow.id,
+      expectedRevision: paymentRow.documentRevision,
       requestId: paymentRequestId,
       amount,
       paymentDate: paymentForm.paymentDate,
@@ -1278,38 +1330,21 @@ export default function InboundManagement() {
     } as any);
   };
   const submitReceive = () => {
-    if (!receiveRow) return;
-    const actualQty = Number(receiveForm.actualQty);
-    if (
-      !Number.isInteger(actualQty) ||
-      actualQty <= 0 ||
-      actualQty > MAX_INBOUND_QTY
-    )
-      return toast.error("数量须为1–999,999,999的整数");
-    if (!receiveForm.actualInboundDate) return toast.error("请选择入库日期");
-    if (!receiveForm.location.trim()) return toast.error("请输入仓位");
-    receiveMutation.mutate({
-      id: receiveRow.id,
-      clientRequestId: receiveRequestId,
-      actualInboundDate: receiveForm.actualInboundDate,
-      actualQty,
-      location: receiveForm.location.trim(),
+    if (!receiveRow || receiveMutation.isPending) return;
+    if (!activeInboundIdentity || businessStorageScope() !== storageScope) return toast.error("业务身份尚未核验，请稍后重试");
+    const selected = receiveMembers.filter(member => member.selected);
+    if (!selected.length) return toast.error("请选择本次到货的在途物料");
+    for (const member of selected) {
+      if (!/^\d+$/.test(member.actualQty) || Number(member.actualQty) < 1 || Number(member.actualQty) > MAX_INBOUND_QTY) return toast.error("实到数量须为1–999,999,999的整数");
+      if (!member.actualInboundDate || !member.location.trim()) return toast.error("每行到货物料必须填写日期及仓位");
+    }
+    receiveMutation.mutate({ id: receiveRow.id, expectedRevision: receiveRow.documentRevision, clientRequestId: receiveRequestId,
+      rows: selected.map(({ id, actualQty, actualInboundDate, location }) => ({ id, actualQty: Number(actualQty), actualInboundDate, location: location.trim() })),
     });
   };
   const requestCancel = async (row: InboundRow) => {
-    try {
-      const preview = (await inboundUtils.cancelPreview.fetch({
-        ids: [row.id],
-      })) as InboundCancelPreview;
-      const current = preview.rows[0];
-      if (!current) return toast.error("该单已作废");
-      setCancelRow({ ...row, paidAmount: current.paidAmount });
-      setCancelReason("");
-      setCancelRefundConfirmed(false);
-      setCancelPaymentFingerprint(preview.paymentFingerprint);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "预检失败");
-    }
+    try { const document = await loadCompleteDocument(row); await requestBatchCancel({ ids: documentMemberIds(document) }); }
+    catch (error) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "预检失败"); }
   };
   const submitCancel = () => {
     if (!cancelRow) return;
@@ -1367,7 +1402,7 @@ export default function InboundManagement() {
       return next;
     });
   const doPrint = (selected: InboundRow[]) => {
-    const received = selected.filter((row) => row.status === "received");
+    const received = selected.flatMap(documentMembers).filter((row) => row.status === "received");
     if (!received.length) return toast.error("只有已入库单可以打印验收单");
     setPrintRows(received);
     setTimeout(() => window.print(), 150);
@@ -1406,7 +1441,8 @@ export default function InboundManagement() {
   };
   const documentsOnlyEdit = Boolean(editingRow && documentDraft.documentsOnly);
   const immutableEdit = editingRow?.status === "received";
-  const currentPaymentOrder = paymentData?.order ?? paymentRow;
+  const currentPaymentOrder = (documentPaymentData?.order ?? paymentRow) as InboundRow | null;
+  const currentPaymentEntries = documentPaymentData?.entries ?? paymentData?.entries ?? [];
   const cancelHasPayment = Boolean(
     cancelRow && inboundMoneyCents(cancelRow.paidAmount || "0") > BigInt(0),
   );
@@ -1504,8 +1540,7 @@ export default function InboundManagement() {
                               status === "all"
                                 ? true
                                 : status === "sold"
-                                  ? row.status !== "cancelled" &&
-                                    Number(row.linkedSalesOrderCount || 0) > 0
+                                  ? documentHasSales(row)
                                   : row.status === status,
                             ).length
                           : "")}
@@ -1749,7 +1784,7 @@ export default function InboundManagement() {
               className="h-8 border-red-200 bg-white text-xs text-[#B42318] hover:bg-red-50 hover:text-[#B42318]"
               disabled={selectedIds.size === 0 || batchCancelLoading}
               onClick={() => {
-                void requestBatchCancel({ ids: Array.from(selectedIds) });
+                void requestBatchCancel({ ids: list.filter(row => selectedIds.has(row.id)).flatMap(documentMemberIds) });
               }}
             >
               {batchCancelLoading ? "预检中…" : "批量作废"}
@@ -1845,8 +1880,8 @@ export default function InboundManagement() {
                 </thead>
                 <tbody>
                   {displayedPageRows.map((row) => (
-                    <tr
-                      key={row.id}
+                    <React.Fragment key={row.documentKey || row.id}><tr
+                      key={row.documentKey || row.id}
                       ref={newInformationRows.getRow(`inbound:${row.id}`).ref}
                       tabIndex={0}
                       aria-label={`查看入库单 ${row.slipNo}`}
@@ -1868,7 +1903,7 @@ export default function InboundManagement() {
                           return;
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault();
-                          setDetailRow(row);
+                          void openDetail(row);
                         }
                       }}
                     >
@@ -1887,13 +1922,13 @@ export default function InboundManagement() {
                       >
                         <button
                           className="crm-link truncate font-medium"
-                          onClick={() => setDetailRow(row)}
+                          onClick={() => void openDetail(row)}
                         >
                           {row.slipNo}
                         </button>
                         <AdminNewInformationRowBadge
                           isNew={
-                            newInformationRows.getRow(`inbound:${row.id}`).isNew
+                            documentHasNew(row, newInformationRows.getRow)
                           }
                         />
                         <div className="mt-0.5 text-[11px] text-muted-foreground">
@@ -1906,8 +1941,9 @@ export default function InboundManagement() {
                           className="truncate font-semibold text-slate-800"
                           title={row.partNumber}
                         >
-                          {row.partNumber}
+                          {documentMembers(row).length > 1 ? `多物料 ${row.documentItemCount ?? documentMembers(row).length} 种` : row.partNumber}
                         </div>
+                        {documentMembers(row).length > 1 && <button className="crm-link" aria-label={`展开物料 ${row.slipNo}`} onClick={() => setExpandedDocuments(previous => { const next = new Set(previous); next.has(row.id) ? next.delete(row.id) : next.add(row.id); return next; })}>{expandedDocuments.has(row.id) ? "收起完整明细" : "展开完整明细"}</button>}
                         <div
                           className="mt-0.5 truncate text-[11px] text-muted-foreground"
                           title={row.brand || ""}
@@ -1922,10 +1958,10 @@ export default function InboundManagement() {
                       </td>
                       <td className="inbound-numeric">
                         <div className="font-medium tabular-nums text-slate-800">
-                          {fmtQty(Number(row.actualQty ?? row.qty))}
+                          {fmtQty(Number(row.documentTotalQty ?? row.actualQty ?? row.qty))}
                         </div>
                         <div className="mt-0.5 text-[11px] text-muted-foreground">
-                          {row.priceMissing ? (
+                          {row.packagePoolId != null ? "整单打包价" : row.priceMissing ? (
                             <span className="text-amber-700">未录价格</span>
                           ) : row.unitCostTaxIncluded == null ? (
                             "—"
@@ -1938,6 +1974,7 @@ export default function InboundManagement() {
                       </td>
                       <td className="inbound-numeric">
                         {(() => {
+                          if (row.documentKey) return <div><div className="font-semibold">{row.documentCostTotal == null ? "—" : "¥" + __i2_fmt(row.documentCostTotal)}</div>{row.costs?.length ? <small>含费用 {__i2_money(row.costs.reduce((sum: bigint, cost: any) => sum + (__i2_scaled(cost.amount, 2) ?? 0n), 0n))}</small> : null}</div>;
                           if (row.priceMissing) return "—";
                           const unitScaled =
                             row.unitCostTaxIncluded != null
@@ -1983,7 +2020,7 @@ export default function InboundManagement() {
                             ●
                           </span>
                           <span className="font-medium text-slate-700">
-                            {statusMeta[row.status].label}
+                            {documentStatusLabel(row)}
                           </span>
                         </div>
                       </td>
@@ -2005,6 +2042,7 @@ export default function InboundManagement() {
                               已付 {row.paymentPercentage}%
                             </div>
                           )}
+                        <div className="text-[11px]">应付 {row.payableAmount == null ? "—" : "¥" + __i2_fmt(row.payableAmount)} · 已付 ¥{__i2_fmt(row.paidAmount || "0")} · 未付 {row.outstandingAmount == null ? "—" : "¥" + __i2_fmt(row.outstandingAmount)}</div>
                       </td>
                       <td>
                         <div
@@ -2043,6 +2081,8 @@ export default function InboundManagement() {
                         </button>
                       </td>
                     </tr>
+                    {expandedDocuments.has(row.id) && <tr><td colSpan={batchMode ? 10 : 9}><InboundLogicalDocumentMembers document={row} scope={merchantId} enabled={notificationListReady} /></td></tr>}
+                    </React.Fragment>
                   ))}
                 </tbody>
               </table>
@@ -2098,7 +2138,7 @@ export default function InboundManagement() {
                 role="menuitem"
                 className="erp-menu-item"
                 onClick={() => {
-                  setDetailRow(actionMenu.row);
+                  void openDetail(actionMenu.row);
                   setActionMenu(null);
                 }}
               >
@@ -2231,6 +2271,8 @@ export default function InboundManagement() {
             form={form}
             setForm={setForm}
             row={editingRow}
+            notificationScope={String(merchantId)}
+            notifications={editorNotifications}
             draft={documentDraft}
             buyerScope={buyerScope}
             buyerError={buyerError}
@@ -2306,7 +2348,7 @@ export default function InboundManagement() {
         {receiveRow && (
           <Modal
             onClose={() => setReceiveRow(null)}
-            width="520px"
+            width="900px"
             label="确认入库"
           >
             <h3 className="text-[18px] font-semibold">确认入库</h3>
@@ -2314,50 +2356,8 @@ export default function InboundManagement() {
               {receiveRow.slipNo} · {receiveRow.partNumber} · 计划{" "}
               {fmtQty(receiveRow.qty)} 件
             </p>
-            <div className="space-y-4">
-              <Field label="入库日期" required>
-                <input
-                  type="date"
-                  className="crm-input w-full"
-                  value={receiveForm.actualInboundDate}
-                  onChange={(event) =>
-                    setReceiveForm((value) => ({
-                      ...value,
-                      actualInboundDate: event.target.value,
-                    }))
-                  }
-                />
-              </Field>
-              <Field label="入库数量" required>
-                <input
-                  type="number"
-                  min={1}
-                  max={MAX_INBOUND_QTY}
-                  step={1}
-                  className="crm-input w-full"
-                  value={receiveForm.actualQty}
-                  onChange={(event) =>
-                    setReceiveForm((value) => ({
-                      ...value,
-                      actualQty: event.target.value,
-                    }))
-                  }
-                />
-              </Field>
-              <Field label="仓位" required>
-                <input
-                  className="crm-input w-full"
-                  placeholder="如：A区-03-12"
-                  value={receiveForm.location}
-                  onChange={(event) =>
-                    setReceiveForm((value) => ({
-                      ...value,
-                      location: event.target.value,
-                    }))
-                  }
-                />
-              </Field>
-            </div>
+            <p className="text-xs">勾选本次到货成员；各行填写独立实到数量及仓位。未选择物料继续在途，已入库成员只读。</p>
+            <InboundReceiveMembers document={receiveRow} rows={receiveMembers} setRows={setReceiveMembers} disabled={receiveMutation.isPending || !activeInboundIdentity} />
             <div className="flex justify-end gap-2.5 mt-6">
               <button className="crm-btn" onClick={() => setReceiveRow(null)}>
                 取消
@@ -2512,7 +2512,7 @@ export default function InboundManagement() {
 
         {paymentRow && currentPaymentOrder && (
           <Modal
-            onClose={() => setPaymentRow(null)}
+            onClose={closePayment}
             width="720px"
             label="采购付款"
           >
@@ -2530,7 +2530,7 @@ export default function InboundManagement() {
                 {paymentMeta[currentPaymentOrder.paymentCategory].label}
               </span>
             </div>
-            {paymentHistoryLoading ? (
+            {documentPaymentLoading || paymentHistoryLoading ? (
               <div className="py-10 text-center text-[13px] text-[#8A94A3]">
                 付款记录加载中…
               </div>
@@ -2538,7 +2538,7 @@ export default function InboundManagement() {
               <>
                 <div className="mt-5 grid grid-cols-3 gap-3">
                   <div className="rounded-lg border border-[#E3E8EF] p-3">
-                    <div className="text-[12px] text-[#8A94A3]">采购货款</div>
+                    <div className="text-[12px] text-[#8A94A3]">整单应付（含供应商费用）</div>
                     <div className="inbound-payment-total mt-1 text-[15px] font-semibold tabular-nums">
                       {currentPaymentOrder.payableAmount != null
                         ? `¥${formatInboundMoney(currentPaymentOrder.payableAmount)}`
@@ -2563,7 +2563,8 @@ export default function InboundManagement() {
                     </div>
                   </div>
                 </div>
-                {!currentPaymentOrder.paymentTracked && (
+                {documentSuppliers(currentPaymentOrder).length > 1 && <div role="alert" className="mt-4 text-amber-700">本单包含不同供应商：{documentSuppliers(currentPaymentOrder).join("、")}。禁止混付；请按下方RK归属分别处理付款，不合并债务。</div>}
+                {!currentPaymentOrder.paymentTracked && documentMembers(currentPaymentOrder).length === 1 && (
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#F1D6A8] bg-[#FFF9EF] px-4 py-3 text-[12px] text-[#8A4B08]">
                     <span>
                       这是历史单据，平台没有可靠付款资料，暂不推断为未付款。
@@ -2584,7 +2585,7 @@ export default function InboundManagement() {
                   </div>
                 )}
                 {currentPaymentOrder.status !== "cancelled" &&
-                  currentPaymentOrder.payableAmount != null &&
+                  documentSuppliers(currentPaymentOrder).length === 1 && currentPaymentOrder.payableAmount != null &&
                   inboundMoneyCents(
                     currentPaymentOrder.outstandingAmount || "0",
                   ) > BigInt(0) && (
@@ -2659,7 +2660,7 @@ export default function InboundManagement() {
                       <div className="mt-3 flex justify-end">
                         <button
                           className="crm-btn crm-btn-primary"
-                          disabled={recordPaymentMutation.isPending}
+                          disabled={recordPaymentMutation.isPending || documentPaymentLoading || !activeInboundIdentity}
                           onClick={submitPayment}
                         >
                           {recordPaymentMutation.isPending
@@ -2684,7 +2685,7 @@ export default function InboundManagement() {
                         </tr>
                       </thead>
                       <tbody>
-                        {!paymentData?.entries?.length ? (
+                        {!currentPaymentEntries.length ? (
                           <tr>
                             <td
                               colSpan={6}
@@ -2694,7 +2695,7 @@ export default function InboundManagement() {
                             </td>
                           </tr>
                         ) : (
-                          paymentData.entries.map((entry) => {
+                          currentPaymentEntries.map((entry: any) => {
                             const refunded =
                               entry.voidReason?.startsWith("线下退款：");
                             return (
@@ -2702,7 +2703,7 @@ export default function InboundManagement() {
                                 key={entry.id}
                                 className={entry.voidedAt ? "opacity-55" : ""}
                               >
-                                <td>{fmtDate(entry.paymentDate)}</td>
+                                <td>{fmtDate(entry.paymentDate)}<small className="block">{entry.slipNo} · {entry.supplierName}</small></td>
                                 <td className="inbound-numeric tabular-nums">
                                   ¥{formatInboundMoney(entry.amount)}
                                 </td>
@@ -2755,7 +2756,7 @@ export default function InboundManagement() {
               </>
             )}
             <div className="mt-5 flex justify-end">
-              <button className="crm-btn" onClick={() => setPaymentRow(null)}>
+              <button className="crm-btn" onClick={closePayment}>
                 关闭
               </button>
             </div>
@@ -2810,7 +2811,7 @@ export default function InboundManagement() {
               <span
                 className={`rounded px-2 py-1 text-[12px] ${statusMeta[detailRow.status].className}`}
               >
-                {statusMeta[detailRow.status].label}
+                {documentStatusLabel(detailRow)}
               </span>
             </div>
             <table className="crm-detail-table mt-4">
@@ -2879,6 +2880,8 @@ export default function InboundManagement() {
                 )}
               </tbody>
             </table>
+            {detailRow.documentKey && <><p className="mt-3">{detailRow.documentItemCount} 种物料 · 合计 {detailRow.documentTotalQty} 件 · 采购总成本 {detailRow.documentCostTotal == null ? "—" : "¥" + __i2_fmt(detailRow.documentCostTotal)}</p><InboundLogicalDocumentMembers document={detailRow} scope={merchantId} storageScope={`${storageScope}:${contextVerification.authorizationVersion}`} enabled={activeInboundIdentity} isCurrentScope={() => businessStorageScope() === storageScope} utils={inboundUtils} onAuthorizationError={onAuthorizationError} /></>}
+            {documentMembers(detailRow).slice(1).map(member => <InboundLogicalDocumentMembers key={member.id} document={member} scope={merchantId} storageScope={`${storageScope}:${contextVerification.authorizationVersion}`} enabled={activeInboundIdentity} isCurrentScope={() => businessStorageScope() === storageScope} utils={inboundUtils} onAuthorizationError={onAuthorizationError} attachments />)}
             <InboundDocumentDetails
               key={`${storageScope}:${detailRow.id}`}
               id={detailRow.id}
@@ -3082,6 +3085,7 @@ function includedUnitCost(row: InboundRow) {
     : null;
 }
 function InboundPricingRows({ row }: { row: InboundRow }) {
+  if (row.packagePoolId != null) return <><tr><td className="label-cell">整单打包货款</td><td>{row.packageTotalCostTaxIncluded == null ? "—" : "¥" + __i2_fmt(row.packageTotalCostTaxIncluded)}</td><td className="label-cell">采购总成本（含费用）</td><td>{row.documentCostTotal == null ? "—" : "¥" + __i2_fmt(row.documentCostTotal)}</td></tr><tr><td className="label-cell">整单应付</td><td>{row.documentPayableAmount == null ? "—" : "¥" + __i2_fmt(row.documentPayableAmount)}</td><td className="label-cell">计价方式</td><td>整单打包价，不按物料重复计价</td></tr></>;
   if (row.unitCost == null)
     return (
       <tr>

@@ -206,6 +206,11 @@ export const BUSINESS_METHOD_CAPABILITIES = [
   { method: "inbound.saveDocuments", module: "inventory", mode: "write" },
   { method: "inbound.companyStockReconciliationCandidates", module: "inventory", mode: "read" },
   { method: "inbound.reconcileCompanyStock", module: "inventory", mode: "write" },
+  { method: "inbound.listDocuments", module: "inventory", mode: "read" },
+  { method: "inbound.getDocument", module: "inventory", mode: "read" },
+  { method: "inbound.updateDocument", module: "inventory", mode: "write" },
+  { method: "inbound.receiveDocument", module: "inventory", mode: "write" },
+  { method: "inbound.recordDocumentPayment", module: "inventory", mode: "write" },
   { method: "inbound.*", module: "inventory", mode: "write" },
   { method: "customer.starContext", module: "customers", mode: "read" },
   { method: "customer.starState", module: "customers", mode: "read" },
@@ -1006,6 +1011,11 @@ const importInventoryBusinessRouter = router({
 });
 
 const inboundBusinessRouter = router({
+  listDocuments: businessQuery("inbound.listDocuments", "inventory"),
+  getDocument: businessQuery("inbound.getDocument", "inventory"),
+  updateDocument: businessMutation("inbound.updateDocument", "inventory"),
+  receiveDocument: businessMutation("inbound.receiveDocument", "inventory"),
+  recordDocumentPayment: businessMutation("inbound.recordDocumentPayment", "inventory"),
   updatePackageTotal: businessMutation("inbound.updatePackageTotal", "inventory"),
   revise: businessMutation("inbound.revise", "inventory"),
   costs: businessQuery("inbound.costs", "inventory"),

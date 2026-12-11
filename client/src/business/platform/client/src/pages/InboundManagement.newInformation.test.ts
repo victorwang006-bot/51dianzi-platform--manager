@@ -30,7 +30,7 @@ vi.mock("../../../../../lib/adminNewInformation", async importOriginal => ({
 vi.mock("wouter", () => ({ useLocation: () => [runtime.location, vi.fn()] }));
 vi.mock("../../../../api/business-trpc", () => {
   const query = (name: string) => ({
-    useQuery: () => name === "list"
+    useQuery: () => name === "listDocuments"
       ? { data: runtime.rows, isLoading: false, refetch: vi.fn(), ...runtime.query }
       : { data: undefined, isFetching: false, isLoading: false, isError: false },
     useMutation: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),

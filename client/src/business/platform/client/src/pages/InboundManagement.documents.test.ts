@@ -14,10 +14,10 @@ vi.mock("wouter", () => ({ useLocation: () => [runtime.location, vi.fn()] }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock("../../../../api/business-trpc", () => {
   const query = (name: string) => ({
-    useQuery: () => ({ data: name === "list" ? runtime.rows : name === "procurementBuyers" ? runtime.buyers : name === "photos" ? [] : name === "costs" ? {order: {revision: 0, costTotal: "6.78"}, costs: []} : name === "history" ? {events: []} : undefined, isLoading: false, isFetching: false, isError: false, isSuccess: true, refetch: vi.fn() }),
+    useQuery: () => ({ data: name === "listDocuments" ? runtime.rows : name === "procurementBuyers" ? runtime.buyers : name === "photos" ? [] : name === "costs" ? {order: {revision: 0, costTotal: "6.78"}, costs: []} : name === "history" ? {events: []} : undefined, isLoading: false, isFetching: false, isError: false, isSuccess: true, refetch: vi.fn() }),
     useMutation: () => ({ mutate: runtime.mutations[name] ??= vi.fn(), mutateAsync: name === "uploadDocument" ? runtime.upload : (runtime.mutations[name] ??= vi.fn()), isPending: false }),
     invalidate: vi.fn(), cancel: vi.fn(),
-    fetch: name === "photos" ? runtime.photoRead : name === "documents" ? runtime.documentsRead : name === "documentAccess" ? runtime.access : vi.fn(),
+    fetch: name === "getDocument" ? vi.fn(async ({ id }) => runtime.rows.find(row => row.id === id)) : name === "photos" ? runtime.photoRead : name === "documents" ? runtime.documentsRead : name === "documentAccess" ? runtime.access : vi.fn(),
   });
   const domain = new Proxy({}, { get: (_target, name: string) => query(name) });
   const utils = new Proxy({}, { get: () => domain });
@@ -65,7 +65,7 @@ describe("actual inbound documents UI, synthetic provider/transport only", () =>
     await openCreate(); await validCreate(); await choose("合同", "contract.pdf", "application/pdf"); await choose("银行付款水单", "receipt.png", "image/png"); await click("保存为在途", form());
     const payload = runtime.mutations.create.mock.calls[0][0]; expect(payload.clientRequestId).toBe(runtime.upload.mock.calls[0][0].clientRequestId); expect(payload.clientRequestId).toBe(runtime.upload.mock.calls[1][0].clientRequestId);
     expect(payload.documents.map((item: any) => item.kind)).toEqual(["contract", "bank_receipt"]); expect(payload.documents[0]).not.toHaveProperty("url"); expect(payload.photos).toEqual([]);
-    expect(payload.payment).toMatchObject({ mode: "unpaid", amount: undefined, paymentDate: undefined }); expect(runtime.mutations.recordPayment).not.toHaveBeenCalled();
+    expect(payload.payment).toMatchObject({ mode: "unpaid", amount: undefined, paymentDate: undefined }); expect(runtime.mutations.recordDocumentPayment).not.toHaveBeenCalled();
     expect(form().querySelectorAll('.i2-header')).toHaveLength(1);
   });
   it("optional attachments allow ordinary create, and a failed/unknown create retains its UUID", async () => {
@@ -114,7 +114,7 @@ describe("v2 server-authorized documents-only legacy edit", () => {
     await click("保存修改", form()); const payload = runtime.mutations.saveDocuments.mock.calls[0][0];
     expect(Object.keys(payload).sort()).toEqual(["documents", "id"]); expect(payload.id).toBe(1); expect(payload.documents).toHaveLength(3);
     payload.documents.forEach((ref: any) => expect(Object.keys(ref).sort()).toEqual(["key", "kind", "mimeType", "name", "size"]));
-    for (const name of ["update", "updateDetails", "create", "recordPayment", "receive"]) expect(runtime.mutations[name]).not.toHaveBeenCalled();
+    for (const name of ["update", "updateDetails", "create", "recordDocumentPayment", "receiveDocument"]) expect(runtime.mutations[name]).not.toHaveBeenCalled();
   });
   it("empty old list does not guess financial permission; successful new upload server flag enables metadata-only save", async () => {
     runtime.rows[0].status = "received"; runtime.rows[0].buyerUserId = null; runtime.documentsRead.mockResolvedValue([]);
