@@ -552,7 +552,7 @@ export default function OutboundManagement({ readOnly = false }: OutboundManagem
 
   return (
     <PlatformLayout>
-      <AdminPage className="erp-ui sales-order-page" aria-label="商城订单" data-testid="sales-order-inventory-style">
+      <AdminPage className="erp-ui sales-order-page" aria-label="商城订单" data-testid="sales-order-inventory-style" data-mall-orders-compact="true">
         <h1 className="sr-only">商城订单</h1>
         {readOnly && <p role="status" className="sales-order-readonly-note">当前为只读模式，不能收款、发货、取消或处理退款。</p>}
         <AdminFilterBar
@@ -579,6 +579,16 @@ export default function OutboundManagement({ readOnly = false }: OutboundManagem
             </button>
             <button type="button" className="sales-order-compact-button" onClick={applyFilters}><Search className="h-3.5 w-3.5" />筛选</button>
             <button type="button" className="sales-order-compact-button" disabled={!hasAnyFilterInput} onClick={resetFilters}>重置</button>
+            <button type="button" className="sales-order-compact-button ml-auto" disabled={exporting || isLoading || list.length === 0}
+              onClick={async () => {
+                const epoch = exportEpoch.current;
+                setExporting(true);
+                await exportToExcel(selectedIds.size > 0 ? list.filter(order => selectedIds.has(order.id)) : list, () => exportEpoch.current === epoch);
+                if (exportEpoch.current === epoch) setExporting(false);
+              }}>
+              <Download className="h-3.5 w-3.5" />
+              {exporting ? "导出中…" : selectedIds.size > 0 ? `导出选中（${list.filter(order => selectedIds.has(order.id)).length}）` : "导出筛选结果"}
+            </button>
           </div>
           {showMoreFilters && <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2" data-testid="sales-order-advanced-filters">
             <input
@@ -602,22 +612,12 @@ export default function OutboundManagement({ readOnly = false }: OutboundManagem
         </AdminFilterBar>
 
         <AdminDataPanel id="sales-order-panel" aria-label="商城订单列表" className="sales-order-table-card overflow-hidden">
-          <div className="sales-order-list-toolbar">
-            {listInformationFailed && <span role="alert">新信息确认失败，请重试。</span>}
+          {listInformationFailed && <p role="alert" className="sales-order-information-error">
+            新信息确认失败，请重试。
             <button type="button" className="sales-order-compact-button"
               disabled={!informationReady || newInformationRows.query.isFetching}
-              onClick={() => newInformationRows.retryDisplayed()}>重新核验新信息</button>
-            <button type="button" className="sales-order-compact-button ml-auto" disabled={exporting || isLoading || list.length === 0}
-              onClick={async () => {
-                const epoch = exportEpoch.current;
-                setExporting(true);
-                await exportToExcel(selectedIds.size > 0 ? list.filter(order => selectedIds.has(order.id)) : list, () => exportEpoch.current === epoch);
-                if (exportEpoch.current === epoch) setExporting(false);
-              }}>
-              <Download className="h-3.5 w-3.5" />
-              {exporting ? "导出中…" : selectedIds.size > 0 ? `导出选中（${list.filter(order => selectedIds.has(order.id)).length}）` : "导出筛选结果"}
-            </button>
-          </div>
+              onClick={() => newInformationRows.retryDisplayed()}>重试</button>
+          </p>}
           {sellerOrdersQuery.isError && <p role="alert">订单读取失败，请重试。<button type="button" className="sales-order-compact-button" onClick={() => sellerOrdersQuery.refetch()}>重新读取订单</button></p>}
           <div className="sales-order-table-viewport overflow-x-auto">
             <table className="crm-table sales-order-table min-w-[1040px] table-fixed">
@@ -696,10 +696,12 @@ export default function OutboundManagement({ readOnly = false }: OutboundManagem
             onClick={e => e.stopPropagation()}
           >
             <h3 id="outbound-detail-title" className="text-[18px] font-semibold text-[#222] mb-4">订单详情</h3>
-            {detailInformationFailed && <p role="alert">新信息确认失败，请重试。</p>}
-            <button type="button" className="sales-order-compact-button"
-              disabled={!informationReady || currentDetail !== detailRow || detailInformationRows.query.isFetching}
-              onClick={() => detailInformationRows.retryDisplayed()}>重新核验详情新信息</button>
+            {detailInformationFailed && <p role="alert" className="sales-order-information-error">
+              新信息确认失败，请重试。
+              <button type="button" className="sales-order-compact-button"
+                disabled={!informationReady || currentDetail !== detailRow || detailInformationRows.query.isFetching}
+                onClick={() => detailInformationRows.retryDisplayed()}>重试</button>
+            </p>}
             <table className="crm-detail-table">
               <tbody>
                 <tr>

@@ -266,12 +266,31 @@ describe("业务销售真实页面 + 原始新信息hook", () => {
 
 describe("商城出库真实UI + 原始新信息hook", () => {
   it("保留list可视确认order引用", async () => {
-    await render({ mode: "mall" }); expect(api.markDisplayed).not.toHaveBeenCalled(); await visible();
+    await render({ mode: "mall" }); expect(api.markDisplayed).not.toHaveBeenCalled();
+    expect(button("重试")).toBeUndefined(); expect(host.textContent).not.toContain("重新核验");
+    expect(host.querySelector(".sales-order-list-toolbar")).toBeNull();
+    expect(host.querySelector(".sales-order-information-error")).toBeNull();
+    await visible();
     expect(api.markDisplayed).toHaveBeenCalledWith({ receipts: ["native-receipt-1:order:21"] }, expect.anything());
+    expect(button("重试")).toBeUndefined();
+  });
+  it.each(["inspect", "markDisplayed"] as const)("商城list真实%s失败才在提示内提供重试，fresh receipt成功后移除", async failure => {
+    vi.mocked(api[failure]).mockRejectedValueOnce(new Error("unavailable"));
+    await render({ mode: "mall" }); await visible();
+    expect(host.querySelector('.sales-order-information-error[role="alert"]')?.textContent).toContain("新信息确认失败");
+    expect(button("重试").closest('[role="alert"]')).toBe(host.querySelector(".sales-order-information-error"));
+    expect(host.textContent).not.toContain("重新核验");
+    const attempts = vi.mocked(api[failure]).mock.calls.length;
+    await tick(1500); expect(vi.mocked(api[failure]).mock.calls.length).toBe(attempts);
+    receiptEpoch = 2; await click("重试"); await visible();
+    expect(api.markDisplayed).toHaveBeenLastCalledWith({ receipts: ["native-receipt-2:order:21"] }, expect.anything());
+    expect(host.querySelector(".sales-order-information-error")).toBeNull();
+    expect(button("重试")).toBeUndefined();
   });
   it("click不ack，成功可视详情独立确认并触发native summary失效", async () => {
     await render({ mode: "mall" }); await click("MALL-21");
     expect(host.querySelector('[aria-labelledby="outbound-detail-title"]')?.textContent).toContain("商城买家公司");
+    expect(button("重试")).toBeUndefined(); expect(host.textContent).not.toContain("重新核验");
     expect(api.markDisplayed).not.toHaveBeenCalled();
     // Observe only the actual detail: leave the native list offscreen/unobserved.
     await act(async () => Observer.all.filter(o => [...o.targets].some(el => el.getAttribute("aria-labelledby") === "outbound-detail-title")).forEach(o => o.fire()));
@@ -282,8 +301,13 @@ describe("商城出库真实UI + 原始新信息hook", () => {
     await render({ mode: "mall" }); await click("MALL-21");
     const fireDetail = async () => { await act(async () => Observer.all.filter(o => [...o.targets].some(el => el.getAttribute("aria-labelledby") === "outbound-detail-title")).forEach(o => o.fire())); await tick(); };
     await fireDetail(); expect(host.textContent).toContain("新信息确认失败"); await tick(1500); expect(api.markDisplayed).toHaveBeenCalledOnce();
-    receiptEpoch = 2; await click("重新核验详情新信息"); await fireDetail();
+    const detailRetry = host.querySelector<HTMLButtonElement>('[aria-labelledby="outbound-detail-title"] [role="alert"] button')!;
+    expect(detailRetry.textContent).toBe("重试");
+    expect(host.textContent).not.toContain("重新核验");
+    receiptEpoch = 2; await act(async () => detailRetry.click()); await tick(); await fireDetail();
     expect(vi.mocked(api.markDisplayed).mock.calls[1][0]).toEqual({ receipts: ["native-receipt-2:order:21"] });
+    expect(host.querySelector(".sales-order-information-error")).toBeNull();
+    expect(button("重试")).toBeUndefined();
   });
   it("商城读取error提供retry且不确认；原admin身份不匹配拒绝", async () => {
     runtime.mallError = new Error("NetworkError"); await render({ mode: "mall" }); await visible();

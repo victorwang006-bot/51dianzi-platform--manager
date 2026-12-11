@@ -204,4 +204,5 @@ export async function main() {
   }
   console.log(JSON.stringify({ status: 'FRONTEND_BUILD_PASS', ...manifest.frontend, sourceFiles: snapshots.size, editCount: edits.length, esmSyntax: true, newBindings: true, byteRestore: true, outputDirectory: OUT }, null, 2));
 }
+export { compileNarrow, ensureCssCode, esmSyntax };
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

@@ -2,6 +2,8 @@
 import * as React from "react";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BusinessScopeProvider } from "@/business/BusinessScope";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runtime = vi.hoisted(() => ({
@@ -54,6 +56,7 @@ import OutboundManagement, { canMutateOutboundOrder } from "@/business/platform/
 
 let host: HTMLDivElement;
 let root: Root;
+let queryClient: QueryClient;
 function order(id: number, overrides: Record<string, unknown> = {}) {
   return {
     id, orderNo: `TEST-${id}`, buyerCompanyName: "测试采购企业", buyerDisplayName: "测试买家",
@@ -83,7 +86,14 @@ async function fill(selector: string, value: string) {
     element.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-async function render(readOnly = false) { await act(async () => root.render(createElement(OutboundManagement, { readOnly }))); }
+async function render(readOnly = false) {
+  await act(async () => root.render(createElement(QueryClientProvider, { client: queryClient },
+    createElement(BusinessScopeProvider, {
+      merchantId: 30061, contextVerificationState: "verified",
+      staffPrincipal: { status: "ready", frontendUserId: 7, adminAccountId: 101, enterpriseId: 1, bindingVersion: 1, user: { id: 7 } as any },
+      children: createElement(OutboundManagement, { readOnly }),
+    }))));
+}
 async function openDetail(id = 1) { await click(button(`TEST-${id}`)); }
 function dialog() { return host.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!; }
 async function selectStatus(value: string) {
@@ -99,16 +109,18 @@ beforeEach(() => {
   vi.clearAllMocks();
   runtime.orders = [order(1)];
   runtime.refundDetail = null;
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); queryClient.clear(); });
 
 describe("outbound unified presentation", () => {
-  it("keeps a separate filter card, list export toolbar, mall columns and text actions", async () => {
+  it("renders compact filters with export and no permanent list toolbar or verification buttons", async () => {
     await render();
     expect(host.querySelector("section.aui-page")?.getAttribute("data-admin-ui-system")).toBe("channel-inventory");
+    expect(host.querySelector("section.aui-page")?.getAttribute("data-mall-orders-compact")).toBe("true");
     expect(host.querySelector(".aui-page-header")).toBeNull();
     expect(host.querySelector("h1.sr-only")?.textContent).toBe("商城订单");
     expect(host.querySelectorAll('[role="tab"]')).toHaveLength(0);
@@ -117,7 +129,11 @@ describe("outbound unified presentation", () => {
     expect(host.querySelector(".aui-data-panel .aui-filterbar")).toBeNull();
     expect(host.querySelector(".aui-data-panel")?.getAttribute("aria-label")).toBe("商城订单列表");
     expect(host.querySelectorAll('[aria-label="商城订单状态"] option')).toHaveLength(7);
-    expect(button("导出筛选结果").closest(".sales-order-list-toolbar")?.parentElement).toBe(host.querySelector(".aui-data-panel"));
+    expect(button("导出筛选结果").closest(".sales-order-filter-card")).toBe(filterCard);
+    expect(host.querySelector(".sales-order-list-toolbar")).toBeNull();
+    expect(host.querySelector(".sales-order-information-error")).toBeNull();
+    expect(host.textContent).not.toContain("重新核验");
+    expect(host.querySelector(".aui-data-panel")?.firstElementChild).toBe(host.querySelector(".sales-order-table-viewport"));
     expect(Array.from(host.querySelectorAll("th")).map(node => node.textContent)).toEqual(["", "订单 / 日期", "客户 / 收货人", "商品明细", "含税金额", "配送 / 物流", "状态", "操作"]);
     expect(host.querySelector("th.sales-order-numeric")?.textContent).toBe("含税金额");
     expect(host.querySelector("td.sales-order-numeric")?.textContent).toContain("¥1,200.00");
@@ -219,6 +235,9 @@ describe("outbound unified presentation", () => {
     expect(host.querySelector("tbody")?.textContent).toContain("8 × ¥20.00");
     await openDetail();
     expect(dialog()?.getAttribute("aria-labelledby")).toBe("outbound-detail-title");
+    expect(dialog().querySelector(".sales-order-information-error")).toBeNull();
+    expect(dialog().textContent).not.toContain("重新核验");
+    expect([...dialog().querySelectorAll("button")].some(element => element.textContent?.trim() === "重试")).toBe(false);
     for (const text of ["TEST-1", "PART-EXTRA", "100", "原始买家备注", "测试收货地址", "13800000000", "1,200.00", "138.05"]) expect(dialog().textContent).toContain(text);
     expect(dialog().querySelectorAll(".outbound-detail-item")).toHaveLength(2);
   });

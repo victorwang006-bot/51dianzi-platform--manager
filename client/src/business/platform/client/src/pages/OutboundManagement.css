@@ -1,4 +1,14 @@
 /* Mall-only overrides: use the original business list tokens, never global CRM rules. */
+/* The real breadcrumb belongs to DashboardLayout. This mounted mall marker
+ * collapses only its own location row; other pages and the workspace header stay intact. */
+.admin-workspace-shell[data-admin-layout="top-two-level-v1"] > main.admin-workspace-shell__main.admin-unified-content:has(.business-native-content > .aui-page.erp-ui.sales-order-page[data-mall-orders-compact="true"]) {
+  padding-top: 8px;
+}
+
+.admin-workspace-shell[data-admin-layout="top-two-level-v1"] > main.admin-workspace-shell__main.admin-unified-content:has(.business-native-content > .aui-page.erp-ui.sales-order-page[data-mall-orders-compact="true"]) > nav.admin-workspace-nav__location[data-admin-navigation="current-location"] {
+  display: none;
+}
+
 .aui-page.erp-ui.sales-order-page {
   min-width: 0;
   color: var(--admin-color-text, #1f2937);
@@ -7,7 +17,7 @@
 }
 
 .aui-page.erp-ui.sales-order-page .sales-order-filter-card {
-  margin: 0 0 12px;
+  margin: 0 0 6px;
   padding: 8px;
   border: 1px solid var(--admin-color-border, #e2e8f0);
   border-radius: 8px;
@@ -55,16 +65,16 @@
   opacity: 0.5;
 }
 
-/* Export stays in the list toolbar; search/status/advanced filters have their own card. */
-.aui-page.erp-ui.sales-order-page .sales-order-list-toolbar {
+/* No permanent list toolbar: export shares the filter row, retries exist only on error. */
+.aui-page.erp-ui.sales-order-page .sales-order-information-error {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   margin: 0;
-  padding: 8px 10px;
-  border: 0;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--admin-color-border, #e2e8f0);
-  border-radius: 0;
-  background: #fff;
+  color: #b91c1c;
 }
 
 .aui-page.erp-ui.sales-order-page .sales-order-table {
