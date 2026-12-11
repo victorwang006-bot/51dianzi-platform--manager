@@ -462,6 +462,13 @@ export interface FinanceAutoEntry {
   paidCents: number;
   paidDate?: string;
 }
+export interface FinancePackageResidualDetail {
+  poolId: number;
+  poolCode: string;
+  costCents: number;
+  salesCents: number;
+  residualCents: number;
+}
 export interface FinanceAutoSyncSummary {
   businessOrderCents: number;
   businessOrderCount: number;
@@ -472,6 +479,12 @@ export interface FinanceAutoSyncSummary {
   businessCashInCents: number;
   mallCashInCents: number;
   procurementCashOutCents: number;
+  inventoryValueCents: number;
+  regularInventoryCents: number;
+  inTransitInventoryCents: number;
+  packageResidualCents: number;
+  packagePoolCount: number;
+  packagePools?: FinancePackageResidualDetail[];
   syncedAt: string;
 }
 export interface FinanceEquityWorkspace {

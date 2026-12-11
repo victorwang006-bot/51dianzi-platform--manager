@@ -148,6 +148,11 @@ describe("finance native real-RPC frontend", () => {
         mallOrderCents: 4767953, mallOrderCount: 14,
         procurementCents: 58517100, procurementCount: 9,
         businessCashInCents: 45553750, mallCashInCents: 4767953, procurementCashOutCents: 58017100,
+        inventoryValueCents: 21802050,
+        regularInventoryCents: 21402050,
+        inTransitInventoryCents: 0,
+        packageResidualCents: 400000,
+        packagePoolCount: 1,
         syncedAt: "2026-12-11T13:00:00.000Z",
       },
       autoEntries: [
@@ -160,6 +165,10 @@ describe("finance native real-RPC frontend", () => {
     expect(text()).toContain("585,171.00");
     expect(text()).toContain("业务 459,637.50 · 商城 47,679.53");
     expect(text()).toContain("采购入库 9 单");
+    expect(text()).toContain("存货价值（元）");
+    expect(text()).toContain("218,020.50");
+    expect(text()).toContain("现货 214,020.50 · 打包残值 4,000.00");
+    expect(host.querySelector(".fc-grid--5")).not.toBeNull();
     await click("收入采购成本");
     expect(text()).toContain("XS20261118-4");
     expect(text()).toContain("RK202611190001");

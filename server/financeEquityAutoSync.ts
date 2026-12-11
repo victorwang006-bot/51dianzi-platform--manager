@@ -5,6 +5,7 @@ import {
   type FinanceAutoEntry,
   type FinanceAutoSyncSummary,
   type FinanceEquityWorkspace,
+  type FinancePackageResidualDetail,
   type FinanceProfit,
 } from "../shared/financeEquity";
 
@@ -70,6 +71,57 @@ export interface RawInboundPaymentRow {
   paidDate: string | null;
   paidPeriod: string | null;
   orderStatus?: string | null;
+}
+
+export interface RawStockLotRow {
+  id: number;
+  inboundOrderId: number;
+  receivedQty: number | string | null;
+  remainingQty: number | string | null;
+  unitCostTaxIncluded: string | number | null;
+  ioStatus: string | null;
+  packagePoolId: number | null;
+  costTotal: string | number | null;
+  unitCostWithFees: string | number | null;
+  ioUnitCostTaxIncluded: string | number | null;
+  ioUnitCost: string | number | null;
+}
+
+export interface RawInventoryInboundRow {
+  id: number;
+  slipNo: string;
+  status: string;
+  qty: number | string | null;
+  actualQty: number | string | null;
+  unitCost: string | number | null;
+  unitCostTaxIncluded: string | number | null;
+  costTotal: string | number | null;
+  supplierFeeTotal: string | number | null;
+  extraCost: string | number | null;
+  packagePoolId: number | null;
+  poolCode: string | null;
+  packageTotalTaxIncluded: string | number | null;
+  primaryInboundOrderId: number | null;
+}
+
+export interface RawPackageSalesItemRow {
+  orderItemId: number;
+  orderId: number;
+  orderStatus: string | null;
+  orderedQty: number | string | null;
+  unitPrice: string | number | null;
+  lineAmount: string | number | null;
+  inboundOrderId: number | null;
+  directPackagePoolId: number | null;
+}
+
+export interface RawPackageSalesAllocationRow {
+  allocType: "reservation" | "consumption";
+  orderItemId: number;
+  qty: number | string | null;
+  consumedQty: number | string | null;
+  releasedQty: number | string | null;
+  packagePoolId: number | null;
 }
 
 export interface FinanceAutoLedger {
@@ -171,6 +223,286 @@ function statusLabel(
   return status;
 }
 
+function toSafeNonNegNumber(raw: unknown): number {
+  const n = Number(raw ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function computeStandaloneInboundCostCents(row: {
+  costTotal: string | number | null;
+  actualQty: number | string | null;
+  qty: number | string | null;
+  unitCostTaxIncluded: string | number | null;
+  unitCost: string | number | null;
+  supplierFeeTotal: string | number | null;
+  extraCost: string | number | null;
+}): number {
+  const explicitCostTotal = decimalToCents(row.costTotal);
+  if (explicitCostTotal > 0) return explicitCostTotal;
+  const effectiveQty = row.actualQty ?? row.qty ?? 0;
+  const effectiveUnit =
+    decimalToCents(row.unitCostTaxIncluded) > 0
+      ? row.unitCostTaxIncluded
+      : row.unitCost;
+  const baseCents = decimalProductToCents(effectiveQty, effectiveUnit);
+  const feeCents = decimalToCents(row.supplierFeeTotal);
+  const extraCents = decimalToCents(row.extraCost);
+  return clampMoney(BigInt(baseCents) + BigInt(feeCents) + BigInt(extraCents));
+}
+
+function computePackagePoolCostCents(
+  rows: Array<{
+    id: number;
+    primaryInboundOrderId: number | null;
+    packageTotalTaxIncluded: string | number | null;
+    costTotal: string | number | null;
+    extraCost: string | number | null;
+  }>
+): number {
+  const primary =
+    rows.find(r => r.id === r.primaryInboundOrderId) ?? rows[0];
+  if (!primary) return 0;
+  const poolTotal = decimalToCents(primary.packageTotalTaxIncluded);
+  const primaryCostTotal = decimalToCents(primary.costTotal);
+  const extraSum = rows.reduce(
+    (sum, r) => sum + BigInt(decimalToCents(r.extraCost)),
+    0n
+  );
+  const basePoolCents =
+    primaryCostTotal > poolTotal ? primaryCostTotal : poolTotal;
+  return clampMoney(
+    BigInt(basePoolCents) + (primaryCostTotal > poolTotal ? 0n : extraSum)
+  );
+}
+
+function pickPositiveDecimal(...candidates: Array<unknown>): unknown {
+  for (const candidate of candidates) {
+    if (candidate === null || candidate === undefined) continue;
+    const text = String(candidate).trim();
+    if (/^\d+(?:\.\d+)?$/.test(text) && /[1-9]/.test(text)) {
+      return text;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Compute current company inventory value:
+ * - Regular on-hand lots (`company_stock_lots`, non-package, received, remainingQty > 0)
+ * - In-transit non-package procurement orders (`inbound_orders.status = 'in_transit'`)
+ * - Package procurement pools residual value: `max(0, poolCostCents - cumulativeSalesFromPoolCents)`
+ *   (and `0` once all lots of a received pool have zero remaining physical quantity).
+ */
+export function computeInventoryValuation(params: {
+  stockLots?: RawStockLotRow[];
+  inventoryInbounds?: RawInventoryInboundRow[];
+  packageSalesItems?: RawPackageSalesItemRow[];
+  packageSalesAllocations?: RawPackageSalesAllocationRow[];
+}): {
+  inventoryValueCents: number;
+  regularInventoryCents: number;
+  inTransitInventoryCents: number;
+  packageResidualCents: number;
+  packagePoolCount: number;
+  packagePools: FinancePackageResidualDetail[];
+} {
+  const stockLots = params.stockLots ?? [];
+  const inventoryInbounds = params.inventoryInbounds ?? [];
+  const packageSalesItems = params.packageSalesItems ?? [];
+  const packageSalesAllocations = params.packageSalesAllocations ?? [];
+
+  // 1. Regular on-hand stock lots + track physical stock stats for package pools
+  let regularInventoryCents = 0n;
+  const poolLotStats = new Map<
+    number,
+    { lotCount: number; totalRemainingQty: number }
+  >();
+
+  for (const lot of stockLots) {
+    if (lot.ioStatus !== "received" && lot.ioStatus !== "in_transit") continue;
+    const remaining = toSafeNonNegNumber(lot.remainingQty);
+    if (lot.packagePoolId !== null && lot.packagePoolId !== undefined) {
+      const prev = poolLotStats.get(lot.packagePoolId) ?? {
+        lotCount: 0,
+        totalRemainingQty: 0,
+      };
+      prev.lotCount += 1;
+      prev.totalRemainingQty += remaining;
+      poolLotStats.set(lot.packagePoolId, prev);
+      continue;
+    }
+    if (lot.ioStatus !== "received" || remaining <= 0) continue;
+    const received = toSafeNonNegNumber(lot.receivedQty);
+    const explicitTotal = decimalToCents(lot.costTotal);
+    let lotCents: number;
+    if (received > 0 && remaining === received && explicitTotal > 0) {
+      lotCents = explicitTotal;
+    } else {
+      const unit = pickPositiveDecimal(
+        lot.unitCostTaxIncluded,
+        lot.unitCostWithFees,
+        lot.ioUnitCostTaxIncluded,
+        lot.ioUnitCost
+      );
+      lotCents = decimalProductToCents(lot.remainingQty, unit);
+    }
+    regularInventoryCents += BigInt(lotCents);
+  }
+
+  // 2. Non-package in-transit orders + group package pool member rows
+  let inTransitInventoryCents = 0n;
+  const poolGroups = new Map<number, RawInventoryInboundRow[]>();
+  for (const row of inventoryInbounds) {
+    if (row.status !== "received" && row.status !== "in_transit") continue;
+    if (row.packagePoolId !== null && row.packagePoolId !== undefined) {
+      const list = poolGroups.get(row.packagePoolId) ?? [];
+      list.push(row);
+      poolGroups.set(row.packagePoolId, list);
+    } else if (row.status === "in_transit") {
+      inTransitInventoryCents += BigInt(computeStandaloneInboundCostCents(row));
+    }
+  }
+
+  // 3. Attribute non-cancelled sales order item amounts to package pools without double-counting
+  const reservationsByItem = new Map<
+    number,
+    Array<{ qty: number; packagePoolId: number | null }>
+  >();
+  const consumptionsByItem = new Map<
+    number,
+    Array<{ qty: number; packagePoolId: number | null }>
+  >();
+  for (const alloc of packageSalesAllocations) {
+    if (alloc.allocType === "reservation") {
+      const qty = toSafeNonNegNumber(alloc.qty);
+      const consumed = toSafeNonNegNumber(alloc.consumedQty);
+      const released = toSafeNonNegNumber(alloc.releasedQty);
+      const activeQty = Math.max(consumed, Math.max(0, qty - released));
+      if (activeQty <= 0) continue;
+      const list = reservationsByItem.get(alloc.orderItemId) ?? [];
+      list.push({ qty: activeQty, packagePoolId: alloc.packagePoolId });
+      reservationsByItem.set(alloc.orderItemId, list);
+    } else {
+      const consumedQty = toSafeNonNegNumber(alloc.qty);
+      if (consumedQty <= 0) continue;
+      const list = consumptionsByItem.get(alloc.orderItemId) ?? [];
+      list.push({ qty: consumedQty, packagePoolId: alloc.packagePoolId });
+      consumptionsByItem.set(alloc.orderItemId, list);
+    }
+  }
+
+  const salesByPool = new Map<number, bigint>();
+  for (const item of packageSalesItems) {
+    if (item.orderStatus === "cancelled") continue;
+    const explicitLine = decimalToCents(item.lineAmount);
+    const itemAmountCents =
+      explicitLine > 0
+        ? explicitLine
+        : decimalProductToCents(item.orderedQty, item.unitPrice);
+    if (itemAmountCents <= 0) continue;
+
+    const resAllocs = reservationsByItem.get(item.orderItemId);
+    const allocs =
+      resAllocs && resAllocs.length > 0
+        ? resAllocs
+        : (consumptionsByItem.get(item.orderItemId) ?? []);
+
+    if (allocs.length > 0) {
+      const poolQtyMap = new Map<number, number>();
+      let totalAllocQty = 0;
+      let allFromDirectPool =
+        item.directPackagePoolId !== null &&
+        item.directPackagePoolId !== undefined;
+      for (const a of allocs) {
+        totalAllocQty += a.qty;
+        if (a.packagePoolId !== null && a.packagePoolId !== undefined) {
+          poolQtyMap.set(
+            a.packagePoolId,
+            (poolQtyMap.get(a.packagePoolId) ?? 0) + a.qty
+          );
+        }
+        if (a.packagePoolId !== item.directPackagePoolId) {
+          allFromDirectPool = false;
+        }
+      }
+      if (allFromDirectPool && item.directPackagePoolId !== null) {
+        salesByPool.set(
+          item.directPackagePoolId,
+          (salesByPool.get(item.directPackagePoolId) ?? 0n) +
+            BigInt(itemAmountCents)
+        );
+      } else {
+        const ordered = toSafeNonNegNumber(item.orderedQty);
+        const denomQty = Math.max(ordered, totalAllocQty);
+        if (denomQty > 0) {
+          const denomInt = BigInt(Math.round(denomQty * 1000));
+          for (const [poolId, pQty] of poolQtyMap.entries()) {
+            const pInt = BigInt(Math.round(pQty * 1000));
+            const shareCents =
+              (BigInt(itemAmountCents) * pInt + denomInt / 2n) / denomInt;
+            salesByPool.set(
+              poolId,
+              (salesByPool.get(poolId) ?? 0n) + shareCents
+            );
+          }
+        }
+      }
+    } else if (
+      item.directPackagePoolId !== null &&
+      item.directPackagePoolId !== undefined
+    ) {
+      salesByPool.set(
+        item.directPackagePoolId,
+        (salesByPool.get(item.directPackagePoolId) ?? 0n) +
+          BigInt(itemAmountCents)
+      );
+    }
+  }
+
+  // 4. Residual value per package pool: max(0, cost - cumulative sales), or 0 if physically depleted
+  let packageResidualCents = 0n;
+  const packagePools: FinancePackageResidualDetail[] = [];
+  for (const [poolId, rows] of poolGroups.entries()) {
+    const primary =
+      rows.find(r => r.id === r.primaryInboundOrderId) ?? rows[0];
+    const costCents = computePackagePoolCostCents(rows);
+    const salesCents = clampMoney(salesByPool.get(poolId) ?? 0n);
+    const allReceived = rows.every(r => r.status === "received");
+    const lotStats = poolLotStats.get(poolId);
+    const physicallyDepleted =
+      allReceived &&
+      lotStats !== undefined &&
+      lotStats.lotCount > 0 &&
+      lotStats.totalRemainingQty <= 0;
+    const residualCents = physicallyDepleted
+      ? 0
+      : costCents > salesCents
+        ? costCents - salesCents
+        : 0;
+    packageResidualCents += BigInt(residualCents);
+    packagePools.push({
+      poolId,
+      poolCode: primary.poolCode || primary.slipNo || `PK-${poolId}`,
+      costCents,
+      salesCents,
+      residualCents,
+    });
+  }
+  packagePools.sort((a, b) => a.poolId - b.poolId);
+
+  const totalInventoryCents = clampMoney(
+    regularInventoryCents + inTransitInventoryCents + packageResidualCents
+  );
+  return {
+    inventoryValueCents: totalInventoryCents,
+    regularInventoryCents: clampMoney(regularInventoryCents),
+    inTransitInventoryCents: clampMoney(inTransitInventoryCents),
+    packageResidualCents: clampMoney(packageResidualCents),
+    packagePoolCount: packagePools.length,
+    packagePools,
+  };
+}
+
 /** Pure aggregator for Business Sales Orders + Mall Orders + Procurement Inbound Orders. */
 export function buildFinanceAutoLedger(params: {
   year: number;
@@ -179,6 +511,10 @@ export function buildFinanceAutoLedger(params: {
   mallOrders: RawMallOrderRow[];
   inboundOrders: RawInboundOrderRow[];
   inboundPayments: RawInboundPaymentRow[];
+  stockLots?: RawStockLotRow[];
+  inventoryInbounds?: RawInventoryInboundRow[];
+  packageSalesItems?: RawPackageSalesItemRow[];
+  packageSalesAllocations?: RawPackageSalesAllocationRow[];
   syncedAt?: string;
 }): FinanceAutoLedger {
   const { year } = params;
@@ -358,23 +694,7 @@ export function buildFinanceAutoLedger(params: {
   for (const row of standaloneRows) {
     const period = validPeriod(row.period, year);
     if (!period) continue;
-    const explicitCostTotal = decimalToCents(row.costTotal);
-    let amountCents: number;
-    if (explicitCostTotal > 0) {
-      amountCents = explicitCostTotal;
-    } else {
-      const effectiveQty = row.actualQty ?? row.qty ?? 0;
-      const effectiveUnit =
-        decimalToCents(row.unitCostTaxIncluded) > 0
-          ? row.unitCostTaxIncluded
-          : row.unitCost;
-      const baseCents = decimalProductToCents(effectiveQty, effectiveUnit);
-      const feeCents = decimalToCents(row.supplierFeeTotal);
-      const extraCents = decimalToCents(row.extraCost);
-      amountCents = clampMoney(
-        BigInt(baseCents) + BigInt(feeCents) + BigInt(extraCents)
-      );
-    }
+    const amountCents = computeStandaloneInboundCostCents(row);
     procurementCents += BigInt(amountCents);
     procurementCount += 1;
     addBucket(procurementByPeriod, period, amountCents);
@@ -401,18 +721,7 @@ export function buildFinanceAutoLedger(params: {
       rows.find(r => r.id === r.primaryInboundOrderId) ?? rows[0];
     const period = validPeriod(primary.period, year);
     if (!period) continue;
-    const poolTotal = decimalToCents(primary.packageTotalTaxIncluded);
-    const primaryCostTotal = decimalToCents(primary.costTotal);
-    const extraSum = rows.reduce(
-      (sum, r) => sum + BigInt(decimalToCents(r.extraCost)),
-      0n
-    );
-    const basePoolCents =
-      primaryCostTotal > poolTotal ? primaryCostTotal : poolTotal;
-    const amountCents = clampMoney(
-      BigInt(basePoolCents) +
-        (primaryCostTotal > poolTotal ? 0n : extraSum)
-    );
+    const amountCents = computePackagePoolCostCents(rows);
     procurementCents += BigInt(amountCents);
     procurementCount += 1;
     addBucket(procurementByPeriod, period, amountCents);
@@ -447,6 +756,12 @@ export function buildFinanceAutoLedger(params: {
   const totalProcurementCents = clampMoney(procurementCents);
   const totalCashInCents = clampMoney(businessCashInCents + mallCashInCents);
   const totalCashOutCents = clampMoney(procurementCashOutCents);
+  const inventory = computeInventoryValuation({
+    stockLots: params.stockLots,
+    inventoryInbounds: params.inventoryInbounds,
+    packageSalesItems: params.packageSalesItems,
+    packageSalesAllocations: params.packageSalesAllocations,
+  });
 
   return {
     year,
@@ -460,6 +775,12 @@ export function buildFinanceAutoLedger(params: {
       businessCashInCents: clampMoney(businessCashInCents),
       mallCashInCents: clampMoney(mallCashInCents),
       procurementCashOutCents: totalCashOutCents,
+      inventoryValueCents: inventory.inventoryValueCents,
+      regularInventoryCents: inventory.regularInventoryCents,
+      inTransitInventoryCents: inventory.inTransitInventoryCents,
+      packageResidualCents: inventory.packageResidualCents,
+      packagePoolCount: inventory.packagePoolCount,
+      packagePools: inventory.packagePools,
       syncedAt: params.syncedAt ?? new Date().toISOString(),
     },
     entries,
@@ -596,6 +917,10 @@ export async function loadLiveFinanceAutoLedger(
       mallOrderRes,
       inboundOrderRes,
       inboundPayRes,
+      stockLotsRes,
+      inventoryInboundRes,
+      packageSalesItemsRes,
+      packageSalesAllocRes,
     ] = await Promise.all([
       db.execute(
         sql.raw(`
@@ -743,6 +1068,117 @@ export async function loadLiveFinanceAutoLedger(
             )
         `)
       ),
+      db.execute(
+        sql.raw(`
+          SELECT
+            l.id,
+            l.inboundOrderId,
+            l.receivedQty,
+            l.remainingQty,
+            l.unitCostTaxIncluded,
+            io.status AS ioStatus,
+            io.packagePoolId,
+            io.costTotal,
+            io.unitCostWithFees,
+            io.unitCostTaxIncluded AS ioUnitCostTaxIncluded,
+            io.unitCost AS ioUnitCost
+          FROM \`${platformDb}\`.company_stock_lots l
+          INNER JOIN \`${platformDb}\`.inbound_orders io ON io.id = l.inboundOrderId
+          WHERE l.enterpriseId = ${enterpriseId}
+            AND l.reversedAt IS NULL
+            AND io.status IN ('received', 'in_transit')
+        `)
+      ),
+      db.execute(
+        sql.raw(`
+          SELECT
+            io.id,
+            io.slipNo,
+            io.status,
+            io.qty,
+            io.actualQty,
+            io.unitCost,
+            io.unitCostTaxIncluded,
+            io.costTotal,
+            io.supplierFeeTotal,
+            COALESCE(ec.extraCost, 0) AS extraCost,
+            io.packagePoolId,
+            p.poolCode,
+            p.packageTotalTaxIncluded,
+            p.primaryInboundOrderId
+          FROM \`${platformDb}\`.inbound_orders io
+          LEFT JOIN \`${platformDb}\`.inbound_package_pools p
+            ON p.id = io.packagePoolId
+          LEFT JOIN (
+            SELECT inboundOrderId, SUM(amount) AS extraCost
+            FROM \`${platformDb}\`.inbound_order_costs
+            WHERE deletedAt IS NULL
+            GROUP BY inboundOrderId
+          ) ec ON ec.inboundOrderId = io.id
+          WHERE io.status IN ('received', 'in_transit')
+            AND (io.status = 'in_transit' OR io.packagePoolId IS NOT NULL)
+            AND (
+              io.enterpriseId = ${enterpriseId}
+              OR (
+                io.enterpriseId IS NULL
+                AND io.userId IN (
+                  SELECT em.userId
+                  FROM \`${platformDb}\`.enterprise_members em
+                  WHERE em.enterpriseId = ${enterpriseId} AND em.status = 'active'
+                )
+              )
+            )
+        `)
+      ),
+      db.execute(
+        sql.raw(`
+          SELECT
+            i.id AS orderItemId,
+            i.orderId,
+            o.status AS orderStatus,
+            i.orderedQty,
+            i.unitPrice,
+            i.lineAmount,
+            i.inboundOrderId,
+            io.packagePoolId AS directPackagePoolId
+          FROM \`${platformDb}\`.crm_sales_order_items i
+          INNER JOIN \`${platformDb}\`.crm_sales_orders o ON o.id = i.orderId
+          LEFT JOIN \`${platformDb}\`.inbound_orders io ON io.id = i.inboundOrderId
+          WHERE o.enterpriseId = ${enterpriseId}
+            AND o.status <> 'cancelled'
+        `)
+      ),
+      db.execute(
+        sql.raw(`
+          SELECT
+            'reservation' AS allocType,
+            r.orderItemId,
+            r.qty,
+            r.consumedQty,
+            r.releasedQty,
+            io.packagePoolId
+          FROM \`${platformDb}\`.company_stock_reservations r
+          INNER JOIN \`${platformDb}\`.crm_sales_orders o ON o.id = r.orderId
+          INNER JOIN \`${platformDb}\`.company_stock_lots l ON l.id = r.lotId
+          INNER JOIN \`${platformDb}\`.inbound_orders io ON io.id = l.inboundOrderId
+          WHERE o.enterpriseId = ${enterpriseId}
+            AND o.status <> 'cancelled'
+          UNION ALL
+          SELECT
+            'consumption' AS allocType,
+            c.orderItemId,
+            c.qty,
+            c.qty AS consumedQty,
+            0 AS releasedQty,
+            io.packagePoolId
+          FROM \`${platformDb}\`.company_stock_consumptions c
+          INNER JOIN \`${platformDb}\`.crm_sales_orders o ON o.id = c.orderId
+          INNER JOIN \`${platformDb}\`.company_stock_lots l ON l.id = c.lotId
+          INNER JOIN \`${platformDb}\`.inbound_orders io ON io.id = l.inboundOrderId
+          WHERE o.enterpriseId = ${enterpriseId}
+            AND o.status <> 'cancelled'
+        `)
+      ),
     ]);
 
     return buildFinanceAutoLedger({
@@ -752,6 +1188,12 @@ export async function loadLiveFinanceAutoLedger(
       mallOrders: unwrapRows<RawMallOrderRow>(mallOrderRes),
       inboundOrders: unwrapRows<RawInboundOrderRow>(inboundOrderRes),
       inboundPayments: unwrapRows<RawInboundPaymentRow>(inboundPayRes),
+      stockLots: unwrapRows<RawStockLotRow>(stockLotsRes),
+      inventoryInbounds: unwrapRows<RawInventoryInboundRow>(inventoryInboundRes),
+      packageSalesItems: unwrapRows<RawPackageSalesItemRow>(packageSalesItemsRes),
+      packageSalesAllocations: unwrapRows<RawPackageSalesAllocationRow>(
+        packageSalesAllocRes
+      ),
     });
   } catch (error) {
     const code =

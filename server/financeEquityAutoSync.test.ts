@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildFinanceAutoLedger,
+  computeInventoryValuation,
   decimalProductToCents,
   decimalToCents,
   mergeFinanceAutoLedger,
@@ -271,5 +272,263 @@ describe("financeEquityAutoSync", () => {
     expect(merged.monthly[11].period).toBe("2026-12");
     expect(merged.monthly[11].profit.salesCost).toBe(1260000 + 400000);
     expect(merged.autoEntries?.length).toBe(6);
+  });
+
+  it("calculates regular inventory, in-transit stock, and package pool residual value deducting sales down to zero", () => {
+    const baseLots = [
+      // Regular lot fully remaining: 13500 * 7.00 = 94,500.00
+      {
+        id: 2,
+        inboundOrderId: 90002,
+        receivedQty: 13500,
+        remainingQty: 13500,
+        unitCostTaxIncluded: "7.000000",
+        ioStatus: "received",
+        packagePoolId: null,
+        costTotal: null,
+        unitCostWithFees: null,
+        ioUnitCostTaxIncluded: "7.000000",
+        ioUnitCost: "7.000000",
+      },
+      // Regular lot partially remaining: 500 * 21.651042 = 10,825.52
+      {
+        id: 6,
+        inboundOrderId: 90050,
+        receivedQty: 7680,
+        remainingQty: 500,
+        unitCostTaxIncluded: "21.651042",
+        ioStatus: "received",
+        packagePoolId: null,
+        costTotal: "166280.00",
+        unitCostWithFees: "21.651042",
+        ioUnitCostTaxIncluded: "21.000000",
+        ioUnitCost: "21.000000",
+      },
+      // Regular lot sold out: 0
+      {
+        id: 4,
+        inboundOrderId: 90004,
+        receivedQty: 1250,
+        remainingQty: 0,
+        unitCostTaxIncluded: "41.000000",
+        ioStatus: "received",
+        packagePoolId: null,
+        costTotal: null,
+        unitCostWithFees: null,
+        ioUnitCostTaxIncluded: "41.000000",
+        ioUnitCost: "41.000000",
+      },
+      // Package pool 1 lots (still has remaining physical stock)
+      {
+        id: 10,
+        inboundOrderId: 90057,
+        receivedQty: 20,
+        remainingQty: 10,
+        unitCostTaxIncluded: "0.000000",
+        ioStatus: "received",
+        packagePoolId: 1,
+        costTotal: "4000.00",
+        unitCostWithFees: null,
+        ioUnitCostTaxIncluded: "0.000000",
+        ioUnitCost: "0.000000",
+      },
+      // Package pool 2 lots (still has remaining physical stock, over-cost sales -> residual floored at 0)
+      {
+        id: 20,
+        inboundOrderId: 90101,
+        receivedQty: 100,
+        remainingQty: 40,
+        unitCostTaxIncluded: "0.000000",
+        ioStatus: "received",
+        packagePoolId: 2,
+        costTotal: "3000.00",
+        unitCostWithFees: null,
+        ioUnitCostTaxIncluded: "0.000000",
+        ioUnitCost: "0.000000",
+      },
+      // Package pool 3 lots (physically depleted: remainingQty = 0 even though sales < cost -> residual 0)
+      {
+        id: 30,
+        inboundOrderId: 90201,
+        receivedQty: 50,
+        remainingQty: 0,
+        unitCostTaxIncluded: "0.000000",
+        ioStatus: "received",
+        packagePoolId: 3,
+        costTotal: "2000.00",
+        unitCostWithFees: null,
+        ioUnitCostTaxIncluded: "0.000000",
+        ioUnitCost: "0.000000",
+      },
+    ];
+
+    const inbounds = [
+      // In-transit standalone order: 1000 * 5.00 = 5,000.00
+      {
+        id: 90300,
+        slipNo: "RK202612120001",
+        status: "in_transit",
+        qty: 1000,
+        actualQty: null,
+        unitCost: "5.000000",
+        unitCostTaxIncluded: "5.000000",
+        costTotal: null,
+        supplierFeeTotal: "0.00",
+        extraCost: "0.00",
+        packagePoolId: null,
+        poolCode: null,
+        packageTotalTaxIncluded: null,
+        primaryInboundOrderId: null,
+      },
+      // Package pool 1: cost 4,000.00
+      {
+        id: 90057,
+        slipNo: "RK202612110001",
+        status: "received",
+        qty: 20,
+        actualQty: 20,
+        unitCost: "0.000000",
+        unitCostTaxIncluded: "0.000000",
+        costTotal: "4000.00",
+        supplierFeeTotal: "0.00",
+        extraCost: "0.00",
+        packagePoolId: 1,
+        poolCode: "PK202612110001",
+        packageTotalTaxIncluded: "4000.00",
+        primaryInboundOrderId: 90057,
+      },
+      // Package pool 2: cost 3,000.00
+      {
+        id: 90101,
+        slipNo: "RK202612110101",
+        status: "received",
+        qty: 100,
+        actualQty: 100,
+        unitCost: "0.000000",
+        unitCostTaxIncluded: "0.000000",
+        costTotal: "3000.00",
+        supplierFeeTotal: "0.00",
+        extraCost: "0.00",
+        packagePoolId: 2,
+        poolCode: "PK202612110002",
+        packageTotalTaxIncluded: "3000.00",
+        primaryInboundOrderId: 90101,
+      },
+      // Package pool 3: cost 2,000.00 (all physically sold out)
+      {
+        id: 90201,
+        slipNo: "RK202612110201",
+        status: "received",
+        qty: 50,
+        actualQty: 50,
+        unitCost: "0.000000",
+        unitCostTaxIncluded: "0.000000",
+        costTotal: "2000.00",
+        supplierFeeTotal: "0.00",
+        extraCost: "0.00",
+        packagePoolId: 3,
+        poolCode: "PK202612110003",
+        packageTotalTaxIncluded: "2000.00",
+        primaryInboundOrderId: 90201,
+      },
+    ];
+
+    const salesItems = [
+      // Pool 1 sale A: 1,500.00 with BOTH directPackagePoolId AND reservation + consumption -> deduct ONCE (1,500.00)
+      {
+        orderItemId: 101,
+        orderId: 501,
+        orderStatus: "confirmed",
+        orderedQty: 10,
+        unitPrice: "150.0000",
+        lineAmount: "1500.0000",
+        inboundOrderId: 90057,
+        directPackagePoolId: 1,
+      },
+      // Pool 1 cancelled order: 2,000.00 -> MUST NOT deduct
+      {
+        orderItemId: 102,
+        orderId: 502,
+        orderStatus: "cancelled",
+        orderedQty: 5,
+        unitPrice: "400.0000",
+        lineAmount: "2000.0000",
+        inboundOrderId: 90057,
+        directPackagePoolId: 1,
+      },
+      // Pool 1 split-lot sale: 100 pcs for 1,000.00 (60 pcs from pool 1 + 40 pcs from regular lot) -> deduct 600.00
+      {
+        orderItemId: 103,
+        orderId: 503,
+        orderStatus: "confirmed",
+        orderedQty: 100,
+        unitPrice: "10.0000",
+        lineAmount: "1000.0000",
+        inboundOrderId: null,
+        directPackagePoolId: null,
+      },
+      // Pool 2 sales: 2,500.00 + 1,800.00 = 4,300.00 > 3,000.00 -> residual floors at 0 (never negative)
+      {
+        orderItemId: 201,
+        orderId: 601,
+        orderStatus: "confirmed",
+        orderedQty: 30,
+        unitPrice: "83.3333",
+        lineAmount: "2500.0000",
+        inboundOrderId: 90101,
+        directPackagePoolId: 2,
+      },
+      {
+        orderItemId: 202,
+        orderId: 602,
+        orderStatus: "confirmed",
+        orderedQty: 30,
+        unitPrice: "60.0000",
+        lineAmount: "1800.0000",
+        inboundOrderId: null,
+        directPackagePoolId: null,
+      },
+      // Pool 3 sale: 1,200.00 (< 2,000.00 cost), but pool 3 has remainingQty = 0 -> residual 0
+      {
+        orderItemId: 301,
+        orderId: 701,
+        orderStatus: "confirmed",
+        orderedQty: 50,
+        unitPrice: "24.0000",
+        lineAmount: "1200.0000",
+        inboundOrderId: 90201,
+        directPackagePoolId: 3,
+      },
+    ];
+
+    const allocations = [
+      { allocType: "reservation" as const, orderItemId: 101, qty: 10, consumedQty: 10, releasedQty: 0, packagePoolId: 1 },
+      { allocType: "consumption" as const, orderItemId: 101, qty: 10, consumedQty: 10, releasedQty: 0, packagePoolId: 1 },
+      { allocType: "reservation" as const, orderItemId: 103, qty: 60, consumedQty: 60, releasedQty: 0, packagePoolId: 1 },
+      { allocType: "reservation" as const, orderItemId: 103, qty: 40, consumedQty: 40, releasedQty: 0, packagePoolId: null },
+      { allocType: "consumption" as const, orderItemId: 202, qty: 30, consumedQty: 30, releasedQty: 0, packagePoolId: 2 },
+    ];
+
+    const val = computeInventoryValuation({
+      stockLots: baseLots,
+      inventoryInbounds: inbounds,
+      packageSalesItems: salesItems,
+      packageSalesAllocations: allocations,
+    });
+
+    // Regular: 94,500.00 + 10,825.52 = 105,325.52
+    expect(val.regularInventoryCents).toBe(9450000 + 1082552);
+    // In-transit: 5,000.00
+    expect(val.inTransitInventoryCents).toBe(500000);
+    // Pool 1: 4,000 - (1,500 + 600) = 1,900.00; Pool 2: max(0, 3,000 - 4,300) = 0; Pool 3: depleted = 0
+    expect(val.packagePoolCount).toBe(3);
+    expect(val.packagePools).toEqual([
+      { poolId: 1, poolCode: "PK202612110001", costCents: 400000, salesCents: 210000, residualCents: 190000 },
+      { poolId: 2, poolCode: "PK202612110002", costCents: 300000, salesCents: 430000, residualCents: 0 },
+      { poolId: 3, poolCode: "PK202612110003", costCents: 200000, salesCents: 120000, residualCents: 0 },
+    ]);
+    expect(val.packageResidualCents).toBe(190000);
+    // Total inventory: 105,325.52 + 5,000.00 + 1,900.00 = 112,225.52
+    expect(val.inventoryValueCents).toBe(9450000 + 1082552 + 500000 + 190000);
   });
 });

@@ -258,6 +258,9 @@ html:has(.fc-finance) {
   gap: 8px;
 }
 @media (min-width: 1024px) {
+  .fc-finance .fc-grid--5, .pc-equity .fc-grid--5 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
   .fc-finance .fc-grid--7, .pc-equity .fc-grid--7 {
     grid-template-columns: repeat(7, minmax(0, 1fr));
   }
