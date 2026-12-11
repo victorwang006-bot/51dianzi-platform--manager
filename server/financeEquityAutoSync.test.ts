@@ -531,4 +531,173 @@ describe("financeEquityAutoSync", () => {
     // Total inventory: 105,325.52 + 5,000.00 + 1,900.00 = 112,225.52
     expect(val.inventoryValueCents).toBe(9450000 + 1082552 + 500000 + 190000);
   });
+
+  it("applies signed monthly manual adjustments (delta stacking) over live auto-sync totals and preserves new-order accumulation", () => {
+    const makeLedger = (extraDecOrderAmount?: string) =>
+      buildFinanceAutoLedger({
+        year: 2026,
+        businessOrders: [
+          {
+            id: 1,
+            orderNumber: "XS20260901-1",
+            customerName: "历史月客户",
+            status: "confirmed",
+            totalAmount: "100000.00",
+            period: "2026-09",
+          },
+          {
+            id: 2,
+            orderNumber: "XS20261201-1",
+            customerName: "当月客户",
+            status: "confirmed",
+            totalAmount: "50000.00",
+            period: "2026-12",
+          },
+          ...(extraDecOrderAmount
+            ? [
+                {
+                  id: 3,
+                  orderNumber: "XS20261212-2",
+                  customerName: "当月新增客户",
+                  status: "confirmed",
+                  totalAmount: extraDecOrderAmount,
+                  period: "2026-12",
+                },
+              ]
+            : []),
+        ],
+        businessPayments: [
+          {
+            orderId: 1,
+            amount: "80000.00",
+            paidDate: "2026-09-10",
+            paidPeriod: "2026-09",
+            orderStatus: "confirmed",
+          },
+        ],
+        mallOrders: [],
+        inboundOrders: [
+          {
+            id: 10,
+            slipNo: "RK20260905",
+            status: "received",
+            partNumber: "IC-1",
+            supplierName: "供应商甲",
+            qty: 100,
+            actualQty: 100,
+            unitCost: "600.00",
+            unitCostTaxIncluded: "600.00",
+            costTotal: "60000.00",
+            supplierFeeTotal: "0.00",
+            extraCost: "0.00",
+            packagePoolId: null,
+            poolCode: null,
+            packageTotalTaxIncluded: null,
+            primaryInboundOrderId: null,
+            poolSupplierName: null,
+            period: "2026-09",
+          },
+        ],
+        inboundPayments: [],
+      });
+
+    const yearState = emptyFinanceYear(2026);
+    yearState.monthlyAdjustments = [
+      {
+        period: "2026-09",
+        field: "salesCost",
+        deltaCents: -1000000, // -10,000.00 downward adjustment against auto 60,000 -> 50,000
+        baseSnapshotCents: 6000000,
+        note: "退货冲减采购成本",
+        updatedBy: 1,
+        updatedAt: "2026-12-11T10:00:00.000Z",
+      },
+      {
+        period: "2026-09",
+        field: "payroll",
+        deltaCents: 2000000, // +20,000.00
+        baseSnapshotCents: 0,
+        note: "补录9月工资",
+        updatedBy: 1,
+        updatedAt: "2026-12-11T10:00:00.000Z",
+      },
+      {
+        period: "2026-09",
+        field: "expense",
+        deltaCents: 500000, // +5,000.00
+        baseSnapshotCents: 0,
+        note: "补录9月房租",
+        updatedBy: 1,
+        updatedAt: "2026-12-11T10:00:00.000Z",
+      },
+      {
+        period: "2026-09",
+        field: "cashInCents",
+        deltaCents: 500000, // 80,000 + 5,000 = 85,000
+        baseSnapshotCents: 8000000,
+        note: "线下现金回款",
+        updatedBy: 1,
+        updatedAt: "2026-12-11T10:00:00.000Z",
+      },
+      {
+        period: "2026-09",
+        field: "cashOutCents",
+        deltaCents: 2500000, // +25,000
+        baseSnapshotCents: 0,
+        note: "工资与房租付款",
+        updatedBy: 1,
+        updatedAt: "2026-12-11T10:00:00.000Z",
+      },
+      {
+        period: "2026-12",
+        field: "income",
+        deltaCents: 1000000, // +10,000.00 over 50,000 -> 60,000
+        baseSnapshotCents: 5000000,
+        note: "补录线下零售",
+        updatedBy: 1,
+        updatedAt: "2026-12-11T10:00:00.000Z",
+      },
+    ];
+
+    const base = financeWorkspace(yearState, 1);
+    const merged1 = mergeFinanceAutoLedger(base, makeLedger());
+
+    // 2026-09: income 100k, salesCost 50k (base 60k), payroll 20k, expense 5k => netProfit +25k
+    expect(merged1.monthly[8].profit.income).toBe(10000000);
+    expect(merged1.monthly[8].profit.salesCost).toBe(5000000);
+    expect(merged1.monthly[8].base?.salesCost).toBe(6000000);
+    expect(merged1.monthly[8].profit.payroll).toBe(2000000);
+    expect(merged1.monthly[8].profit.expense).toBe(500000);
+    expect(merged1.monthly[8].profit.netProfitCents).toBe(2500000);
+    expect(merged1.monthly[8].cashInCents).toBe(8500000);
+    expect(merged1.monthly[8].cashOutCents).toBe(2500000);
+
+    // 2026-12: income 50k + 10k = 60k
+    expect(merged1.monthly[11].profit.income).toBe(6000000);
+    expect(merged1.monthly[11].base?.income).toBe(5000000);
+
+    // Annual totals: income 160k, salesCost 50k, payroll 20k, expense 5k => netProfit 85k, pool 20% = 17k
+    expect(merged1.profit.income).toBe(16000000);
+    expect(merged1.profit.salesCost).toBe(5000000);
+    expect(merged1.profit.payroll).toBe(2000000);
+    expect(merged1.profit.expense).toBe(500000);
+    expect(merged1.profit.netProfitCents).toBe(8500000);
+    expect(merged1.profit.poolCents).toBe(1700000);
+    expect(merged1.cashInCents).toBe(8500000);
+    expect(merged1.cashOutCents).toBe(2500000);
+
+    // New December order (+5,000) automatically accumulates on top of delta!
+    const merged2 = mergeFinanceAutoLedger(base, makeLedger("5000.00"));
+    expect(merged2.monthly[11].base?.income).toBe(5500000);
+    expect(merged2.monthly[11].profit.income).toBe(6500000);
+    expect(merged2.monthly[8].profit.salesCost).toBe(5000000); // historical month stays exact
+    expect(merged2.profit.income).toBe(16500000);
+
+    // Works even when auto ledger is null (e.g. isolated DB)
+    const mergedNoAuto = mergeFinanceAutoLedger(base, null);
+    expect(mergedNoAuto.monthly[8].profit.salesCost).toBe(0); // 0 - 10k clamped to 0
+    expect(mergedNoAuto.monthly[8].profit.payroll).toBe(2000000);
+    expect(mergedNoAuto.profit.payroll).toBe(2000000);
+    expect(mergedNoAuto.profit.income).toBe(1000000);
+  });
 });

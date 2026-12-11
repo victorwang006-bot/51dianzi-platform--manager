@@ -540,6 +540,17 @@ export function validateFinanceYear(value: unknown): FinanceYearState {
       fail("付款净额校验失败", "INTERNAL_SERVER_ERROR");
     if (p.workflow.status !== "draft") assertPaymentCapacity(state, p);
   }
+  if (state.monthlyAdjustments) {
+    const seen = new Set<string>();
+    for (const adj of state.monthlyAdjustments) {
+      if (Number(adj.period.slice(0, 4)) !== state.year)
+        fail("月度手工调整归属年度错误", "INTERNAL_SERVER_ERROR");
+      const key = `${adj.period}:${adj.field}`;
+      if (seen.has(key))
+        fail("月度手工调整存在重复项", "INTERNAL_SERVER_ERROR");
+      seen.add(key);
+    }
+  }
   return state;
 }
 export interface FinanceTransitionContext {
@@ -875,6 +886,84 @@ export function applyFinanceAction(
         action.type === "payment.return" ? action.reason : undefined,
         p.data.adminUserId
       );
+  } else if (action.type === "monthly.adjust") {
+    invalidateFinance(state);
+    if (Number(action.period.slice(0, 4)) !== state.year)
+      fail("月度调整必须归属当前年度");
+    const list = state.monthlyAdjustments ?? (state.monthlyAdjustments = []);
+    const existing = list.find(
+      item => item.period === action.period && item.field === action.field
+    );
+    const previousDeltaCents = existing?.deltaCents ?? 0;
+    const baseSnap = action.baseSnapshotCents ?? existing?.baseSnapshotCents;
+    const targetSnap =
+      baseSnap !== undefined
+        ? money(
+            BigInt(baseSnap) + BigInt(action.deltaCents) > 0n
+              ? BigInt(baseSnap) + BigInt(action.deltaCents)
+              : 0n
+          )
+        : undefined;
+    const logEntry = {
+      action: "adjust" as const,
+      previousDeltaCents,
+      deltaCents: action.deltaCents,
+      ...(baseSnap !== undefined ? { baseSnapshotCents: baseSnap } : {}),
+      ...(targetSnap !== undefined ? { targetSnapshotCents: targetSnap } : {}),
+      note: action.note,
+      actorId,
+      at: now,
+    };
+    if (existing) {
+      existing.deltaCents = action.deltaCents;
+      if (baseSnap !== undefined) existing.baseSnapshotCents = baseSnap;
+      existing.note = action.note;
+      existing.updatedBy = actorId;
+      existing.updatedAt = now;
+      existing.history = [...(existing.history ?? []), logEntry].slice(-50);
+    } else {
+      list.push({
+        period: action.period,
+        field: action.field,
+        deltaCents: action.deltaCents,
+        ...(baseSnap !== undefined ? { baseSnapshotCents: baseSnap } : {}),
+        note: action.note,
+        updatedBy: actorId,
+        updatedAt: now,
+        history: [logEntry],
+      });
+    }
+  } else if (action.type === "monthly.clear") {
+    invalidateFinance(state);
+    if (Number(action.period.slice(0, 4)) !== state.year)
+      fail("月度调整必须归属当前年度");
+    const list = state.monthlyAdjustments ?? [];
+    const existing = list.find(
+      item => item.period === action.period && item.field === action.field
+    );
+    if (!existing || existing.deltaCents === 0)
+      fail("该单元格当前无手工调整", "NOT_FOUND");
+    const previousDeltaCents = existing.deltaCents;
+    const clearNote = action.note ?? "恢复系统值";
+    const logEntry = {
+      action: "clear" as const,
+      previousDeltaCents,
+      deltaCents: 0,
+      ...(existing.baseSnapshotCents !== undefined
+        ? {
+            baseSnapshotCents: existing.baseSnapshotCents,
+            targetSnapshotCents: existing.baseSnapshotCents,
+          }
+        : {}),
+      note: clearNote,
+      actorId,
+      at: now,
+    };
+    existing.deltaCents = 0;
+    existing.note = clearNote;
+    existing.updatedBy = actorId;
+    existing.updatedAt = now;
+    existing.history = [...(existing.history ?? []), logEntry].slice(-50);
   }
   if (
     state.entries.length > 5000 ||
@@ -882,7 +971,8 @@ export function applyFinanceAction(
     state.templates.length > 100 ||
     state.certifications.length > 50 ||
     state.performanceRecords.length > 50 ||
-    state.allocationRecords.length > 50
+    state.allocationRecords.length > 50 ||
+    (state.monthlyAdjustments?.length ?? 0) > 200
   )
     fail("年度完整单据/版本数量超过安全上限，整次操作未写入", "CONFLICT");
   return validateFinanceYear(state);
@@ -922,6 +1012,9 @@ export function financeWorkspace(
       entries: safe.entries,
       years: safe.certifications,
       templates: safe.templates,
+      ...(safe.monthlyAdjustments && safe.monthlyAdjustments.length > 0
+        ? { monthlyAdjustments: safe.monthlyAdjustments }
+        : {}),
     },
     equity: {
       year: safe.year,
@@ -1269,6 +1362,9 @@ function replayWorkspace(value: unknown): FinanceEquityWorkspace {
       performanceRecords: r.equity.performanceRecords,
       allocationRecords: r.equity.allocationRecords,
       payments: r.equity.payments,
+      ...(r.store.monthlyAdjustments
+        ? { monthlyAdjustments: r.store.monthlyAdjustments }
+        : {}),
     }),
     r.revision
   );

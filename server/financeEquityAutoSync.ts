@@ -5,6 +5,7 @@ import {
   type FinanceAutoEntry,
   type FinanceAutoSyncSummary,
   type FinanceEquityWorkspace,
+  type FinanceMonthlyAdjustmentField,
   type FinancePackageResidualDetail,
   type FinanceProfit,
 } from "../shared/financeEquity";
@@ -141,6 +142,12 @@ export interface FinanceAutoLedger {
 function clampMoney(value: bigint): number {
   if (value > BigInt(MONEY_LIMIT)) return MONEY_LIMIT;
   if (value < -BigInt(MONEY_LIMIT)) return -MONEY_LIMIT;
+  return Number(value);
+}
+
+function clampNonNegMoney(value: bigint): number {
+  if (value <= 0n) return 0;
+  if (value > BigInt(MONEY_LIMIT)) return MONEY_LIMIT;
   return Number(value);
 }
 
@@ -798,12 +805,29 @@ export function buildFinanceAutoLedger(params: {
 function addProfitWithAuto(
   base: FinanceProfit,
   extraIncomeCents: number,
-  extraProcurementCents: number
+  extraProcurementCents: number,
+  deltas?: Partial<Record<"income" | "salesCost" | "payroll" | "expense", number>>
 ): FinanceProfit {
-  const income = BigInt(base.income) + BigInt(extraIncomeCents);
-  const salesCost = BigInt(base.salesCost) + BigInt(extraProcurementCents);
-  const payroll = BigInt(base.payroll);
-  const expense = BigInt(base.expense);
+  const income = BigInt(
+    clampNonNegMoney(
+      BigInt(base.income) +
+        BigInt(extraIncomeCents) +
+        BigInt(deltas?.income ?? 0)
+    )
+  );
+  const salesCost = BigInt(
+    clampNonNegMoney(
+      BigInt(base.salesCost) +
+        BigInt(extraProcurementCents) +
+        BigInt(deltas?.salesCost ?? 0)
+    )
+  );
+  const payroll = BigInt(
+    clampNonNegMoney(BigInt(base.payroll) + BigInt(deltas?.payroll ?? 0))
+  );
+  const expense = BigInt(
+    clampNonNegMoney(BigInt(base.expense) + BigInt(deltas?.expense ?? 0))
+  );
   const incomeTax = BigInt(base.incomeTax);
   const otherIncome = BigInt(base.otherIncome);
   const otherExpense = BigInt(base.otherExpense);
@@ -823,8 +847,8 @@ function addProfitWithAuto(
   return {
     income: clampMoney(income),
     salesCost: clampMoney(salesCost),
-    payroll: base.payroll,
-    expense: base.expense,
+    payroll: clampMoney(payroll),
+    expense: clampMoney(expense),
     incomeTax: base.incomeTax,
     otherIncome: base.otherIncome,
     otherExpense: base.otherExpense,
@@ -835,44 +859,120 @@ function addProfitWithAuto(
   };
 }
 
-/** Merge live auto-synced business/mall/procurement totals into a base FinanceEquityWorkspace. */
+/**
+ * Merge live auto-synced business/mall/procurement totals AND signed monthly manual adjustments
+ * into a base FinanceEquityWorkspace.
+ * Signed deltas apply AFTER combining manual entries and live auto-sync totals, so negative
+ * downward adjustments work accurately against auto-synced values while current-month new orders
+ * continue to accumulate automatically.
+ */
 export function mergeFinanceAutoLedger(
   base: FinanceEquityWorkspace,
   auto: FinanceAutoLedger | null
 ): FinanceEquityWorkspace {
-  if (!auto) return base;
+  const adjustments = base.store.monthlyAdjustments ?? [];
+  const activeAdjustments = adjustments.filter(a => a.deltaCents !== 0);
+  if (!auto && activeAdjustments.length === 0) return base;
+
+  const deltaByPeriod = new Map<
+    string,
+    Partial<Record<FinanceMonthlyAdjustmentField, number>>
+  >();
+  for (const adj of activeAdjustments) {
+    const bucket = deltaByPeriod.get(adj.period) ?? {};
+    bucket[adj.field] = adj.deltaCents;
+    deltaByPeriod.set(adj.period, bucket);
+  }
+
+  let effectiveIncomeDelta = 0n;
+  let effectiveSalesCostDelta = 0n;
+  let effectivePayrollDelta = 0n;
+  let effectiveExpenseDelta = 0n;
+  let effectiveCashInDelta = 0n;
+  let effectiveCashOutDelta = 0n;
+
+  const monthly = base.monthly.map(row => {
+    const autoIncome = auto?.incomeByPeriod[row.period] ?? 0;
+    const autoCost = auto?.procurementByPeriod[row.period] ?? 0;
+    const autoCashIn = auto?.cashInByPeriod[row.period] ?? 0;
+    const autoCashOut = auto?.cashOutByPeriod[row.period] ?? 0;
+
+    const baseIncome = clampNonNegMoney(
+      BigInt(row.profit.income) + BigInt(autoIncome)
+    );
+    const baseSalesCost = clampNonNegMoney(
+      BigInt(row.profit.salesCost) + BigInt(autoCost)
+    );
+    const basePayroll = row.profit.payroll;
+    const baseExpense = row.profit.expense;
+    const baseCashIn = clampNonNegMoney(
+      BigInt(row.cashInCents) + BigInt(autoCashIn)
+    );
+    const baseCashOut = clampNonNegMoney(
+      BigInt(row.cashOutCents) + BigInt(autoCashOut)
+    );
+
+    const deltas = deltaByPeriod.get(row.period);
+    const nextProfit = addProfitWithAuto(row.profit, autoIncome, autoCost, deltas);
+    const nextCashIn = clampNonNegMoney(
+      BigInt(baseCashIn) + BigInt(deltas?.cashInCents ?? 0)
+    );
+    const nextCashOut = clampNonNegMoney(
+      BigInt(baseCashOut) + BigInt(deltas?.cashOutCents ?? 0)
+    );
+
+    effectiveIncomeDelta += BigInt(nextProfit.income) - BigInt(baseIncome);
+    effectiveSalesCostDelta +=
+      BigInt(nextProfit.salesCost) - BigInt(baseSalesCost);
+    effectivePayrollDelta += BigInt(nextProfit.payroll) - BigInt(basePayroll);
+    effectiveExpenseDelta += BigInt(nextProfit.expense) - BigInt(baseExpense);
+    effectiveCashInDelta += BigInt(nextCashIn) - BigInt(baseCashIn);
+    effectiveCashOutDelta += BigInt(nextCashOut) - BigInt(baseCashOut);
+
+    return {
+      ...row,
+      profit: nextProfit,
+      cashInCents: nextCashIn,
+      cashOutCents: nextCashOut,
+      base: {
+        income: baseIncome,
+        salesCost: baseSalesCost,
+        payroll: basePayroll,
+        expense: baseExpense,
+        cashInCents: baseCashIn,
+        cashOutCents: baseCashOut,
+      },
+    };
+  });
+
   const profit = addProfitWithAuto(
     base.profit,
-    auto.totalIncomeCents,
-    auto.totalProcurementCents
+    auto?.totalIncomeCents ?? 0,
+    auto?.totalProcurementCents ?? 0,
+    {
+      income: clampMoney(effectiveIncomeDelta),
+      salesCost: clampMoney(effectiveSalesCostDelta),
+      payroll: clampMoney(effectivePayrollDelta),
+      expense: clampMoney(effectiveExpenseDelta),
+    }
   );
-  const monthly = base.monthly.map(row => ({
-    ...row,
-    profit: addProfitWithAuto(
-      row.profit,
-      auto.incomeByPeriod[row.period] ?? 0,
-      auto.procurementByPeriod[row.period] ?? 0
-    ),
-    cashInCents: clampMoney(
-      BigInt(row.cashInCents) + BigInt(auto.cashInByPeriod[row.period] ?? 0)
-    ),
-    cashOutCents: clampMoney(
-      BigInt(row.cashOutCents) + BigInt(auto.cashOutByPeriod[row.period] ?? 0)
-    ),
-  }));
+
   return {
     ...base,
     profit,
     totals: { ...profit },
-    cashInCents: clampMoney(
-      BigInt(base.cashInCents) + BigInt(auto.totalCashInCents)
+    cashInCents: clampNonNegMoney(
+      BigInt(base.cashInCents) +
+        BigInt(auto?.totalCashInCents ?? 0) +
+        effectiveCashInDelta
     ),
-    cashOutCents: clampMoney(
-      BigInt(base.cashOutCents) + BigInt(auto.totalCashOutCents)
+    cashOutCents: clampNonNegMoney(
+      BigInt(base.cashOutCents) +
+        BigInt(auto?.totalCashOutCents ?? 0) +
+        effectiveCashOutDelta
     ),
     monthly,
-    autoSync: auto.summary,
-    autoEntries: auto.entries,
+    ...(auto ? { autoSync: auto.summary, autoEntries: auto.entries } : {}),
   };
 }
 

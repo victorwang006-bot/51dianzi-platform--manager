@@ -711,4 +711,103 @@ describe("financeEquity review, freezes, privacy and version correction", () => 
       })
     ).toThrow(/当前账套年度/);
   });
+  it("supports monthly manual delta adjustments with mandatory notes, history, clear, and certification invalidation", () => {
+    let s = ready();
+    expect(s.certifications[0].stale).toBe(false);
+    expect(() =>
+      run(s, {
+        type: "monthly.adjust",
+        period: "2025-09",
+        field: "salesCost",
+        deltaCents: 50000,
+        note: "跨年应拒绝",
+      })
+    ).toThrow(/当前年度/);
+    expect(() =>
+      run(
+        s,
+        {
+          type: "monthly.adjust",
+          period: "2026-09",
+          field: "salesCost",
+          deltaCents: 50000,
+          note: "无写权限应拒绝",
+        },
+        102,
+        "finance",
+        { adminUserId: 102, canWrite: false, canReview: true }
+      )
+    ).toThrow(/无本模块/);
+
+    s = run(s, {
+      type: "monthly.adjust",
+      period: "2026-09",
+      field: "salesCost",
+      deltaCents: 425000,
+      baseSnapshotCents: 14575000,
+      note: "补录9月线下采购",
+    });
+    expect(s.certifications[0].stale).toBe(true);
+    expect(s.allocationRecords[0].stale).toBe(true);
+    expect(s.monthlyAdjustments).toHaveLength(1);
+    expect(s.monthlyAdjustments![0]).toMatchObject({
+      period: "2026-09",
+      field: "salesCost",
+      deltaCents: 425000,
+      baseSnapshotCents: 14575000,
+      note: "补录9月线下采购",
+      updatedBy: 101,
+    });
+    expect(s.monthlyAdjustments![0].history).toHaveLength(1);
+
+    s = run(s, {
+      type: "monthly.adjust",
+      period: "2026-09",
+      field: "salesCost",
+      deltaCents: -200000,
+      baseSnapshotCents: 14575000,
+      note: "供应商退差价",
+    });
+    expect(s.monthlyAdjustments![0].deltaCents).toBe(-200000);
+    expect(s.monthlyAdjustments![0].history).toHaveLength(2);
+    expect(s.monthlyAdjustments![0].history![1]).toMatchObject({
+      action: "adjust",
+      previousDeltaCents: 425000,
+      deltaCents: -200000,
+      note: "供应商退差价",
+    });
+
+    const ws = financeWorkspace(s, 3);
+    expect(ws.store.monthlyAdjustments).toHaveLength(1);
+
+    s = run(s, {
+      type: "monthly.clear",
+      period: "2026-09",
+      field: "salesCost",
+      note: "已补录正式入库单",
+    });
+    expect(s.monthlyAdjustments![0].deltaCents).toBe(0);
+    expect(s.monthlyAdjustments![0].history).toHaveLength(3);
+    expect(s.monthlyAdjustments![0].history![2].action).toBe("clear");
+    expect(() =>
+      run(s, {
+        type: "monthly.clear",
+        period: "2026-09",
+        field: "salesCost",
+      })
+    ).toThrow(/无手工调整/);
+
+    let locked = ready();
+    locked = run(locked, payment(locked, 1500));
+    locked = run(locked, { type: "payment.submit", id: locked.payments[0].id });
+    expect(() =>
+      run(locked, {
+        type: "monthly.adjust",
+        period: "2026-09",
+        field: "income",
+        deltaCents: 1000,
+        note: "锁定年度不可调",
+      })
+    ).toThrow(/锁定/);
+  });
 });

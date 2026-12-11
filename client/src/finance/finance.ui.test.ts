@@ -32,7 +32,7 @@ async function render(element: React.ReactElement = createElement(OperationsFina
 function text() { return document.body.textContent ?? ""; }
 function button(label: string, parent: ParentNode = document.body) { const item = Array.from(parent.querySelectorAll("button")).find(item => item.textContent === label); if (!item) throw new Error(`BUTTON_NOT_FOUND:${label}`); return item; }
 async function click(label: string) { await act(async () => button(label).click()); await settle(); }
-async function fill(id: string, value: string) { const input = document.getElementById(id); if (!(input instanceof HTMLInputElement)) throw new Error(`INPUT_NOT_FOUND:${id}`); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); }
+async function fill(id: string, value: string) { const input = document.getElementById(id); if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) throw new Error(`INPUT_NOT_FOUND:${id}`); const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; await act(async () => { Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); }
 async function submit(id: string) { const form = document.getElementById(id)?.closest("form"); if (!form) throw new Error("FORM_NOT_FOUND"); await act(async () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))); await settle(); }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { resolve, promise }; }
 beforeEach(() => {
@@ -175,6 +175,133 @@ describe("finance native real-RPC frontend", () => {
     await click("采购入库（1）");
     expect(text()).toContain("RK202611190001");
     expect(text()).not.toContain("XS20261118-4");
+  });
+  it("supports clicking monthly overview cells to submit signed delta adjustment with note, inspect summary, and restore system value", async () => {
+    state.rpc.meta.query.mockImplementation(async () => meta(true));
+    let currentWs: FinanceEquityWorkspace = {
+      ...workspace(2026),
+      monthly: Array.from({ length: 12 }, (_, i) => ({
+        month: i + 1,
+        period: `2026-${String(i + 1).padStart(2, "0")}`,
+        profit: i === 8 ? { ...zeroProfit, salesCost: 14575000, netProfitCents: -14575000 } : { ...zeroProfit },
+        cashInCents: 0,
+        cashOutCents: 0,
+        base: {
+          income: 0,
+          salesCost: i === 8 ? 14575000 : 0,
+          payroll: 0,
+          expense: 0,
+          cashInCents: 0,
+          cashOutCents: 0,
+        },
+      })),
+    };
+    state.rpc.workspace.query.mockImplementation(async () => currentWs);
+    state.rpc.mutate.mutate.mockImplementation(async (input: { action: Record<string, unknown> }) => {
+      if (input.action.type === "monthly.adjust") {
+        currentWs = {
+          ...currentWs,
+          revision: currentWs.revision + 1,
+          store: {
+            ...currentWs.store,
+            monthlyAdjustments: [
+              {
+                period: "2026-09",
+                field: "salesCost",
+                deltaCents: 425000,
+                baseSnapshotCents: 14575000,
+                note: String(input.action.note),
+                updatedBy: 101,
+                updatedAt: "2026-12-11T14:30:00.000Z",
+                history: [
+                  {
+                    action: "adjust",
+                    previousDeltaCents: 0,
+                    deltaCents: 425000,
+                    baseSnapshotCents: 14575000,
+                    targetSnapshotCents: 15000000,
+                    note: String(input.action.note),
+                    actorId: 101,
+                    at: "2026-12-11T14:30:00.000Z",
+                  },
+                ],
+              },
+            ],
+          },
+          monthly: currentWs.monthly.map(row =>
+            row.period === "2026-09"
+              ? { ...row, profit: { ...row.profit, salesCost: 15000000, netProfitCents: -15000000 } }
+              : row
+          ),
+        };
+      } else if (input.action.type === "monthly.clear") {
+        currentWs = {
+          ...currentWs,
+          revision: currentWs.revision + 1,
+          store: {
+            ...currentWs.store,
+            monthlyAdjustments: [
+              {
+                period: "2026-09",
+                field: "salesCost",
+                deltaCents: 0,
+                baseSnapshotCents: 14575000,
+                note: "恢复系统值",
+                updatedBy: 101,
+                updatedAt: "2026-12-11T14:35:00.000Z",
+              },
+            ],
+          },
+          monthly: currentWs.monthly.map(row =>
+            row.period === "2026-09"
+              ? { ...row, profit: { ...row.profit, salesCost: 14575000, netProfitCents: -14575000 } }
+              : row
+          ),
+        };
+      }
+      return currentWs;
+    });
+
+    await render();
+    expect(text()).not.toContain("已调");
+    const cell = host.querySelector('[data-adjust-cell="2026-09:salesCost"]') as HTMLElement | null;
+    expect(cell).not.toBeNull();
+    await act(async () => cell!.click());
+    await settle();
+    expect(text()).toContain("2026-09 · 采购成本");
+    expect(text()).toContain("系统值 145,750.00 元");
+    await fill("fc-adj-amount", "150000.00");
+    expect(text()).toContain("+4,250.00");
+    await fill("fc-adj-note", "补录9月线下现金采购");
+    await submit("fc-adj-amount");
+
+    expect(state.rpc.mutate.mutate).toHaveBeenCalledTimes(1);
+    expect(state.rpc.mutate.mutate.mock.calls[0][0].action).toEqual({
+      type: "monthly.adjust",
+      period: "2026-09",
+      field: "salesCost",
+      deltaCents: 425000,
+      baseSnapshotCents: 14575000,
+      note: "补录9月线下现金采购",
+    });
+    expect(text()).toContain("已调 1 项");
+    expect(host.querySelector('[data-adjust-cell="2026-09:salesCost"] .fc-adj-dot')).not.toBeNull();
+    expect(host.querySelector('[data-adjust-cell="2026-09:salesCost"]')?.getAttribute("title")).toContain("补录9月线下现金采购");
+
+    await click("已调 1 项");
+    expect(text()).toContain("手工调整记录（1 项）");
+    expect(text()).toContain("补录9月线下现金采购");
+    await click("修改");
+    expect(text()).toContain("恢复系统值");
+    await click("恢复系统值");
+
+    expect(state.rpc.mutate.mutate).toHaveBeenCalledTimes(2);
+    expect(state.rpc.mutate.mutate.mock.calls[1][0].action).toEqual({
+      type: "monthly.clear",
+      period: "2026-09",
+      field: "salesCost",
+    });
+    expect(text()).not.toContain("已调 1 项");
   });
   it("drops late old-session workspace responses and cached old-identity data", async () => {
     const pending = deferred<FinanceEquityWorkspace>(); state.rpc.meta.query.mockImplementation(async () => meta(true)); state.rpc.workspace.query.mockReturnValueOnce(pending.promise);

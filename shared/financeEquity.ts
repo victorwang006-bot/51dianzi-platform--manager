@@ -303,6 +303,49 @@ export const financeTemplateSchema = z
   })
   .strict();
 export type FinanceTemplate = z.infer<typeof financeTemplateSchema>;
+export const financeMonthlyAdjustmentFieldSchema = z.enum([
+  "income",
+  "salesCost",
+  "payroll",
+  "expense",
+  "cashInCents",
+  "cashOutCents",
+]);
+export type FinanceMonthlyAdjustmentField = z.infer<
+  typeof financeMonthlyAdjustmentFieldSchema
+>;
+export const financeMonthlyAdjustmentLogSchema = z
+  .object({
+    action: z.enum(["adjust", "clear"]),
+    previousDeltaCents: financeSignedMoneySchema,
+    deltaCents: financeSignedMoneySchema,
+    baseSnapshotCents: financeMoneySchema.optional(),
+    targetSnapshotCents: financeMoneySchema.optional(),
+    note: text,
+    actorId: employeeId,
+    at: dateTime(),
+  })
+  .strict();
+export type FinanceMonthlyAdjustmentLog = z.infer<
+  typeof financeMonthlyAdjustmentLogSchema
+>;
+export const financeMonthlyAdjustmentSchema = z
+  .object({
+    period,
+    field: financeMonthlyAdjustmentFieldSchema,
+    /** 有符号差额（分）：最终生效值 = max(0, 系统原值 + deltaCents) */
+    deltaCents: financeSignedMoneySchema,
+    /** 最近一次调整时的系统原值快照 */
+    baseSnapshotCents: financeMoneySchema.optional(),
+    note: text,
+    updatedBy: employeeId,
+    updatedAt: dateTime(),
+    history: z.array(financeMonthlyAdjustmentLogSchema).max(50).optional(),
+  })
+  .strict();
+export type FinanceMonthlyAdjustment = z.infer<
+  typeof financeMonthlyAdjustmentSchema
+>;
 export const financeYearStateSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -313,6 +356,10 @@ export const financeYearStateSchema = z
     performanceRecords: z.array(financePerformanceSchema).max(50),
     allocationRecords: z.array(financeAllocationSchema).max(50),
     payments: z.array(financePaymentSchema).max(5000),
+    monthlyAdjustments: z
+      .array(financeMonthlyAdjustmentSchema)
+      .max(200)
+      .optional(),
   })
   .strict();
 export type FinanceYearState = z.infer<typeof financeYearStateSchema>;
@@ -396,6 +443,24 @@ export const financeEquityActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("payment.submit"), id }).strict(),
   z.object({ type: z.literal("payment.approve"), id }).strict(),
   z.object({ type: z.literal("payment.return"), id, reason: text }).strict(),
+  z
+    .object({
+      type: z.literal("monthly.adjust"),
+      period,
+      field: financeMonthlyAdjustmentFieldSchema,
+      deltaCents: financeSignedMoneySchema,
+      baseSnapshotCents: financeMoneySchema.optional(),
+      note: text,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("monthly.clear"),
+      period,
+      field: financeMonthlyAdjustmentFieldSchema,
+      note: text.optional(),
+    })
+    .strict(),
 ]);
 export type FinanceEquityAction = z.infer<typeof financeEquityActionSchema>;
 export const financeEquityQuerySchema = z
@@ -495,6 +560,7 @@ export interface FinanceEquityWorkspace {
     entries: FinanceEntry[];
     years: FinanceCertification[];
     templates: FinanceTemplate[];
+    monthlyAdjustments?: FinanceMonthlyAdjustment[];
   };
   equity: {
     year: number;
@@ -513,6 +579,7 @@ export interface FinanceEquityWorkspace {
     profit: FinanceProfit;
     cashInCents: number;
     cashOutCents: number;
+    base?: Record<FinanceMonthlyAdjustmentField, number>;
   }>;
   autoSync?: FinanceAutoSyncSummary;
   autoEntries?: FinanceAutoEntry[];
