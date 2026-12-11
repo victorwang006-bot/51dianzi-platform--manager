@@ -21,7 +21,7 @@ import GrantsPanel from "./GrantsPanel";
 const zeroProfit: FinanceProfit = { income: 0, salesCost: 0, payroll: 0, expense: 0, incomeTax: 0, otherIncome: 0, otherExpense: 0, profitShare: 0, netProfitCents: 0, distributionBaseCents: 0, poolCents: 0 };
 function meta(read = false): FinanceEquityMeta { return { companyId: "51dianzi-platform", companyName: "合成测试账套", actorId: state.user.id, canRead: read, canWrite: read, canReview: read, isSuper: false, ...(read ? { employees: [{ id: 101, name: "测试员工甲", status: "active" }, { id: 202, name: "测试员工乙", status: "active" }] } : {}) }; }
 function workspace(year = 2026): FinanceEquityWorkspace {
-  return { companyId: "51dianzi-platform", year, revision: 7, store: { years: [], templates: [], entries: [{ id: "synthetic-entry-1", version: 1, data: { kind: "income", period: `${year}-01`, amountCents: 12300, paidCents: 10000, paidDate: `${year}-01-02`, sourceKey: "SYNTHETIC-SOURCE", description: "合成收入测试单据", proof: "合成归档凭证" }, workflow: { status: "draft", createdBy: 101, lastEditedBy: 101, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" } }] }, equity: { year, performanceRecords: [], allocationRecords: [], payments: [] }, profit: { ...zeroProfit, income: 987600, netProfitCents: 444400 }, totals: { ...zeroProfit }, cashInCents: 111100, cashOutCents: 222200, monthly: [{ month: 1, period: `${year}-01`, profit: { ...zeroProfit }, cashInCents: 0, cashOutCents: 0 }] };
+  return { companyId: "51dianzi-platform", year, revision: 7, store: { years: [], templates: [], entries: [{ id: "synthetic-entry-1", version: 1, data: { kind: "expense", period: `${year}-01`, amountCents: 12300, paidCents: 10000, paidDate: `${year}-01-02`, sourceKey: "SYNTHETIC-SOURCE", description: "合成费用测试单据", proof: "合成归档凭证" }, workflow: { status: "draft", createdBy: 101, lastEditedBy: 101, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" } }] }, equity: { year, performanceRecords: [], allocationRecords: [], payments: [] }, profit: { ...zeroProfit, income: 987600, netProfitCents: 444400 }, totals: { ...zeroProfit }, cashInCents: 111100, cashOutCents: 222200, monthly: [{ month: 1, period: `${year}-01`, profit: { ...zeroProfit }, cashInCents: 0, cashOutCents: 0 }] };
 }
 function mine(year = 2026, actorId = 101): FinanceEquityMine {
   return { year, actorId, payroll: [{ id: "synthetic-pay-1", period: `${year}-01`, grossCents: 100000, commissionCents: 20000, taxCents: 10000, personalDeductionsCents: 5000, netCents: 85000, status: "confirmed" }], allocations: [], payments: [], pending: true };
@@ -79,13 +79,14 @@ describe("finance native real-RPC frontend", () => {
     expect(text()).not.toContain("尚无真实年度核定，不展示假利润或分配数字");
     expect(text()).toContain("采购成本");
     expect(text()).not.toContain("销售成本");
-    expect(Array.from(host.querySelectorAll('[role="tab"]')).slice(0, 4).map(item => item.textContent)).toEqual(["利润统计", "收入采购成本", "费用记录", "工资记录"]);
+    expect(Array.from(host.querySelectorAll('[role="tab"]')).map(item => item.textContent)).toEqual(["利润统计", "费用记录", "工资记录", "权益管理", "本人工资"]);
+    expect(host.querySelector("#fc-tab-income")).toBeNull();
     await click("权益管理"); expect(text()).toContain("年度权益管理"); expect(text()).toContain("参与总业绩");
     expect(host.querySelector('a[href="/profile/equity/manage"]')).toBeNull();
     await click("本人工资"); expect(state.rpc.mine.query).toHaveBeenCalledOnce(); expect(text()).toContain("850.00");
   });
   it("sends contract-complete entry drafts with integer cents and optimistic revision", async () => {
-    state.rpc.meta.query.mockImplementation(async () => meta(true)); await render(); await click("收入采购成本"); await click("新增单据");
+    state.rpc.meta.query.mockImplementation(async () => meta(true)); await render(); await click("费用记录"); await click("新增单据");
     await fill("fc-entry-amount", "10.29"); await fill("fc-entry-source", "SYNTHETIC-NEW"); await fill("fc-entry-description", "合成测试新增说明"); await fill("fc-entry-proof", "合成凭证编号");
     await submit("fc-entry-amount");
     expect(state.rpc.mutate.mutate).toHaveBeenCalledOnce();
@@ -98,7 +99,7 @@ describe("finance native real-RPC frontend", () => {
     state.rpc.mutate.mutate.mockImplementation(async (input: FinanceEquityMutation) => {
       const next = workspace(input.year); next.revision = 8; next.store.entries[0].workflow.status = "review"; return next;
     });
-    await render(); await click("收入采购成本"); await click("提交复核");
+    await render(); await click("费用记录"); await click("提交复核");
     expect(state.rpc.mutate.mutate.mock.calls[0][0].action).toEqual({ type: "entry.submit", id: "synthetic-entry-1" });
     await click("退回"); await fill("fc-return-reason", "合成测试凭证需补充"); await submit("fc-return-reason");
     expect(state.rpc.mutate.mutate.mock.calls[1][0]).toMatchObject({ expectedRevision: 8, action: { type: "entry.return", id: "synthetic-entry-1", reason: "合成测试凭证需补充" } });
@@ -135,10 +136,10 @@ describe("finance native real-RPC frontend", () => {
     expect(onGrant).toHaveBeenCalledWith(202, true, false); expect(state.rpc.mutate.mutate).not.toHaveBeenCalled();
   });
   it("reuses an identical failed write request ID and blocks synchronous duplicate submits", async () => {
-    state.rpc.meta.query.mockImplementation(async () => meta(true)); state.rpc.mutate.mutate.mockRejectedValueOnce(new Error("合成网络异常")); await render(); await click("收入采购成本"); await click("提交复核");
+    state.rpc.meta.query.mockImplementation(async () => meta(true)); state.rpc.mutate.mutate.mockRejectedValueOnce(new Error("合成网络异常")); await render(); await click("费用记录"); await click("提交复核");
     const first = state.rpc.mutate.mutate.mock.calls[0][0]; await click("提交复核"); expect(state.rpc.mutate.mutate.mock.calls[1][0].requestId).toBe(first.requestId);
   });
-  it("displays live business/mall/procurement autoSync breakdown and filters auto-synced entries", async () => {
+  it("displays live business/mall/procurement autoSync breakdown on overview without duplicate income/cost tab", async () => {
     state.rpc.meta.query.mockImplementation(async () => meta(true));
     state.rpc.workspace.query.mockImplementation(async (input: { year: number }) => ({
       ...workspace(input.year),
@@ -171,12 +172,7 @@ describe("finance native real-RPC frontend", () => {
     expect(host.querySelector(".fc-grid--4")).not.toBeNull();
     expect(text()).not.toContain("累计收入（元）");
     expect(text()).not.toContain("累计净利润（元）");
-    await click("收入采购成本");
-    expect(text()).toContain("XS20261118-4");
-    expect(text()).toContain("RK202611190001");
-    await click("采购入库（1）");
-    expect(text()).toContain("RK202611190001");
-    expect(text()).not.toContain("XS20261118-4");
+    expect(host.querySelector("#fc-tab-income")).toBeNull();
   });
   it("supports clicking monthly overview cells to submit signed delta adjustment with note, inspect summary, and restore system value", async () => {
     state.rpc.meta.query.mockImplementation(async () => meta(true));

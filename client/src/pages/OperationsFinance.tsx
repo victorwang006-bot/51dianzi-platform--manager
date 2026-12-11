@@ -22,7 +22,7 @@ import { useFinanceQuery } from "@/finance/query";
 import { personalCenterIdentity } from "./profileModel";
 import "@/finance/finance.css";
 
-const TABS = [{ key: "overview", label: "利润统计" }, { key: "income", label: "收入采购成本" }, { key: "expense", label: "费用记录" }, { key: "payroll", label: "工资记录" }] as const;
+const TABS = [{ key: "overview", label: "利润统计" }, { key: "expense", label: "费用记录" }, { key: "payroll", label: "工资记录" }] as const;
 type FinanceTab = typeof TABS[number]["key"] | "equity" | "mine";
 function Loading() { return <div className="fc-loading" role="status" aria-label="正在加载财务记录"><Skeleton className="h-28 w-full rounded-lg" /><Skeleton className="h-[460px] w-full rounded-lg" /></div>; }
 function Failure({ error, retry, busy = false }: { error: unknown; retry(): void; busy?: boolean }) { return <div className="fc-error" role="alert">{financeError(error)} <Button size="sm" variant="outline" disabled={busy} onClick={retry}>重试</Button></div>; }
@@ -122,7 +122,6 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
       <div id={`fc-panel-${tab}`} role="tabpanel" aria-labelledby={`fc-tab-${tab}`} key={selection}>
         {tab === "mine" ? mineQuery.isFetching || mineQuery.isPending ? <Loading /> : mineQuery.isError ? <Failure error={mineQuery.error} retry={() => { void mineQuery.refetch(); }} /> : mineQuery.data ? <MinePayroll mine={mineQuery.data} /> : null : workspaceQuery.isFetching || workspaceQuery.isPending ? <Loading /> : workspaceQuery.isError ? <Failure error={workspaceQuery.error} retry={() => { void workspaceQuery.refetch(); }} /> : panelProps ? <>
           {tab === "overview" && <OverviewPanel {...panelProps} />}
-          {tab === "income" && <EntriesPanel {...panelProps} kinds={["income", "salesCost", "otherIncome", "incomeTax", "profitShare"]} />}
           {tab === "expense" && <><EntriesPanel {...panelProps} kinds={["expense", "otherExpense", "asset", "deposit", "prepayment"]} /><TemplatesPanel {...panelProps} /></>}
           {tab === "payroll" && <EntriesPanel {...panelProps} kinds={["payroll"]} />}
           {tab === "equity" && <EquityPanel {...panelProps} />}
