@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import esbuild from 'esbuild';
 import vm from 'node:vm';
 import { patchStockProtocol } from './patch_stock_protocol.mjs';
+import { buildCustomerStockReadRuntime, patchCustomerStockPageFront, patchCustomerStockPageAdmin } from './patch_customer_stock_page.mjs';
 const repo=process.env.PLATFORM_REPO||'/home/ubuntu/work/platform',live=process.env.LIVE_BASELINE_DIR||'/home/ubuntu/work/live',out=process.env.RELEASE_OUT_DIR||'/home/ubuntu/work/package-release';
 fs.mkdirSync(out,{recursive:true});
 const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
@@ -37,12 +38,15 @@ let next=once(base,'  "inbound.revise",','  "inbound.updatePackageTotal",\n  "in
 next=once(next,'BUSINESS_METHOD_CAPABILITIES["inbound.revise"] = INVENTORY_INBOUND;','BUSINESS_METHOD_CAPABILITIES["inbound.updatePackageTotal"] = INVENTORY_INBOUND;\nBUSINESS_METHOD_CAPABILITIES["inbound.revise"] = INVENTORY_INBOUND;','native write permission');
 next=`import { buildPackageRuntime as __buildInboundPackageRuntime } from '../runtime/${runtimeName}';\n`+once(next,'var appRouter = router({',injection+'\nvar appRouter = router({','front appRouter');
 const stockProtocol=patchStockProtocol(next,repo);next=stockProtocol.code;
+const customerStockRuntime=await buildCustomerStockReadRuntime(repo,out);
+const customerStockFront=patchCustomerStockPageFront(next,customerStockRuntime);next=customerStockFront.code;
 new vm.SourceTextModule(next);esbuild.transformSync(next,{loader:'js',format:'esm',target:'esnext'});fs.writeFileSync(path.join(out,'front-index.js'),next);
 const adminBase=fs.readFileSync(path.join(live,'admin-backend-index.js'),'utf8');
 let adminNext=once(adminBase,'var inboundBusinessRouter = router({','var inboundBusinessRouter = router({\nupdatePackageTotal: businessMutation("inbound.updatePackageTotal", "inventory"),','admin inbound BFF');
 // The live strict context-grant schema has no inventoryScopeWrite field.
 // Only omit it on the read-only context projection; keep write coverage elsewhere.
 adminNext=once(adminNext,'                inventoryScopeWrite: officialInventoryPermissions.write === true && businessScopeAllows(scope, "inventory", "write"),','                ...(!contextProjection ? { inventoryScopeWrite: officialInventoryPermissions.write === true && businessScopeAllows(scope, "inventory", "write") } : {}),','admin context inventory grant');
+const customerStockAdmin=patchCustomerStockPageAdmin(adminNext);adminNext=customerStockAdmin.code;
 new vm.SourceTextModule(adminNext);esbuild.transformSync(adminNext,{loader:'js',format:'esm',target:'esnext'});fs.writeFileSync(path.join(out,'admin-backend-index.js'),adminNext);
-fs.writeFileSync(path.join(out,'backend-manifest.json'),JSON.stringify({runtimeName,runtimeSha256:sha(runtime),oldIndexSha256:sha(base),newIndexSha256:sha(next),oldAdminIndexSha256:sha(adminBase),newAdminIndexSha256:sha(adminNext),bridgeRequirements:imports,sourceInputs:Object.keys(result.metafile.inputs),stockProtocol:{records:stockProtocol.records,sourceHashes:stockProtocol.sourceHashes}},null,2)+'\n');
+fs.writeFileSync(path.join(out,'backend-manifest.json'),JSON.stringify({runtimeName,runtimeSha256:sha(runtime),oldIndexSha256:sha(base),newIndexSha256:sha(next),oldAdminIndexSha256:sha(adminBase),newAdminIndexSha256:sha(adminNext),bridgeRequirements:imports,sourceInputs:Object.keys(result.metafile.inputs),stockProtocol:{records:stockProtocol.records,sourceHashes:stockProtocol.sourceHashes},customerStockPage:{...customerStockRuntime,frontPatchRecords:customerStockFront.records,adminPatchRecords:customerStockAdmin.records}},null,2)+'\n');
 console.log('BACKEND_BUILD_OK',runtimeName,JSON.stringify(imports));

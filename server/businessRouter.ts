@@ -562,7 +562,7 @@ async function forwardBusinessMethod(
   // workbench authorization system. The portal rechecks its original staff
   // permissions for the fixed method below on every request.
   const merchantId = businessMerchantIdFromContext(ctx);
-  const customerInventory = capability.method === "channelInventory.listTeamMaterials" && params !== null
+  const customerInventory = ["channelInventory.listTeamMaterials", "channelInventory.listUploadBatches"].includes(capability.method) && params !== null
     && typeof params === "object" && (params as { customerId?: unknown }).customerId !== undefined;
   return withCurrentBusinessAuthorization(ctx, merchantId, { ...capability, customerInventory }, async ({ staffBinding, scope, merchant, officialInventoryPermissions }) => {
     const binding = businessEnterpriseBindingFromMerchant(merchant);

@@ -15,6 +15,7 @@ const [stage,front,admin,pub]=process.argv.slice(2),b=JSON.parse(fs.readFileSync
 const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 for(const[p,expected]of[[path.join(front,'dist/index.js'),b.oldIndexSha256],[path.join(admin,'dist/index.js'),b.oldAdminIndexSha256],[path.join(pub,'index.html'),f.oldHtmlSha256],[path.join(pub,'assets',f.oldBwpName),f.oldBwpSha256]])if(hash(p)!==expected)throw Error('CONCURRENT_RELEASE_ABORT '+p);
 for(const[name,expected]of[['front-index.js',b.newIndexSha256],['admin-backend-index.js',b.newAdminIndexSha256],[b.runtimeName,b.runtimeSha256],[f.newBwpName,f.newBwpSha256],['admin-index.html',f.newHtmlSha256]]){const p=path.join(stage,name);if(hash(p)!==expected)throw Error('STAGED_HASH_MISMATCH '+name);if(name.endsWith('.js')||name.endsWith('.mjs'))new vm.SourceTextModule(fs.readFileSync(p,'utf8'));}
+if(b.customerStockPage){const c=b.customerStockPage,p=path.join(stage,c.runtimeName);if(hash(p)!==c.runtimeSha256)throw Error('CUSTOMER_STOCK_RUNTIME_HASH_MISMATCH');new vm.SourceTextModule(fs.readFileSync(p,'utf8'));}
 console.log('LIVE_BASELINES_AND_ALL_STAGED_HASHES_MATCH');
 JS
 cp -p "$FRONT/dist/index.js" "$BACKUP/front-index.js"
@@ -42,6 +43,8 @@ RUNTIME=$(node -e "console.log(require('$STAGE/backend-manifest.json').runtimeNa
 BWP=$(node -e "console.log(require('$STAGE/frontend-manifest.json').newBwpName)")
 mkdir -p "$FRONT/runtime"
 install -m 644 "$STAGE/$RUNTIME" "$FRONT/runtime/$RUNTIME"
+CUSTOMER_RUNTIME=$(node -e "console.log(require('$STAGE/backend-manifest.json').customerStockPage?.runtimeName||'')")
+if [ -n "$CUSTOMER_RUNTIME" ]; then install -m 644 "$STAGE/$CUSTOMER_RUNTIME" "$FRONT/runtime/$CUSTOMER_RUNTIME"; fi
 install -m 644 "$STAGE/$BWP" "$ADMIN_PUBLIC/assets/$BWP"
 # The December 10 full-build omitted the reader's default file. Preserve the
 # matching immutable worker and make rollback builds restartable as well.
@@ -80,6 +83,7 @@ node --input-type=module - "$STAGE" "$FRONT" "$ADMIN_BACK" "$ADMIN_PUBLIC" <<'JS
 import fs from 'node:fs';import crypto from 'node:crypto';import path from 'node:path';import{execFileSync}from'node:child_process';
 const[s,front,admin,pub]=process.argv.slice(2),b=JSON.parse(fs.readFileSync(path.join(s,'backend-manifest.json'))),f=JSON.parse(fs.readFileSync(path.join(s,'frontend-manifest.json'))),h=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 for(const[p,x]of[[front+'/dist/index.js',b.newIndexSha256],[admin+'/dist/index.js',b.newAdminIndexSha256],[pub+'/index.html',f.newHtmlSha256],[pub+'/assets/'+f.newBwpName,f.newBwpSha256],[front+'/runtime/'+b.runtimeName,b.runtimeSha256]])if(h(p)!==x)throw Error('LIVE_HASH_MISMATCH '+p);
+if(b.customerStockPage&&h(front+'/runtime/'+b.customerStockPage.runtimeName)!==b.customerStockPage.runtimeSha256)throw Error('LIVE_CUSTOMER_STOCK_RUNTIME_HASH_MISMATCH');
 const ps=JSON.parse(execFileSync('pm2',['jlist'],{encoding:'utf8'})).filter(p=>['dianzi51','dianzi51-admin'].includes(p.name));
 if(ps.length!==6||ps.some(p=>p.pm2_env.status!=='online'))throw Error('APPLICATION_PROCESS_NOT_ONLINE');
 console.log('ALL_LIVE_HASHES_MATCH_AND_SIX_APP_PROCESSES_ONLINE');
