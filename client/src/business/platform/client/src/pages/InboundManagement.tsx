@@ -2042,7 +2042,7 @@ export default function InboundManagement() {
                               已付 {row.paymentPercentage}%
                             </div>
                           )}
-                        <div className="text-[11px]">应付 {row.payableAmount == null ? "—" : "¥" + __i2_fmt(row.payableAmount)} · 已付 ¥{__i2_fmt(row.paidAmount || "0")} · 未付 {row.outstandingAmount == null ? "—" : "¥" + __i2_fmt(row.outstandingAmount)}</div>
+                        <div className="text-[11px]">应付 {row.payableAmount == null ? "—" : "¥" + __i2_fmt(row.payableAmount)} · 已付 {row.paidAmount == null ? "—" : "¥" + __i2_fmt(row.paidAmount)} · 未付 {row.outstandingAmount == null ? "—" : "¥" + __i2_fmt(row.outstandingAmount)}</div>
                       </td>
                       <td>
                         <div
@@ -2548,10 +2548,9 @@ export default function InboundManagement() {
                   <div className="rounded-lg border border-[#E3E8EF] p-3">
                     <div className="text-[12px] text-[#8A94A3]">累计已付</div>
                     <div className="inbound-payment-total mt-1 text-[15px] font-semibold text-[#185FA5] tabular-nums">
-                      ¥
-                      {formatInboundMoney(
-                        currentPaymentOrder.paidAmount || "0",
-                      )}
+                      {currentPaymentOrder.paidAmount == null
+                        ? "—"
+                        : `¥${formatInboundMoney(currentPaymentOrder.paidAmount)}`}
                     </div>
                   </div>
                   <div className="rounded-lg border border-[#E3E8EF] p-3">
@@ -3161,7 +3160,7 @@ function InboundPaymentRows({ row }: { row: InboundRow }) {
       <tr>
         <td className="label-cell">已付金额</td>
         <td className="inbound-numeric">
-          ¥{formatInboundMoney(row.paidAmount || "0")}
+          {row.paidAmount == null ? "—" : `¥${formatInboundMoney(row.paidAmount)}`}
         </td>
         <td className="label-cell">待付金额</td>
         <td className="inbound-numeric">

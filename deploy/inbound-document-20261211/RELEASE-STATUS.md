@@ -12,7 +12,7 @@
 
 ## 本地验收
 
-平台选定 14 组 380 项通过，其中整单 17 项使用实际路由及内存 SQL 事务执行器，非 MySQL 集成测试。前端、网关、供应商及保留商城/业务订单选定 13 组 169 项通过，其中整单 20 项。manager 完整类型检查和两个仓库差异检查通过。
+平台选定 14 组 380 项通过，其中整单 17 项使用实际路由及内存 SQL 事务执行器，非 MySQL 集成测试。前端、网关、供应商及保留商城/业务订单选定 13 组 170 项通过，其中整单 21 项。未返回金额在列表、付款汇总和详情中保持未知，不将已付金额补零。manager 完整类型检查和两个仓库差异检查通过。
 
 最终联合构建通过 ESM、全原生词法引用、字节逆恢复及源码冻结证明。商城 486、两个业务销售块、原生 bulk、身份和通知桥接保持字节不变。两个实际组件在无登录身份、零 RPC 的同 React/QueryClient/tRPC provider 下成功 SSR，并以硬断言检查。
 
@@ -23,8 +23,8 @@
 - runtime：`inboundPackage.8a83e667380a6daf0490420f.runtime.mjs`，SHA256 `8a83e667380a6daf0490420f86b47173e0930648d2ae58df0ef6ab16045dd5f0`。
 - front：`c297f42c5c3dfa21ab9fb2735cc0b52ad7b1f8e4b1e7ee369cc6b4bcbffcdbcb`。
 - admin：`51d8215f0389a0e02b9da04110f653107cca3d013c886f7ffb5555e0e5328f7c`。
-- BWP：`BusinessWorkbenchPage-inbound-document-20261211-a17e8fc5f40afda771dcb10d.js`，SHA256 `a17e8fc5f40afda771dcb10d68257d640eda192295abf0827323ded5c11be9e4`。
-- HTML：`668a26eb4c9cd09ea1cc756bd2a4410bef4707421109d3ca24849218f758ee18`。
+- BWP：`BusinessWorkbenchPage-inbound-document-20261211-12a387ba6f2cb36cb920378a.js`，SHA256 `12a387ba6f2cb36cb920378a5ac7cf934aa102e629a2663cf06b2bfac473eb95`。
+- HTML：`4a44a527eb5608628aeb37d7b70e37816f9e8c2a0fb092f32241541c5e666bb6`。
 
 完整产物、manifest 和本地日志保留在仓库外 `/home/ubuntu/work/inbound-document-release`，不提交生产日志、私有诊断环境或密钥。
 

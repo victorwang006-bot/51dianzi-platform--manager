@@ -400,6 +400,18 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
     expect(host.textContent).toContain("共 2 条");
     expect(runtime.queryInputs[0]).toEqual({ status: "all" });
   });
+  it("整单金额未返回时列表与详情保持未知，不把已付金额补为零", async () => {
+    const document = runtime.documents[0];
+    for (const key of ["documentCostTotal", "documentPayableAmount", "documentPaidAmount", "documentOutstandingAmount"])
+      delete document[key];
+    await render();
+    expect(host.querySelector(".inbound-list-table tbody > tr")?.textContent)
+      .toContain("应付 — · 已付 — · 未付 —");
+    await menu("查看详情");
+    const detail = host.querySelector('[aria-label="入库单详情"]')!;
+    const label = Array.from(detail.querySelectorAll("td")).find(node => node.textContent === "已付金额")!;
+    expect(label.nextElementSibling?.textContent).toBe("—");
+  });
   it("任一成员new显示组badge，折叠只确认实际展示主成员，展开确认其余明细", async () => {
     runtime.newIds.add("inbound:2");
     await render();
