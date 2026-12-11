@@ -71,7 +71,7 @@ describe("finance native real-RPC frontend", () => {
     expect(host.querySelector("tfoot")?.textContent).toContain("年度合计");
     const headings = Array.from(host.querySelectorAll("h2")).map(item => item.textContent);
     expect(headings.indexOf("年度利润统计")).toBe(0);
-    expect(headings.indexOf("已确认单据累计与月度统计")).toBe(1);
+    expect(headings.indexOf("月度统计")).toBe(1);
     expect(text()).not.toContain("年度核定与更正版本");
     expect(text()).not.toContain("财务独立经办 / 复核委派");
     expect(text()).not.toContain("利润仅展示服务端已复核且来源未变化的年度快照");
@@ -168,7 +168,9 @@ describe("finance native real-RPC frontend", () => {
     expect(text()).toContain("存货价值（元）");
     expect(text()).toContain("218,020.50");
     expect(text()).toContain("现货 214,020.50 · 打包残值 4,000.00");
-    expect(host.querySelector(".fc-grid--5")).not.toBeNull();
+    expect(host.querySelector(".fc-grid--4")).not.toBeNull();
+    expect(text()).not.toContain("累计收入（元）");
+    expect(text()).not.toContain("累计净利润（元）");
     await click("收入采购成本");
     expect(text()).toContain("XS20261118-4");
     expect(text()).toContain("RK202611190001");

@@ -3,7 +3,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { FinanceEquityWorkspace, FinanceMonthlyAdjustment, FinanceMonthlyAdjustmentField } from "@shared/financeEquity";
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { centsInput, centsText, financeError, moneyInputToCents } from "./input";
 import { Field, TextField, type FinancePanelProps } from "./ui";
 
@@ -96,6 +96,8 @@ export default function OverviewPanel(props: FinancePanelProps) {
   const costSub = autoSync && autoSync.procurementCount > 0
     ? `采购入库 ${autoSync.procurementCount} 单`
     : undefined;
+  const payrollExpenseTotal = profit.payroll + profit.expense;
+  const payrollExpenseSub = `工资 ${centsText(profit.payroll)} · 费用 ${centsText(profit.expense)}`;
   const inventoryValueCents = autoSync?.inventoryValueCents ?? 0;
   const inventoryParts: string[] = [];
   if (autoSync) {
@@ -104,6 +106,7 @@ export default function OverviewPanel(props: FinancePanelProps) {
     if (autoSync.packagePoolCount > 0 || autoSync.packageResidualCents > 0) inventoryParts.push(`打包残值 ${centsText(autoSync.packageResidualCents)}`);
   }
   const inventorySub = inventoryParts.length > 0 ? inventoryParts.join(" · ") : undefined;
+  const poolSub = `可分配基数 ${centsText(profit.distributionBaseCents)}`;
 
   const allAdjustments = workspace.store.monthlyAdjustments ?? [];
   const adjMap = new Map<string, FinanceMonthlyAdjustment>();
@@ -128,13 +131,6 @@ export default function OverviewPanel(props: FinancePanelProps) {
     setShowHistory(false);
   }
 
-  function cellKeyDown(event: KeyboardEvent<HTMLTableCellElement>, row: MonthlyRow, field: FinanceMonthlyAdjustmentField) {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      openCellEditor(row, field);
-    }
-  }
-
   function cellTitle(row: MonthlyRow, field: FinanceMonthlyAdjustmentField, adj?: FinanceMonthlyAdjustment): string | undefined {
     const label = MONTHLY_FIELD_LABELS[field];
     if (adj && adj.deltaCents !== 0) {
@@ -149,21 +145,28 @@ export default function OverviewPanel(props: FinancePanelProps) {
     const value = rowFieldValue(row, field);
     const adj = adjMap.get(`${row.period}:${field}`);
     const hasAdj = !!adj && adj.deltaCents !== 0;
-    const editable = meta.canWrite;
+    const title = cellTitle(row, field, adj);
+    if (!meta.canWrite) {
+      return (
+        <td key={field} className="fc-number" title={title} data-adjust-cell={`${row.period}:${field}`}>
+          {hasAdj && <span className="fc-adj-dot" aria-hidden="true" />}
+          {centsText(value)}
+        </td>
+      );
+    }
     return (
-      <td
-        key={field}
-        className={`fc-number${editable ? " fc-cell-editable" : ""}${hasAdj ? " fc-cell-adjusted" : ""}`}
-        title={cellTitle(row, field, adj)}
-        tabIndex={editable ? 0 : undefined}
-        role={editable ? "button" : undefined}
-        aria-label={editable ? `调整${row.period} ${MONTHLY_FIELD_LABELS[field]}，当前${centsText(value)}元` : undefined}
-        data-adjust-cell={`${row.period}:${field}`}
-        onClick={editable ? () => openCellEditor(row, field) : undefined}
-        onKeyDown={editable ? event => cellKeyDown(event, row, field) : undefined}
-      >
-        {hasAdj && <span className="fc-adj-dot" aria-hidden="true" />}
-        {centsText(value)}
+      <td key={field} className="fc-number">
+        <button
+          type="button"
+          className={`fc-cell-btn${hasAdj ? " is-adjusted" : ""}`}
+          title={title}
+          aria-label={`调整${row.period} ${MONTHLY_FIELD_LABELS[field]}，当前${centsText(value)}元`}
+          data-adjust-cell={`${row.period}:${field}`}
+          onClick={() => openCellEditor(row, field)}
+        >
+          {hasAdj && <span className="fc-adj-dot" aria-hidden="true" />}
+          <span>{centsText(value)}</span>
+        </button>
       </td>
     );
   }
@@ -247,17 +250,47 @@ export default function OverviewPanel(props: FinancePanelProps) {
   }
 
   const editingHistory = editingAdj?.history ? [...editingAdj.history].reverse() : [];
+  const kpiCards = [
+    { label: "营业收入（元）", value: profit.income, sub: incomeSub },
+    { label: "采购成本（元）", value: profit.salesCost, sub: costSub },
+    { label: "工资与费用（元）", value: payrollExpenseTotal, sub: payrollExpenseSub },
+    { label: "年度净利润（元）", value: profit.netProfitCents, accent: true },
+    { label: "实际现金流入（元）", value: workspace.cashInCents },
+    { label: "实际现金流出（元）", value: workspace.cashOutCents },
+    { label: "存货价值（元）", value: inventoryValueCents, sub: inventorySub },
+    { label: "20%权益池（元）", value: profit.poolCents, sub: poolSub },
+  ];
+
+  const showLiveDiff = !!confirmed && (
+    confirmed.snapshot.profit.income !== workspace.profit.income ||
+    confirmed.snapshot.profit.netProfitCents !== workspace.profit.netProfitCents
+  );
 
   return <>
-    <Card className="fc-card"><div className="fc-toolbar"><h2>年度利润统计</h2><span className="fc-muted">{confirmed ? `核定版本 v${confirmed.version}` : "实时汇总 · 待核定"}</span><span className="fc-spacer" />{meta.canWrite && <Button size="sm" disabled={busy} onClick={() => { setOpen(true); setError(null); }}>{certification ? "年度更正核定" : "年度核对与核定"}</Button>}</div>
+    <Card className="fc-card">
+      <div className="fc-toolbar">
+        <h2>年度利润统计</h2>
+        <span className="fc-muted">{confirmed ? `核定版本 v${confirmed.version}` : "实时汇总 · 待核定"}</span>
+        <span className="fc-spacer" />
+        {meta.canWrite && <Button size="sm" disabled={busy} onClick={() => { setOpen(true); setError(null); }}>{certification ? "年度更正核定" : "年度核对与核定"}</Button>}
+      </div>
       {certification?.stale && <p className="fc-error" role="status">来源单据已变化，原核定仅供历史追溯。须更正年度核定后重新核定权益分配。</p>}
-      <div className="fc-grid fc-grid--7">{[{ label: "营业收入", value: profit.income, sub: incomeSub }, { label: "采购成本", value: profit.salesCost, sub: costSub }, { label: "工资公司成本", value: profit.payroll }, { label: "经营费用", value: profit.expense }, { label: "年度净利润", value: profit.netProfitCents }, { label: "可分配基数", value: profit.distributionBaseCents }, { label: "20%权益池", value: profit.poolCents }].map(item => <div className="fc-stat" key={item.label}><span>{item.label}</span><strong>{centsText(item.value)}</strong>{item.sub && <span className="fc-stat-sub" title={item.sub}>{item.sub}</span>}</div>)}</div>
+      <div className="fc-grid fc-grid--4">
+        {kpiCards.map(item => (
+          <div className={`fc-stat${item.accent ? " fc-stat--accent" : ""}`} key={item.label}>
+            <span>{item.label}</span>
+            <strong>{centsText(item.value)}</strong>
+            {item.sub && <span className="fc-stat-sub" title={item.sub}>{item.sub}</span>}
+          </div>
+        ))}
+      </div>
+      {showLiveDiff && <p className="fc-muted" style={{ marginTop: 6 }}>实时累计收入 {centsText(workspace.profit.income)} · 实时累计净利润 {centsText(workspace.profit.netProfitCents)}（元）</p>}
       {(profit.incomeTax > 0 || profit.otherIncome > 0 || profit.otherExpense > 0 || profit.profitShare > 0 || confirmed) && <p className="fc-muted" style={{ marginTop: 6 }}>企业所得税 {centsText(profit.incomeTax)} · 其他收入 {centsText(profit.otherIncome)} · 其他支出 {centsText(profit.otherExpense)} · 利润分享 {centsText(profit.profitShare)}（元）</p>}
       {!confirmed && latest && <p className="fc-muted" style={{ marginTop: 6 }}>年度核对尚未形成有效核定版本。</p>}
     </Card>
     <Card className="fc-card">
       <div className="fc-toolbar">
-        <h2>已确认单据累计与月度统计</h2>
+        <h2>月度统计</h2>
         <span className="fc-spacer" />
         {activeAdjustments.length > 0 && (
           <button
@@ -269,8 +302,7 @@ export default function OverviewPanel(props: FinancePanelProps) {
           </button>
         )}
       </div>
-      <div className="fc-grid fc-grid--5"><div className="fc-stat"><span>累计收入（元）</span><strong>{centsText(workspace.profit.income)}</strong></div><div className="fc-stat"><span>累计净利润（元）</span><strong>{centsText(workspace.profit.netProfitCents)}</strong></div><div className="fc-stat"><span>本年实际现金流入（元）</span><strong>{centsText(workspace.cashInCents)}</strong></div><div className="fc-stat"><span>本年实际现金流出（元）</span><strong>{centsText(workspace.cashOutCents)}</strong></div><div className="fc-stat"><span>存货价值（元）</span><strong>{centsText(inventoryValueCents)}</strong>{inventorySub && <span className="fc-stat-sub" title={inventorySub}>{inventorySub}</span>}</div></div>
-      <div className="fc-table-wrap"><table><thead><tr><th>月份</th><th className="fc-number">营业收入</th><th className="fc-number">采购成本</th><th className="fc-number">工资成本</th><th className="fc-number">费用</th><th className="fc-number">净利润</th><th className="fc-number">现金流入</th><th className="fc-number">现金流出</th></tr></thead><tbody>{workspace.monthly.map(row => <tr key={row.period}><td>{row.period}</td>{EDITABLE_LEFT_FIELDS.map(field => renderEditableCell(row, field))}<td className="fc-number fc-net-val">{centsText(row.profit.netProfitCents)}</td>{EDITABLE_RIGHT_FIELDS.map(field => renderEditableCell(row, field))}</tr>)}</tbody><tfoot><tr><td>年度合计</td><td className="fc-number">{centsText(workspace.profit.income)}</td><td className="fc-number">{centsText(workspace.profit.salesCost)}</td><td className="fc-number">{centsText(workspace.profit.payroll)}</td><td className="fc-number">{centsText(workspace.profit.expense)}</td><td className="fc-number fc-net-val">{centsText(workspace.profit.netProfitCents)}</td><td className="fc-number">{centsText(workspace.cashInCents)}</td><td className="fc-number">{centsText(workspace.cashOutCents)}</td></tr></tfoot></table></div>
+      <div className="fc-table-wrap"><table><thead><tr><th>月份</th><th className="fc-number">营业收入</th><th className="fc-number">采购成本</th><th className="fc-number">工资成本</th><th className="fc-number">费用</th><th className="fc-number">净利润</th><th className="fc-number">现金流入</th><th className="fc-number">现金流出</th></tr></thead><tbody>{workspace.monthly.map(row => <tr key={row.period}><td className="fc-period-cell">{row.period}</td>{EDITABLE_LEFT_FIELDS.map(field => renderEditableCell(row, field))}<td className="fc-number fc-net-val">{centsText(row.profit.netProfitCents)}</td>{EDITABLE_RIGHT_FIELDS.map(field => renderEditableCell(row, field))}</tr>)}</tbody><tfoot><tr><td>年度合计</td><td className="fc-number">{centsText(workspace.profit.income)}</td><td className="fc-number">{centsText(workspace.profit.salesCost)}</td><td className="fc-number">{centsText(workspace.profit.payroll)}</td><td className="fc-number">{centsText(workspace.profit.expense)}</td><td className="fc-number fc-net-val">{centsText(workspace.profit.netProfitCents)}</td><td className="fc-number">{centsText(workspace.cashInCents)}</td><td className="fc-number">{centsText(workspace.cashOutCents)}</td></tr></tfoot></table></div>
     </Card>
 
     <Dialog open={!!editTarget} onOpenChange={next => { if (!next && !busy) setEditTarget(null); }}>

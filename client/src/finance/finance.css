@@ -10,23 +10,23 @@ html:has(.fc-finance) {
 .admin-workspace-shell__main.admin-unified-content:has(.fc-finance) {
   --admin-font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", -apple-system, sans-serif;
   --admin-font-body: 13px;
-  --admin-font-label: 12px;
+  --admin-font-label: 13px;
   --admin-font-caption: 12px;
   --admin-font-table-heading: 12px;
   --admin-control-height: 28px;
   --admin-row-action-height: 26px;
   --admin-page-title-size: 14px;
-  --admin-section-title-size: 13px;
+  --admin-section-title-size: 14px;
   --admin-content-font-body: 13px;
-  --admin-content-font-label: 12px;
+  --admin-content-font-label: 13px;
   --admin-content-font-caption: 12px;
   --admin-content-font-table-heading: 12px;
   --admin-content-control-height: 28px;
   --admin-content-row-action-height: 26px;
-  --admin-content-section-title-size: 13px;
+  --admin-content-section-title-size: 14px;
   --admin-content-line-height: 20px;
   --admin-content-caption-line-height: 18px;
-  --admin-color-text: #263445;
+  --admin-color-text: #303642;
   --admin-color-secondary: #475569;
   --admin-color-muted: #64748b;
   --admin-color-brand: #185fa5;
@@ -39,7 +39,7 @@ html:has(.fc-finance) {
 /* Base typography aligned with Procurement Management */
 .fc-finance, .pc-equity {
   font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", -apple-system, sans-serif;
-  color: #263445;
+  color: #303642;
   font-size: 13px;
   line-height: 20px;
 }
@@ -97,10 +97,10 @@ html:has(.fc-finance) {
 .fc-finance h1,
 .fc-finance h2,
 .pc-equity h2 {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
-  color: #1f2937;
-  line-height: 18px;
+  color: #1e293b;
+  line-height: 20px;
   margin: 0;
 }
 
@@ -258,6 +258,9 @@ html:has(.fc-finance) {
   gap: 8px;
 }
 @media (min-width: 1024px) {
+  .fc-finance .fc-grid--4, .pc-equity .fc-grid--4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
   .fc-finance .fc-grid--5, .pc-equity .fc-grid--5 {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
@@ -268,26 +271,29 @@ html:has(.fc-finance) {
 .fc-finance .fc-stat, .pc-equity .fc-stat {
   background: #fff;
   border: 1px solid #e2e8f0;
-  padding: 7px 10px;
+  padding: 9px 12px;
   border-radius: 6px;
   font-size: 12px;
   color: #64748b;
-  line-height: 16px;
+  line-height: 18px;
 }
 .fc-finance .fc-stat strong, .pc-equity .fc-stat strong {
   display: block;
-  margin-top: 3px;
-  font-size: 15px;
+  margin-top: 2px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 20px;
-  color: #185fa5;
+  line-height: 22px;
+  color: #1e293b;
   font-variant-numeric: tabular-nums;
+}
+.fc-finance .fc-stat--accent strong, .pc-equity .fc-stat--accent strong {
+  color: #185fa5;
 }
 .fc-finance .fc-stat-sub, .pc-equity .fc-stat-sub {
   display: block;
-  margin-top: 2px;
-  font-size: 11px;
-  line-height: 15px;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 18px;
   color: #64748b;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -331,12 +337,13 @@ html:has(.fc-finance) {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
-  color: #263445;
+  line-height: 20px;
+  color: #303642;
   white-space: nowrap;
 }
 .fc-finance th, .pc-equity th {
-  height: 32px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 12px;
   background: #f8fafc;
   color: #475569;
   font-size: 12px;
@@ -345,12 +352,18 @@ html:has(.fc-finance) {
   text-align: left;
 }
 .fc-finance td, .pc-equity td {
-  height: 34px;
-  padding: 5px 10px;
+  height: 38px;
+  padding: 8px 12px;
   font-size: 13px;
+  line-height: 20px;
   border-bottom: 1px solid #f1f5f9;
   text-align: left;
   vertical-align: middle;
+}
+.fc-finance .fc-period-cell {
+  color: #1e293b;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 .fc-finance tbody tr:last-child td, .pc-equity tbody tr:last-child td {
   border-bottom: 0;
@@ -359,13 +372,13 @@ html:has(.fc-finance) {
   background: #fafcff;
 }
 .fc-finance tfoot td, .pc-equity tfoot td {
-  height: 34px;
-  padding: 5px 10px;
+  height: 38px;
+  padding: 8px 12px;
   font-size: 13px;
-  background: #fafcff;
+  background: #f8fafc;
   border-top: 1px solid #e2e8f0;
   font-weight: 600;
-  color: #1f2937;
+  color: #1e293b;
 }
 .fc-finance .fc-number, .pc-equity .fc-number {
   text-align: right;
@@ -472,15 +485,35 @@ html:has(.fc-finance) {
   padding: 8px 0;
 }
 /* Minimal monthly manual adjustment styles */
-.fc-finance td.fc-cell-editable {
+.admin-unified-content .fc-finance button.fc-cell-btn,
+.fc-finance .fc-cell-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: auto;
+  min-height: 22px;
+  padding: 1px 6px;
+  margin: -1px -6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #303642;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: background-color 0.12s ease, color 0.12s ease;
 }
-.fc-finance tbody tr:hover td.fc-cell-editable:hover,
-.fc-finance td.fc-cell-editable:focus-visible {
+.fc-finance .fc-cell-btn:hover,
+.fc-finance .fc-cell-btn:focus-visible {
   background: #eff6ff;
   color: #185fa5;
   outline: none;
+}
+.fc-finance .fc-cell-btn.is-adjusted {
+  color: #1e293b;
+  font-weight: 500;
 }
 .fc-finance .fc-adj-dot {
   display: inline-block;
@@ -491,21 +524,26 @@ html:has(.fc-finance) {
   margin-right: 5px;
   vertical-align: middle;
 }
+.admin-unified-content .fc-finance button.fc-adj-summary-btn,
 .fc-finance .fc-adj-summary-btn {
-  height: 24px;
-  min-height: 24px;
-  padding: 0 8px;
-  border: 1px solid #dbeafe;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 4px;
+  border: 0;
   border-radius: 4px;
-  background: #eff6ff;
+  background: transparent;
   color: #185fa5;
   font-size: 12px;
-  line-height: 22px;
+  font-weight: 500;
+  line-height: 18px;
   cursor: pointer;
 }
 .fc-finance .fc-adj-summary-btn:hover {
-  border-color: #93c5fd;
-  background: #dbeafe;
+  color: #124b84;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .fc-finance .fc-adj-form {
   display: flex;
@@ -539,12 +577,14 @@ html:has(.fc-finance) {
   gap: 8px;
   margin-top: 12px;
 }
+.admin-unified-content .fc-finance button.fc-adj-link,
 .fc-finance .fc-adj-link {
   padding: 0;
   border: 0;
   background: transparent;
   color: #185fa5;
   font-size: 12px;
+  height: auto;
   min-height: 20px;
   cursor: pointer;
 }
