@@ -1,4 +1,4 @@
-/* Plan A: Hide duplicate shell breadcrumb and tighten workspace top spacing (aligned with InboundManagement.v2.css) */
+/* Finance Center: exact Procurement Management typography, font sizes, and compact density */
 html:has(.fc-finance) {
   overflow-y: scroll;
   scrollbar-gutter: stable;
@@ -7,15 +7,38 @@ html:has(.fc-finance) {
 .admin-workspace-shell__main:has(.fc-finance) {
   background: #fff;
 }
-.admin-workspace-shell__main:has(.fc-finance) {
-  padding-top: 12px;
+.admin-workspace-shell__main.admin-unified-content:has(.fc-finance) {
+  --admin-font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", -apple-system, sans-serif;
+  --admin-font-body: 13px;
+  --admin-font-label: 12px;
+  --admin-font-caption: 12px;
+  --admin-font-table-heading: 12px;
+  --admin-control-height: 28px;
+  --admin-row-action-height: 26px;
+  --admin-page-title-size: 14px;
+  --admin-section-title-size: 13px;
+  --admin-content-font-body: 13px;
+  --admin-content-font-label: 12px;
+  --admin-content-font-caption: 12px;
+  --admin-content-font-table-heading: 12px;
+  --admin-content-control-height: 28px;
+  --admin-content-row-action-height: 26px;
+  --admin-content-section-title-size: 13px;
+  --admin-content-line-height: 20px;
+  --admin-content-caption-line-height: 18px;
+  --admin-color-text: #263445;
+  --admin-color-secondary: #475569;
+  --admin-color-muted: #64748b;
+  --admin-color-brand: #185fa5;
+  padding: 8px 16px 14px;
 }
 .admin-workspace-shell__main:has(.fc-finance) > [data-admin-navigation="current-location"] {
   display: none !important;
 }
 
-/* Base typography aligned with Procurement Center (ProcurementDemands.css / InboundManagement.v2.css) */
+/* Base typography aligned with Procurement Management */
 .fc-finance, .pc-equity {
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", -apple-system, sans-serif;
   color: #263445;
   font-size: 13px;
   line-height: 20px;
@@ -23,52 +46,74 @@ html:has(.fc-finance) {
 .fc-finance button, .pc-equity button,
 .fc-finance input, .pc-equity input,
 .fc-finance select, .pc-equity select {
+  font-family: inherit;
   font-size: 12px;
-  min-height: 30px;
+  min-height: 28px;
   border-radius: 6px;
 }
-.fc-finance input, .pc-equity input,
-.fc-finance select, .pc-equity select {
-  height: 30px;
-  font-size: 13px;
+.admin-unified-content .fc-finance input:not([type="checkbox"]):not([type="radio"]),
+.admin-unified-content .fc-finance select,
+.fc-finance input:not([type="checkbox"]):not([type="radio"]),
+.pc-equity input:not([type="checkbox"]):not([type="radio"]),
+.fc-finance select,
+.pc-equity select {
+  height: 28px;
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 18px;
   border-color: #d9e2ec;
   color: #263445;
 }
+.admin-unified-content .fc-finance [data-slot="button"],
+.fc-finance [data-slot="button"],
+.pc-equity [data-slot="button"] {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 18px;
+  border-radius: 6px;
+}
 .fc-finance input[type="checkbox"], .pc-equity input[type="checkbox"] {
-  height: 15px;
-  min-height: 15px;
-  width: 15px;
+  height: 14px;
+  min-height: 14px;
+  width: 14px;
   accent-color: #185fa5;
 }
 .fc-finance select, .pc-equity select, .fc-finance textarea {
   border: 1px solid #d9e2ec;
   border-radius: 6px;
-  padding: 4px 9px;
+  padding: 3px 8px;
   background: #fff;
 }
 .fc-finance textarea {
-  min-height: 68px;
+  min-height: 60px;
   width: 100%;
-  font-size: 13px;
+  font-size: 12px;
 }
-.fc-finance h1, .fc-finance h2, .pc-equity h2 {
-  font-size: 14px;
+.admin-unified-content .fc-finance h1,
+.admin-unified-content .fc-finance h2,
+.fc-finance h1,
+.fc-finance h2,
+.pc-equity h2 {
+  font-size: 13px;
   font-weight: 600;
   color: #1f2937;
-  line-height: 20px;
+  line-height: 18px;
   margin: 0;
 }
 
-/* Plan A Single-Row Top Bar: bottom-line tabs left + Year/Refresh tools right */
+/* Single-row compact top bar aligned with InboundManagement.v2.css */
 .fc-finance .fc-top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  min-height: 37px;
+  gap: 6px 14px;
+  min-height: 33px;
   border-bottom: 1px solid #e5e7eb;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 .fc-finance .fc-top-bar--tools-only {
   justify-content: flex-end;
@@ -77,7 +122,7 @@ html:has(.fc-finance) {
 .fc-finance .fc-tabs {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 18px;
   padding: 0;
   margin: 0;
   border: 0;
@@ -89,10 +134,11 @@ html:has(.fc-finance) {
 .fc-finance .fc-tabs::-webkit-scrollbar {
   display: none;
 }
+.admin-unified-content .fc-finance .fc-tabs button,
 .fc-finance .fc-tabs button {
   position: relative;
-  height: 36px;
-  min-height: 36px;
+  height: 32px;
+  min-height: 32px;
   padding: 0 2px;
   margin: 0 0 -1px 0;
   border: 0;
@@ -120,8 +166,8 @@ html:has(.fc-finance) {
 .fc-finance .fc-top-tools {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 36px;
+  gap: 6px;
+  height: 32px;
   padding-bottom: 0;
   margin-left: auto;
 }
@@ -131,13 +177,14 @@ html:has(.fc-finance) {
   color: #64748b;
   white-space: nowrap;
 }
+.admin-unified-content .fc-finance .fc-top-tools input,
 .fc-finance .fc-top-tools input {
-  width: 88px;
-  height: 30px;
-  min-height: 30px;
+  width: 82px;
+  height: 28px;
+  min-height: 28px;
   padding: 0 8px;
   box-sizing: border-box;
-  font-size: 13px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   border-color: #d9e2ec;
   box-shadow: none !important;
@@ -151,19 +198,20 @@ html:has(.fc-finance) {
   outline: none !important;
 }
 .fc-finance [role="tabpanel"] {
-  min-height: 680px;
+  min-height: 620px;
   overflow-anchor: none;
 }
 .fc-finance .fc-loading {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-height: 680px;
+  gap: 10px;
+  min-height: 620px;
 }
+.admin-unified-content .fc-finance .fc-top-tools button,
 .fc-finance .fc-top-tools button {
-  height: 30px;
-  min-height: 30px;
-  padding: 0 12px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
   font-size: 12px;
   border-color: #d9e2ec;
   color: #263445;
@@ -173,59 +221,62 @@ html:has(.fc-finance) {
   background: #f8fafc;
 }
 
-/* Card toolbars */
+/* Compact card toolbars */
 .fc-finance .fc-toolbar, .pc-equity .fc-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .fc-finance .fc-toolbar input, .pc-equity .fc-toolbar input {
-  width: 96px;
+  width: 92px;
 }
 .fc-finance .fc-toolbar .fc-spacer, .pc-equity .fc-toolbar .fc-spacer {
   flex: 1;
 }
 
-/* Pure white cards & KPI stats */
-.fc-finance .fc-card, .pc-equity .fc-card {
-  border: 1px solid #e2e8f0;
+/* Compact pure white cards & KPI stats (defeating Card py-6 / gap-6 / rounded-xl) */
+.fc-finance [data-slot="card"].fc-card,
+.fc-finance .fc-card,
+.pc-equity [data-slot="card"].fc-card,
+.pc-equity .fc-card {
+  border: 1px solid #d9e2ec;
   box-shadow: none;
-  border-radius: 8px;
-  margin-bottom: 12px;
-  padding: 14px 16px;
+  border-radius: 6px;
+  margin-bottom: 10px;
+  padding: 10px 12px !important;
   background: #fff;
-  gap: 0;
+  gap: 0 !important;
+}
+.fc-finance .fc-card > h2 {
+  margin-bottom: 8px;
 }
 .fc-finance .fc-grid, .pc-equity .fc-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
 }
-@media (min-width: 1100px) {
+@media (min-width: 1024px) {
   .fc-finance .fc-grid--7, .pc-equity .fc-grid--7 {
     grid-template-columns: repeat(7, minmax(0, 1fr));
-  }
-  .fc-finance .fc-grid--7 .fc-stat, .pc-equity .fc-grid--7 .fc-stat {
-    padding: 10px 12px;
   }
 }
 .fc-finance .fc-stat, .pc-equity .fc-stat {
   background: #fff;
   border: 1px solid #e2e8f0;
-  padding: 10px 14px;
-  border-radius: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
   font-size: 12px;
   color: #64748b;
-  line-height: 18px;
+  line-height: 16px;
 }
 .fc-finance .fc-stat strong, .pc-equity .fc-stat strong {
   display: block;
-  margin-top: 4px;
-  font-size: 18px;
+  margin-top: 3px;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 24px;
+  line-height: 20px;
   color: #185fa5;
   font-variant-numeric: tabular-nums;
 }
@@ -235,10 +286,10 @@ html:has(.fc-finance) {
   line-height: 18px;
 }
 
-/* De-boxed clean 12px muted hint instead of heavy blue-bar block */
+/* Compact inline muted hint where kept on sub-tabs */
 .fc-finance .fc-note, .pc-equity .fc-note {
   padding: 0;
-  margin: 4px 0 12px;
+  margin: 2px 0 8px;
   background: transparent;
   border: 0;
   color: #64748b;
@@ -246,19 +297,19 @@ html:has(.fc-finance) {
   line-height: 18px;
 }
 .fc-finance .fc-error, .pc-equity .fc-error {
-  padding: 8px 12px;
+  padding: 6px 10px;
   color: #b91c1c;
   background: #fef2f2;
-  margin: 8px 0 12px;
+  margin: 6px 0 8px;
   border: 1px solid #fecaca;
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
-/* Tables aligned with Procurement Center */
+/* Compact tables aligned with Procurement Management */
 .fc-finance .fc-table-wrap, .pc-equity .fc-table-wrap {
   overflow-x: auto;
-  margin-top: 12px;
+  margin-top: 8px;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
 }
@@ -270,18 +321,19 @@ html:has(.fc-finance) {
   white-space: nowrap;
 }
 .fc-finance th, .pc-equity th {
-  height: 36px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 10px;
   background: #f8fafc;
-  color: #64748b;
+  color: #475569;
   font-size: 12px;
   font-weight: 500;
   border-bottom: 1px solid #e2e8f0;
   text-align: left;
 }
 .fc-finance td, .pc-equity td {
-  height: 40px;
-  padding: 7px 12px;
+  height: 34px;
+  padding: 5px 10px;
+  font-size: 13px;
   border-bottom: 1px solid #f1f5f9;
   text-align: left;
   vertical-align: middle;
@@ -293,8 +345,9 @@ html:has(.fc-finance) {
   background: #fafcff;
 }
 .fc-finance tfoot td, .pc-equity tfoot td {
-  height: 38px;
-  padding: 7px 12px;
+  height: 34px;
+  padding: 5px 10px;
+  font-size: 13px;
   background: #fafcff;
   border-top: 1px solid #e2e8f0;
   font-weight: 600;
@@ -317,12 +370,12 @@ html:has(.fc-finance) {
 .fc-finance .fc-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
+  gap: 8px 12px;
 }
 .fc-finance .fc-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 .fc-finance .fc-field label {
   font-size: 12px;
@@ -336,8 +389,8 @@ html:has(.fc-finance) {
   align-items: center;
   height: 20px;
   border-radius: 4px;
-  padding: 0 7px;
-  font-size: 11.5px;
+  padding: 0 6px;
+  font-size: 11px;
   font-weight: 500;
   background: #eff6ff;
   color: #185fa5;
@@ -348,7 +401,7 @@ html:has(.fc-finance) {
 }
 .fc-finance .fc-check {
   border-bottom: 1px solid #e2e8f0;
-  padding: 10px 0;
+  padding: 8px 0;
 }
 @media (max-width: 600px) {
   .fc-finance .fc-fields {

@@ -74,6 +74,9 @@ describe("finance native real-RPC frontend", () => {
     expect(headings.indexOf("已确认单据累计与月度统计")).toBe(1);
     expect(text()).not.toContain("年度核定与更正版本");
     expect(text()).not.toContain("财务独立经办 / 复核委派");
+    expect(text()).not.toContain("利润仅展示服务端已复核且来源未变化的年度快照");
+    expect(text()).not.toContain("以下为服务端实时汇总，尚未代表年度核定");
+    expect(text()).not.toContain("尚无真实年度核定，不展示假利润或分配数字");
     expect(Array.from(host.querySelectorAll('[role="tab"]')).slice(0, 4).map(item => item.textContent)).toEqual(["利润统计", "收入销售成本", "费用记录", "工资记录"]);
     await click("权益管理"); expect(text()).toContain("年度权益管理"); expect(text()).toContain("参与总业绩");
     expect(host.querySelector('a[href="/profile/equity/manage"]')).toBeNull();
