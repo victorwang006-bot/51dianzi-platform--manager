@@ -64,6 +64,10 @@ describe("finance native real-RPC frontend", () => {
     state.rpc.meta.query.mockImplementation(async () => meta(true)); await render();
     expect(state.rpc.workspace.query).toHaveBeenCalledOnce(); expect(state.rpc.mine.query).not.toHaveBeenCalled();
     expect(text()).toContain("9,876.00"); expect(text()).toContain("4,444.00"); expect(text()).toContain("待核定");
+    expect(host.querySelector("h1")).toBeNull();
+    expect(host.querySelector(".fc-top-bar .fc-tabs")).not.toBeNull();
+    expect(host.querySelector(".fc-top-bar #fc-year")).not.toBeNull();
+    expect(host.querySelector("tfoot")?.textContent).toContain("年度合计");
     expect(Array.from(host.querySelectorAll('[role="tab"]')).slice(0, 4).map(item => item.textContent)).toEqual(["利润统计", "收入销售成本", "费用记录", "工资记录"]);
     await click("权益管理"); expect(text()).toContain("年度权益管理"); expect(text()).toContain("参与总业绩");
     expect(host.querySelector('a[href="/profile/equity/manage"]')).toBeNull();
