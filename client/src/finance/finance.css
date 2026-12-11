@@ -1,4 +1,8 @@
 /* Plan A: Hide duplicate shell breadcrumb and tighten workspace top spacing (aligned with InboundManagement.v2.css) */
+html:has(.fc-finance) {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
 .admin-workspace-shell:has(.fc-finance),
 .admin-workspace-shell__main:has(.fc-finance) {
   background: #fff;
@@ -62,12 +66,13 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 16px;
+  min-height: 37px;
   border-bottom: 1px solid #e5e7eb;
   margin-bottom: 14px;
 }
 .fc-finance .fc-top-bar--tools-only {
   justify-content: flex-end;
-  padding-bottom: 6px;
+  padding-bottom: 0;
 }
 .fc-finance .fc-tabs {
   display: flex;
@@ -116,7 +121,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-bottom: 6px;
+  height: 36px;
+  padding-bottom: 0;
   margin-left: auto;
 }
 .fc-finance .fc-top-tools label {
@@ -126,12 +132,33 @@
   white-space: nowrap;
 }
 .fc-finance .fc-top-tools input {
-  width: 84px;
+  width: 88px;
   height: 30px;
   min-height: 30px;
+  padding: 0 8px;
+  box-sizing: border-box;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   border-color: #d9e2ec;
+  box-shadow: none !important;
+  outline: none !important;
+  transition: border-color 0.15s ease;
+}
+.fc-finance .fc-top-tools input:focus,
+.fc-finance .fc-top-tools input:focus-visible {
+  border-color: #185fa5;
+  box-shadow: none !important;
+  outline: none !important;
+}
+.fc-finance [role="tabpanel"] {
+  min-height: 680px;
+  overflow-anchor: none;
+}
+.fc-finance .fc-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 680px;
 }
 .fc-finance .fc-top-tools button {
   height: 30px;
@@ -175,6 +202,14 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
+}
+@media (min-width: 1100px) {
+  .fc-finance .fc-grid--7, .pc-equity .fc-grid--7 {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .fc-finance .fc-grid--7 .fc-stat, .pc-equity .fc-grid--7 .fc-stat {
+    padding: 10px 12px;
+  }
 }
 .fc-finance .fc-stat, .pc-equity .fc-stat {
   background: #fff;

@@ -9,14 +9,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { trpc } from "@/lib/trpc";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { FinanceEquityAction, FinanceEquityGrantInput, FinanceEquityMutation } from "@shared/financeEquity";
+import type { FinanceEquityAction, FinanceEquityMutation } from "@shared/financeEquity";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import EntriesPanel from "@/finance/EntriesPanel";
 import OverviewPanel from "@/finance/OverviewPanel";
 import TemplatesPanel from "@/finance/TemplatesPanel";
 import EquityPanel from "@/finance/EquityPanel";
-import GrantsPanel from "@/finance/GrantsPanel";
 import MinePayroll from "@/finance/MinePayroll";
 import { currentFinanceYear, financeError, requestId, validFinanceYear } from "@/finance/input";
 import { useFinanceQuery } from "@/finance/query";
@@ -25,7 +24,7 @@ import "@/finance/finance.css";
 
 const TABS = [{ key: "overview", label: "利润统计" }, { key: "income", label: "收入销售成本" }, { key: "expense", label: "费用记录" }, { key: "payroll", label: "工资记录" }] as const;
 type FinanceTab = typeof TABS[number]["key"] | "equity" | "mine";
-function Loading() { return <div role="status" aria-label="正在加载财务记录"><Skeleton className="h-8 w-40" /><Skeleton className="h-24 w-full" /></div>; }
+function Loading() { return <div className="fc-loading" role="status" aria-label="正在加载财务记录"><Skeleton className="h-28 w-full rounded-lg" /><Skeleton className="h-[460px] w-full rounded-lg" /></div>; }
 function Failure({ error, retry, busy = false }: { error: unknown; retry(): void; busy?: boolean }) { return <div className="fc-error" role="alert">{financeError(error)} <Button size="sm" variant="outline" disabled={busy} onClick={retry}>重试</Button></div>; }
 
 export default function OperationsFinance() {
@@ -51,7 +50,6 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
   const [returnAction, setReturnAction] = useState<((reason: string) => FinanceEquityAction) | null>(null); const [returnReason, setReturnReason] = useState("");
   const lock = useRef(false); const [busy, setBusy] = useState(false);
   const pendingRequest = useRef<FinanceEquityMutation | null>(null);
-  const pendingGrant = useRef<FinanceEquityGrantInput | null>(null);
   function current() { return live.current && isCurrent(); }
   function selected() { return current() && selectionRef.current === selection; }
   useEffect(() => {
@@ -82,9 +80,6 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
   const mutation = useMutation({ mutationKey: [...prefix, "mutate"], gcTime: 0,
     mutationFn: (input: FinanceEquityMutation) => { if (!selected()) throw new Error("登录主体或年度已变化"); return rpc.mutate.mutate(input); },
   });
-  const grants = useMutation({ mutationKey: [...prefix, "grant"], gcTime: 0,
-    mutationFn: (input: FinanceEquityGrantInput) => { if (!current()) throw new Error("登录主体已变化"); return rpc.grant.mutate(input); },
-  });
   async function send(action: FinanceEquityAction): Promise<boolean> {
     if (!selected() || lock.current || !workspace || !meta) return false;
     lock.current = true; setBusy(true); setError(null); const token = selection;
@@ -103,21 +98,6 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
     } catch (caught) { if (current() && selectionRef.current === token) setError(financeError(caught)); return false; }
     finally { lock.current = false; if (current()) setBusy(false); }
   }
-  async function grant(adminUserId: number, canWrite: boolean, canReview: boolean): Promise<boolean> {
-    if (!current() || lock.current || !meta?.isSuper || meta.grantsRevision === undefined) return false;
-    lock.current = true; setBusy(true); setError(null);
-    try {
-      const previous = pendingGrant.current;
-      const input: FinanceEquityGrantInput = previous && previous.adminUserId === adminUserId && previous.canWrite === canWrite && previous.canReview === canReview && previous.expectedRevision === meta.grantsRevision
-        ? previous : { adminUserId, canWrite, canReview, expectedRevision: meta.grantsRevision, requestId: requestId() };
-      pendingGrant.current = input;
-      await grants.mutateAsync(input);
-      if (!current()) return false;
-      pendingGrant.current = null;
-      await metaQuery.refetch(); toast.success("独立财务委派已保存"); return true;
-    } catch (caught) { if (current()) setError(financeError(caught)); return false; }
-    finally { lock.current = false; if (current()) setBusy(false); }
-  }
   function changeYear(value: string) {
     const next = Number(value); if (!validFinanceYear(next) || next === year || busy) return;
     const nextEpoch = selectionEpoch + 1; selectionRef.current = `${next}:${nextEpoch}`;
@@ -128,7 +108,7 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
   }
   const panelProps = workspace && meta ? { workspace, meta, send, busy, onReturn: (action: (reason: string) => FinanceEquityAction) => { setReturnAction(() => action); setReturnReason(""); } } : null;
   const visibleTabs = [...TABS, { key: "equity", label: "权益管理" }, { key: "mine", label: "本人工资" }];
-  const yearTools = <div className="fc-top-tools"><Label htmlFor="fc-year">年度</Label><Input id="fc-year" type="number" min={2000} max={2100} value={year} disabled={busy} onChange={event => changeYear(event.target.value)} /><Button size="sm" variant="outline" disabled={busy || metaQuery.isFetching} onClick={() => { setError(null); void metaQuery.refetch(); if (meta?.canRead) void workspaceQuery.refetch(); else if (meta) void mineQuery.refetch(); }}>刷新</Button></div>;
+  const yearTools = <div className="fc-top-tools"><Label htmlFor="fc-year">年度</Label><Input id="fc-year" type="number" min={2000} max={2100} value={year} disabled={busy} onWheel={event => event.currentTarget.blur()} onChange={event => changeYear(event.target.value)} /><Button size="sm" variant="outline" disabled={busy || metaQuery.isFetching} onClick={() => { setError(null); void metaQuery.refetch(); if (meta?.canRead) void workspaceQuery.refetch(); else if (meta) void mineQuery.refetch(); }}>刷新</Button></div>;
   const showTabs = !metaQuery.isFetching && !metaQuery.isPending && !metaQuery.isError && meta?.canRead === true;
   return <><div className={showTabs ? "fc-top-bar" : "fc-top-bar fc-top-bar--tools-only"}>
     {showTabs && <div className="fc-tabs" role="tablist" aria-label="财务功能">{visibleTabs.map((item, index) => <button key={item.key} id={`fc-tab-${item.key}`} type="button" role="tab" aria-selected={tab === item.key} tabIndex={tab === item.key ? 0 : -1} aria-controls={`fc-panel-${item.key}`} onClick={() => setTab(item.key === "equity" || item.key === "mine" ? item.key : TABS.find(candidate => candidate.key === item.key)?.key ?? "overview")} onKeyDown={event => {
@@ -147,7 +127,7 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
           {tab === "payroll" && <EntriesPanel {...panelProps} kinds={["payroll"]} />}
           {tab === "equity" && <EquityPanel {...panelProps} />}
         </> : null}
-      </div><GrantsPanel meta={meta} busy={busy} grant={grant} />
+      </div>
     </>}
     <Dialog open={returnAction !== null} onOpenChange={open => { if (!open && !busy) setReturnAction(null); }}><DialogContent className="fc-finance fc-dialog"><DialogHeader><DialogTitle>退回单据</DialogTitle><DialogDescription>填写明确原因，退回草稿后由经办更正并重新提交。</DialogDescription></DialogHeader><form onSubmit={event => { event.preventDefault(); if (returnAction && returnReason.trim()) void send(returnAction(returnReason.trim())).then(ok => { if (ok) setReturnAction(null); }); }}><Label htmlFor="fc-return-reason">退回原因</Label><Input id="fc-return-reason" required maxLength={2000} value={returnReason} disabled={busy} onChange={event => setReturnReason(event.target.value)} /><div className="fc-actions" style={{ marginTop: 12 }}><Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setReturnAction(null)}>取消</Button><Button size="sm" type="submit" disabled={busy || !returnReason.trim()}>确认退回</Button></div></form></DialogContent></Dialog>
   </>;

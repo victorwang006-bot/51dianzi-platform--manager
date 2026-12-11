@@ -17,6 +17,7 @@ vi.mock("@/components/DashboardLayout", () => ({ default: ({ children }: { child
 vi.mock("sonner", () => ({ toast: { success: state.success } }));
 import OperationsFinance from "../pages/OperationsFinance";
 import ProfileEquityPanel from "../pages/ProfileEquityPanel";
+import GrantsPanel from "./GrantsPanel";
 const zeroProfit: FinanceProfit = { income: 0, salesCost: 0, payroll: 0, expense: 0, incomeTax: 0, otherIncome: 0, otherExpense: 0, profitShare: 0, netProfitCents: 0, distributionBaseCents: 0, poolCents: 0 };
 function meta(read = false): FinanceEquityMeta { return { companyId: "51dianzi-platform", companyName: "合成测试账套", actorId: state.user.id, canRead: read, canWrite: read, canReview: read, isSuper: false, ...(read ? { employees: [{ id: 101, name: "测试员工甲", status: "active" }, { id: 202, name: "测试员工乙", status: "active" }] } : {}) }; }
 function workspace(year = 2026): FinanceEquityWorkspace {
@@ -68,6 +69,11 @@ describe("finance native real-RPC frontend", () => {
     expect(host.querySelector(".fc-top-bar .fc-tabs")).not.toBeNull();
     expect(host.querySelector(".fc-top-bar #fc-year")).not.toBeNull();
     expect(host.querySelector("tfoot")?.textContent).toContain("年度合计");
+    const headings = Array.from(host.querySelectorAll("h2")).map(item => item.textContent);
+    expect(headings.indexOf("年度利润统计")).toBe(0);
+    expect(headings.indexOf("已确认单据累计与月度统计")).toBe(1);
+    expect(text()).not.toContain("年度核定与更正版本");
+    expect(text()).not.toContain("财务独立经办 / 复核委派");
     expect(Array.from(host.querySelectorAll('[role="tab"]')).slice(0, 4).map(item => item.textContent)).toEqual(["利润统计", "收入销售成本", "费用记录", "工资记录"]);
     await click("权益管理"); expect(text()).toContain("年度权益管理"); expect(text()).toContain("参与总业绩");
     expect(host.querySelector('a[href="/profile/equity/manage"]')).toBeNull();
@@ -116,11 +122,12 @@ describe("finance native real-RPC frontend", () => {
     expect(state.rpc.mutate.mutate.mock.calls[0][0].action).toMatchObject({ type: "template.save", name: "合成房租模板", active: true, entry: { kind: "expense", amountCents: 12345, paidCents: 0 } });
   });
   it("super-only delegation uses grantsRevision and never writes legacy RBAC", async () => {
-    state.rpc.meta.query.mockImplementation(async () => ({ ...meta(true), isSuper: true, grants: [], grantsRevision: 17 })); state.rpc.grant.mutate.mockResolvedValue({ revision: 18, grants: [{ adminUserId: 202, canWrite: true, canReview: false }] });
-    await render(); const select = host.querySelector<HTMLSelectElement>('select[aria-label="委派真实员工"]'); if (!select) throw new Error("GRANT_SELECT_NOT_FOUND");
+    const onGrant = vi.fn().mockResolvedValue(true);
+    await render(createElement(GrantsPanel, { meta: { ...meta(true), isSuper: true, grants: [], grantsRevision: 17 }, busy: false, grant: onGrant }));
+    const select = host.querySelector<HTMLSelectElement>('select[aria-label="委派真实员工"]'); if (!select) throw new Error("GRANT_SELECT_NOT_FOUND");
     await act(async () => { select.value = "202"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     const checkbox = Array.from(host.querySelectorAll("label")).find(item => item.textContent === "财务经办")?.querySelector("input"); if (!checkbox) throw new Error("GRANT_CHECK_NOT_FOUND"); await act(async () => checkbox.click()); await click("保存独立委派");
-    expect(state.rpc.grant.mutate.mock.calls[0][0]).toMatchObject({ adminUserId: 202, canWrite: true, canReview: false, expectedRevision: 17 }); expect(state.rpc.mutate.mutate).not.toHaveBeenCalled();
+    expect(onGrant).toHaveBeenCalledWith(202, true, false); expect(state.rpc.mutate.mutate).not.toHaveBeenCalled();
   });
   it("reuses an identical failed write request ID and blocks synchronous duplicate submits", async () => {
     state.rpc.meta.query.mockImplementation(async () => meta(true)); state.rpc.mutate.mutate.mockRejectedValueOnce(new Error("合成网络异常")); await render(); await click("收入销售成本"); await click("提交复核");
