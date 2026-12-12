@@ -1,6 +1,16 @@
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { auditLogs, merchants } from "../drizzle/schema";
-import { getDb, setMerchantCrmStatusTx, type MaterialAuditActor, type MerchantReviewTransaction } from "./db";
+import {
+  buildMerchantPlatformCrmSyncPayload,
+  getDb,
+  setMerchantCrmStatusTx,
+  type MaterialAuditActor,
+  type MerchantReviewTransaction,
+} from "./db";
+import {
+  notifyPlatformCrmAccessChanged,
+  type PlatformCrmAccessSyncInput,
+} from "./platformCrmApi";
 import { withCrmDuplicateRegistrationLock } from "./services/crmDuplicateRegistration";
 import { decideMerchantCrmGrant, isEquivalentEnabledBinding } from "./crmGrantPolicy";
 import {
@@ -430,12 +440,28 @@ export async function reviewCnRegistrationDraft(input: CnRegistrationReviewInput
 export async function approveCnRegistrationAndEnableCrm(input: Omit<CnRegistrationReviewInput, "decision"> & { portalUserId?: string | null }) {
   const db = await getDb();
   if (!db) throw new Error("DATABASE_NOT_AVAILABLE");
-  return withCrmDuplicateRegistrationLock(() => db.transaction(tx =>
-    reviewCnRegistrationDraftTx(tx, { ...input, decision: "approved" }, { portalUserId: input.portalUserId })
-  ));
+  let postCommitSync: PlatformCrmAccessSyncInput | null = null;
+  const result = await withCrmDuplicateRegistrationLock(() => db.transaction(async tx => {
+    const reviewed = await reviewCnRegistrationDraftTx(
+      tx,
+      { ...input, decision: "approved" },
+      { portalUserId: input.portalUserId },
+      syncPayload => { postCommitSync = syncPayload; },
+    );
+    return reviewed;
+  }));
+  if (postCommitSync) {
+    await notifyPlatformCrmAccessChanged(postCommitSync);
+  }
+  return result;
 }
 
-async function reviewCnRegistrationDraftTx(tx: MerchantReviewTransaction, input: CnRegistrationReviewInput, grant?: { portalUserId?: string | null }) {
+async function reviewCnRegistrationDraftTx(
+  tx: MerchantReviewTransaction,
+  input: CnRegistrationReviewInput,
+  grant?: { portalUserId?: string | null },
+  onCrmSyncPayload?: (payload: PlatformCrmAccessSyncInput | null) => void,
+) {
   const note = input.note?.trim() || null;
   if (input.decision === "rejected" && !note) throw new Error("CN_REVIEW_NOTE_REQUIRED");
   if (input.decision === "approved" && input.confirmed !== true) throw new Error("CN_REVIEW_CONFIRMATION_REQUIRED");
@@ -544,6 +570,15 @@ async function reviewCnRegistrationDraftTx(tx: MerchantReviewTransaction, input:
       allowedSalesStaffCodes: input.allowedSalesStaffCodes,
     }) : null;
     if (crmGrant && !crmGrant.success) throw new Error(crmGrant.code);
+    if (crmGrant && onCrmSyncPayload) {
+      onCrmSyncPayload(
+        buildMerchantPlatformCrmSyncPayload(
+          merchant,
+          crmGrant.crmOwnerPortalUserId,
+          "enabled",
+        ),
+      );
+    }
     await tx.insert(auditLogs).values({
       operatorId: input.actor?.operatorId ?? null,
       operatorName: input.actor?.operatorName ?? "system",

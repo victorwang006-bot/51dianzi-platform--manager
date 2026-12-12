@@ -343,7 +343,12 @@ describe("CN generic review and ERP guards — real db.ts with offline transacti
         note: "运营暂停",
       })
     ).resolves.toMatchObject({ success: true, crmOwnerPortalUserId: "7001" });
-    expect(active.rendered).toEqual([]);
+    // 不新增跨库审核 SELECT 前置条件，仅在落账后同步平台 users.crmAccess = 0（不改动 loginDisabled）
+    expect(active.rendered.filter(r => /^SELECT\b/i.test(r.sql))).toEqual([]);
+    expect(active.rendered).toHaveLength(1);
+    expect(active.rendered[0]?.sql).toMatch(/^UPDATE unit_platform\.users u SET u\.crmAccess = \?/);
+    expect(active.rendered[0]?.sql).not.toContain("loginDisabled");
+    expect(active.rendered[0]?.params[0]).toBe(0);
     expect(active.updates).toHaveLength(1);
   });
 

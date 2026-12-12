@@ -1,4 +1,8 @@
 import { officialTechnicalPreparation, finishOfficialTechnicalSourceCommit } from "./services/officialTechnicalPreparation";
+import {
+  notifyPlatformCrmAccessChanged,
+  type PlatformCrmAccessSyncInput,
+} from "./platformCrmApi";
 import type { OfficialTechnicalPreparationTicket } from "./services/officialTechnicalPreparedStore";
 import {
   effectiveHkChineseCompanyName,
@@ -4873,7 +4877,111 @@ export type MerchantCrmStatusInput = {
 export type MerchantReviewTransaction = Parameters<Parameters<NonNullable<Awaited<ReturnType<typeof getDb>>>["transaction"]>[0]>[0];
 
 /** Internal composition only: caller owns the transaction and enable carrier lock. */
-export async function setMerchantCrmStatusTx(tx: MerchantReviewTransaction, input: MerchantCrmStatusInput) {
+export function buildMerchantPlatformCrmSyncPayload(
+  merchant: {
+    registrationRegion?: string | null;
+    registrationIdentifier?: string | null;
+    businessLicense?: string | null;
+  },
+  ownerToKeep: string | null | undefined,
+  crmStatus: MerchantCrmStatus,
+): PlatformCrmAccessSyncInput | null {
+  const crmAccess = crmStatus === "enabled";
+  const crmOwnerPortalUserId = normalizeCrmPortalUserId(ownerToKeep);
+  const isHk = merchant.registrationRegion === "HK";
+  const identity = merchantRegistrationIdentity({
+    registrationRegion: isHk ? "HK" : "CN",
+    registrationIdentifier: merchant.registrationIdentifier ?? null,
+    businessLicense: merchant.businessLicense ?? null,
+  });
+  const registrationIdentifier =
+    isHk && identity && /^HK:\d{8}$/.test(identity) ? identity : undefined;
+  const creditCode =
+    !isHk
+      ? normalizeCreditCode(merchant.businessLicense || "") || undefined
+      : undefined;
+  if (!registrationIdentifier && !creditCode && !crmOwnerPortalUserId) {
+    return null;
+  }
+  return {
+    ...(creditCode ? { creditCode } : {}),
+    ...(registrationIdentifier ? { registrationIdentifier } : {}),
+    ...(crmOwnerPortalUserId ? { crmOwnerPortalUserId } : {}),
+    crmAccess,
+  };
+}
+
+async function syncPlatformCrmAccessInTx(
+  tx: MerchantReviewTransaction,
+  payload: PlatformCrmAccessSyncInput | null,
+) {
+  if (!payload) return;
+  const predicates: SQL[] = [];
+  if (
+    payload.crmOwnerPortalUserId &&
+    /^[1-9]\d*$/.test(payload.crmOwnerPortalUserId)
+  ) {
+    predicates.push(sql`u.id = ${Number(payload.crmOwnerPortalUserId)}`);
+  }
+  const activeMemberClause = payload.crmAccess
+    ? sql` AND em.status = 'active'`
+    : sql``;
+  if (payload.registrationIdentifier) {
+    predicates.push(sql`EXISTS (
+      SELECT 1 FROM ${sql.raw(PLATFORM_DB)}.enterprises e
+      WHERE e.registrationRegion = 'HK'
+        AND e.registrationIdentifier = ${payload.registrationIdentifier}
+        AND (
+          e.crmDataOwnerUserId = u.id
+          OR e.superAdminUserId = u.id
+          OR EXISTS (
+            SELECT 1 FROM ${sql.raw(PLATFORM_DB)}.enterprise_members em
+            WHERE em.enterpriseId = e.id AND em.userId = u.id${activeMemberClause}
+          )
+        )
+    )`);
+    predicates.push(sql`EXISTS (
+      SELECT 1 FROM ${sql.raw(PLATFORM_DB)}.companies c
+      WHERE c.registrationRegion = 'HK'
+        AND c.registrationIdentifier = ${payload.registrationIdentifier}
+        AND c.userId = u.id
+    )`);
+  } else if (payload.creditCode) {
+    predicates.push(sql`EXISTS (
+      SELECT 1 FROM ${sql.raw(PLATFORM_DB)}.enterprises e
+      WHERE e.registrationRegion = 'CN'
+        AND UPPER(REPLACE(e.creditCode, ' ', '')) = ${payload.creditCode}
+        AND (
+          e.crmDataOwnerUserId = u.id
+          OR e.superAdminUserId = u.id
+          OR EXISTS (
+            SELECT 1 FROM ${sql.raw(PLATFORM_DB)}.enterprise_members em
+            WHERE em.enterpriseId = e.id AND em.userId = u.id${activeMemberClause}
+          )
+        )
+    )`);
+    predicates.push(sql`EXISTS (
+      SELECT 1 FROM ${sql.raw(PLATFORM_DB)}.companies c
+      WHERE c.registrationRegion = 'CN'
+        AND UPPER(REPLACE(c.creditCode, ' ', '')) = ${payload.creditCode}
+        AND c.userId = u.id
+    )`);
+  }
+  if (predicates.length === 0) return;
+  // Only sync users.crmAccess (ERP status); never touch users.loginDisabled.
+  await tx.execute(sql`
+    UPDATE ${sql.raw(PLATFORM_DB)}.users u
+       SET u.crmAccess = ${payload.crmAccess ? 1 : 0}
+     WHERE ${sql.join(predicates, sql` OR `)}
+  `);
+}
+
+/** Internal composition only: caller owns the transaction and enable carrier lock. */
+export async function setMerchantCrmStatusTx(
+  tx: MerchantReviewTransaction,
+  input: MerchantCrmStatusInput,
+  onPlatformSyncPayload?: (payload: PlatformCrmAccessSyncInput | null) => void,
+) {
   const normalizedNote = input.note?.trim() || null;
   if (
     (input.crmStatus === "disabled" || input.crmStatus === "rejected") &&
@@ -5120,18 +5228,36 @@ export async function setMerchantCrmStatusTx(tx: MerchantReviewTransaction, inpu
         note: normalizedNote,
       });
 
+      const platformSyncPayload = buildMerchantPlatformCrmSyncPayload(
+        latest ?? merchant,
+        normalizeCrmPortalUserId(latest?.crmOwnerPortalUserId) ?? ownerToKeep,
+        input.crmStatus,
+      );
+      await syncPlatformCrmAccessInTx(tx, platformSyncPayload);
+      onPlatformSyncPayload?.(platformSyncPayload);
+
       return { success: true, crmOwnerPortalUserId: ownerToKeep };
 }
 
 export async function setMerchantCrmStatus(input: MerchantCrmStatusInput) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  const transaction = () => db.transaction(tx => setMerchantCrmStatusTx(tx, input));
+  let postCommitSync: PlatformCrmAccessSyncInput | null = null;
+  const transaction = () =>
+    db.transaction(tx =>
+      setMerchantCrmStatusTx(tx, input, payload => {
+        postCommitSync = payload;
+      }),
+    );
   // Only create/open/resume joins the MySQL carrier lock. Reject/disable retain
   // their original behavior and do not acquire a new serialization dependency.
-  return input.crmStatus === "enabled"
+  const result = await (input.crmStatus === "enabled"
     ? withCrmDuplicateRegistrationLock(transaction)
-    : transaction();
+    : transaction());
+  if (result.success && postCommitSync) {
+    await notifyPlatformCrmAccessChanged(postCommitSync);
+  }
+  return result;
 }
 
 /** 后台专用：ERP 超级管理员换绑。普通开通/恢复接口永远不能修改既有 owner。 */
