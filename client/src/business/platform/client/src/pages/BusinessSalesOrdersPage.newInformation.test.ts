@@ -271,7 +271,7 @@ describe("业务销售真实页面 + 原始新信息hook", () => {
     expect(panel.textContent).toContain("采购成本¥20.00"); expect(panel.textContent).toContain("毛利¥14.81");
     expect(panel.querySelector(".__sv2_com")).toBeNull(); expect(panel.querySelector(".__sv2_tiers")).toBeNull();
     expect(panel.textContent).not.toMatch(/销售提成|15%|18%|20%/);
-    expect(host.textContent).toContain("销售费用"); expect(button("登记收款 ›")).toBeDefined(); expect(button("登记出货 ›")).toBeDefined();
+    expect(host.textContent).toContain("销售费用"); expect(button("收款")).toBeDefined(); expect(button("出货")).toBeDefined();
   });
 });
 

@@ -2276,7 +2276,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                   </small>
                 ) : null}
                 <section className="aui-data-panel __sv2_card">
-                  <div className="__sv2_heading">
+                  <div className="__sv2_heading __sv2_registration_heading">
                     <strong>收款</strong>
                     {order && !readonly && __sv2_micro(order.totalAmount) > 0n && __sv2_due(order) === 0n ? (
                       <span className="__sv2_complete_label">已收齐</span>
@@ -2284,11 +2284,12 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                     {!readonly ? (
                       <button
                         type="button"
-                        className="__sv2_link"
+                        className="__sv2_registration_button"
+                        title={isNew || diffs.length > 0 ? "保存订单后打开收款登记" : "登记收款"}
                         disabled={locked}
                         onClick={() => register("payment")}
                       >
-                        {isNew ? "保存并登记收款" : "登记收款 ›"}
+                        收款
                       </button>
                     ) : null}
                   </div>
@@ -2419,7 +2420,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                   ) : null}
                 </section>
                 <section className="aui-data-panel __sv2_card">
-                  <div className="__sv2_heading">
+                  <div className="__sv2_heading __sv2_registration_heading">
                     <strong>出货</strong>
                     {order && !readonly && order.orderedQty > 0 && order.shippedQty >= order.orderedQty ? (
                       <span className="__sv2_complete_label">已出齐</span>
@@ -2427,11 +2428,12 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                     {!readonly ? (
                       <button
                         type="button"
-                        className="__sv2_link"
+                        className="__sv2_registration_button"
+                        title={isNew || diffs.length > 0 ? "保存订单后打开出货登记" : "登记出货"}
                         disabled={locked}
                         onClick={() => register("shipment")}
                       >
-                        {isNew ? "保存并登记出货" : "登记出货 ›"}
+                        出货
                       </button>
                     ) : null}
                   </div>

@@ -56,7 +56,7 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
     await click("保存新客户"); expect(host.textContent).toContain("客户：新客户");
   });
   it("已取消订单只读且没有保存/登记按钮", async () => {
-    runtime.order.status = "cancelled"; await render({ id: 11 }); expect(button("保存修改")).toBeUndefined(); expect(button("登记收款")).toBeUndefined(); expect(button("登记出货")).toBeUndefined();
+    runtime.order.status = "cancelled"; await render({ id: 11 }); expect(button("保存修改")).toBeUndefined(); expect(button("收款")).toBeUndefined(); expect(button("出货")).toBeUndefined();
   });
   it("已完成订单支持再次编辑并可修改下单日期", async () => {
     runtime.order = order(); runtime.order.status = "completed"; runtime.order.shippedQty = 3; runtime.order.paidAmount = "37.0200";

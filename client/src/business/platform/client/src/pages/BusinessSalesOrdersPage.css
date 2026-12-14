@@ -1431,6 +1431,45 @@ body .__sv2_scope table.admin-table-readable.__sv2_list tbody tr:hover,
 .__sv2_dialog .__sv2_side .__sv2_heading strong {
   font-size: 13px;
 }
+.__sv2_dialog .__sv2_registration_heading {
+  flex-wrap: wrap;
+}
+.__sv2_dialog .__sv2_registration_button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-height: 32px;
+  min-width: 56px;
+  max-width: 100%;
+  margin-left: auto;
+  padding: 0 12px;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  background: #eff6ff;
+  color: #185fa5;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.__sv2_dialog .__sv2_registration_button:hover:not(:disabled) {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
+.__sv2_dialog .__sv2_registration_button:focus-visible {
+  outline: 2px solid #185fa5;
+  outline-offset: 2px;
+}
+.__sv2_dialog .__sv2_registration_button:disabled {
+  background: #f8fafc;
+  border-color: #dbe3ec;
+  color: #94a3b8;
+  opacity: 1;
+  cursor: not-allowed;
+}
 .__sv2_dialog .__sv2_meta {
   gap: 12px 20px;
 }

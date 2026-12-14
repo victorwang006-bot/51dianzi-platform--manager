@@ -117,9 +117,14 @@ describe("真实业务订单详情呈现层", () => {
     await render(); expect(host.querySelectorAll(".__sv2_complete_label")).toHaveLength(0);
     expect(host.textContent).toContain("2026-11-27 对公转账 ¥1,000.00 · 实际收款备注");
     expect(host.textContent).toContain("TEST-PN×1234");
-    expect(button("登记收款 ›")).toBeDefined(); expect(button("登记出货 ›")).toBeDefined(); expect(button("取消订单")).toBeDefined();
-    await click("登记收款 ›"); expect(host.querySelector('[aria-label="收款金额"]')).not.toBeNull();
-    await click("登记出货 ›"); expect(host.querySelector('[aria-label="出货方式"]')).not.toBeNull();
+    expect(host.querySelectorAll(".__sv2_side button.__sv2_registration_button")).toHaveLength(2);
+    for (const text of ["收款", "出货"]) {
+      expect(button(text)!.type).toBe("button"); expect(button(text)!.title).toBe(`登记${text}`);
+      expect(button(text)!.classList.contains("__sv2_link")).toBe(false);
+    }
+    expect(button("取消订单")).toBeDefined();
+    await click("收款"); expect(host.querySelector('[aria-label="收款金额"]')).not.toBeNull();
+    await click("出货"); expect(host.querySelector('[aria-label="出货方式"]')).not.toBeNull();
     await click("记录 1"); const timeline = host.querySelector('[aria-label="记录时间线"]')!;
     expect(timeline.textContent).toContain("测试审核人"); expect(timeline.textContent).toContain("销售单价：29 → 30.1234"); expect(timeline.textContent).toContain("实际修改原因");
     expect(runtime.payment).not.toHaveBeenCalled(); expect(runtime.shipment).not.toHaveBeenCalled();
@@ -128,17 +133,23 @@ describe("真实业务订单详情呈现层", () => {
   it("完成标记来自实际收款及已出数量，已完成仍可改单", async () => {
     runtime.order.paidAmount = runtime.order.totalAmount; runtime.order.shippedQty = runtime.order.orderedQty; runtime.order.items[0].shippedQty = runtime.order.orderedQty;
     await render(); expect([...host.querySelectorAll(".__sv2_complete_label")].map(el => el.textContent)).toEqual(["已收齐", "已出齐"]);
+    expect([...host.querySelectorAll(".__sv2_registration_button")].map(el => el.textContent?.trim())).toEqual(["收款", "出货"]);
     expect(button("保存修改")).toBeDefined(); expect(host.querySelector<HTMLInputElement>('[aria-label="第1行销售单价"]')!.disabled).toBe(false);
   });
 
   it("已取消只读和嵌入只读权限不受呈现改造影响", async () => {
     runtime.order.status = "cancelled"; await render();
     expect(button("保存修改")).toBeUndefined(); expect(button("取消订单")).toBeUndefined(); expect(host.querySelectorAll(".__sv2_complete_label")).toHaveLength(0);
+    expect(host.querySelectorAll(".__sv2_registration_button")).toHaveLength(0);
     expect(host.querySelector<HTMLInputElement>('[aria-label="第1行销售单价"]')!.disabled).toBe(true);
     expect(host.querySelector(".__sv2_items a")).not.toBeNull();
     runtime.order.status = "confirmed"; await act(async () => root.unmount()); root = createRoot(host);
     await render({ writeReady: false, embedded: { customer: { id: 1 }, canRead: true, canWrite: false, readOnly: true } });
     expect(button("保存修改")!.disabled).toBe(true); expect(button("取消订单")!.disabled).toBe(true);
+    expect(button("收款")!.disabled).toBe(true); expect(button("出货")!.disabled).toBe(true);
+    await click("收款"); await click("出货");
+    expect(host.querySelector('[aria-label="收款金额"]')).toBeNull(); expect(host.querySelector('[aria-label="出货方式"]')).toBeNull();
+    expect(runtime.payment).not.toHaveBeenCalled(); expect(runtime.shipment).not.toHaveBeenCalled();
     await click("保存修改"); expect(runtime.revise).not.toHaveBeenCalled();
   });
 
@@ -158,5 +169,16 @@ describe("真实业务订单详情呈现层", () => {
     expect(additions).toMatch(/grid-template-columns: minmax\(0, 1fr\) 290px;\s+gap: 20px/);
     expect(additions).toMatch(/width: 122px;\s+height: 32px/);
     expect(additions).toMatch(/\.__sv2_dialog \.__sv2_net b \{[\s\S]*?font-size: 24px/);
+    const declarations = (selector: string) => {
+      const values: Record<string, string> = {};
+      rules.walkRules(selector, rule => { rule.walkDecls(decl => { values[decl.prop] = decl.value; }); });
+      return values;
+    };
+    const shortcut = ".__sv2_dialog .__sv2_registration_button";
+    expect(declarations(shortcut)).toMatchObject({ display: "inline-flex", "min-height": "32px", "max-width": "100%", border: "1px solid #bfdbfe", background: "#eff6ff", color: "#185fa5", "border-radius": "6px", "white-space": "nowrap" });
+    expect(declarations(`${shortcut}:hover:not(:disabled)`)).toMatchObject({ background: "#dbeafe", "border-color": "#93c5fd" });
+    expect(declarations(`${shortcut}:focus-visible`)).toMatchObject({ outline: "2px solid #185fa5", "outline-offset": "2px" });
+    expect(declarations(`${shortcut}:disabled`)).toMatchObject({ background: "#f8fafc", color: "#94a3b8", cursor: "not-allowed", opacity: "1" });
+    expect(declarations(".__sv2_dialog .__sv2_registration_heading")).toMatchObject({ "flex-wrap": "wrap" });
   });
 });
