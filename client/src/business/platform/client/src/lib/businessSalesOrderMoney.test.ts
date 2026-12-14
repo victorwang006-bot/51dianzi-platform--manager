@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { __sv2_micro, __sv2_money, __sv2_totals, __sv2_localFinance, __sv2_orderProfit, __sv2_payload, __sv2_validate, __sv2_error, __sv2_complete, __sv2_editPreview } from "./businessSalesOrderMoney";
+import { __sv2_micro, __sv2_money, __sv2_totals, __sv2_localFinance, __sv2_orderProfit, __sv2_payload, __sv2_validate, __sv2_error, __sv2_complete, __sv2_editPreview, __sv2_form } from "./businessSalesOrderMoney";
 const form = () => ({ customerId: 9001, source: "company_stock", salesTaxMode: "tax_included", confirmationNote: "测试确认", customerConfirmed: true, dueDate: "2026-12-10", lines: [
   { partNumber: "PN", qty: "3", price: "26.1111", allocations: [{ lotId: 1, qty: "1", availableQty: 10 }, { lotId: 2, qty: "2", availableQty: 10 }] },
   { partNumber: "PN2", qty: "3", price: "31.2345", allocations: [{ lotId: 3, qty: "3", availableQty: 10 }] },
@@ -46,9 +46,23 @@ describe("销售 v2 上线金额与校验", () => {
     const errors = __sv2_validate(bad, { paidAmount: "1", monthlyAmount: "1" });
     expect(errors.some(e => e.includes("数量须为"))).toBe(true); expect(errors.some(e => e.includes("单价须为"))).toBe(true);
   });
-  it("超限金额与确认说明前置拒绝", () => {
-    const f = { ...form(), confirmationNote: "", lines: [{ qty: "999999999", price: "99999999999999.9999" }] };
+  it("超限金额与超长确认说明仍前置拒绝", () => {
+    const f = { ...form(), confirmationNote: "确".repeat(501), lines: [{ qty: "999999999", price: "99999999999999.9999" }] };
     const errors = __sv2_validate(f, null); expect(errors.some(e => e.includes("超出"))).toBe(true); expect(errors.some(e => e.includes("确认说明"))).toBe(true);
+  });
+  it.each(["company_stock", "demand"])("%s新建说明选填且不依赖确认勾选，也不把历史表单true伪造为用户确认", source => {
+    const f = { ...form(), source, demand: { id: 8 }, confirmationNote: "", customerConfirmed: false };
+    expect(__sv2_validate(f, null)).toEqual([]);
+    expect(__sv2_payload(f, "sv2_optional")).toMatchObject({ confirmationNote: "", customerConfirmed: false });
+    expect(__sv2_payload({ ...f, customerConfirmed: true }, "sv2_legacy_form").customerConfirmed).toBe(false);
+    expect(__sv2_validate({ ...f, confirmationNote: "确".repeat(500) }, null)).toEqual([]);
+  });
+  it("编辑预览不注入确认true或预估说明，历史说明及真实确认状态仍保留", () => {
+    const o = { customerConfirmed: true, confirmationNote: "历史说明", sourceType: "company_stock", companyStockAllocations: [], items: [] };
+    expect(__sv2_form(o)).toMatchObject({ confirmationNote: "历史说明", customerConfirmed: true });
+    expect(__sv2_form({ ...o, customerConfirmed: undefined }).customerConfirmed).toBe(false);
+    const preview = __sv2_editPreview(o, { ...form(), confirmationNote: "", lines: [] });
+    expect(preview).toMatchObject({ confirmationNote: "", customerConfirmed: false });
   });
   it("完成状态由足额收款（含月结）与全量出货派生", () => {
     const o = { status: "confirmed", totalAmount: "10", paidAmount: "4", monthlyAmount: "6", orderedQty: 3, shippedQty: 3 };

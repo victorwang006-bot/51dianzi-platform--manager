@@ -380,6 +380,7 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
           id: receipt.id,
           key: scope + ":" + receipt.id,
           initialExpenses: receipt.expenses,
+          recovery: receipt.pending,
         });
       } else if (recovery) {
         setNotice("新建保存结果待确认，请重试原请求核验，不能重复创建。");
@@ -904,13 +905,25 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
     ),
     [expenseId] = React.useState<any>(__sv2_id),
     reviseId = React.useRef<any>(__sv2_id()),
+    registrationIntent = React.useRef<"payment" | "shipment" | null>(
+      session.recovery?.afterSave ?? null,
+    ),
     guard = React.useRef<any>({
       alive: true,
       enabled,
       identity: identity.identityKey,
     }),
     running = React.useRef<any>(false),
+    runningContext = React.useRef<any>(null),
     startIdentity = React.useRef<any>(identity.identityKey);
+  const writeContext = JSON.stringify([identity.identityKey, identity.storageScope,
+    businessScope.contextVerification.authorizationVersion, enabled, writeReady,
+    __sv2_bindingCurrent(businessScope, auth), embedded?.customer.id,
+    embedded?.canRead, embedded?.canWrite, embedded?.readOnly]);
+  if (guard.current.context !== writeContext) {
+    guard.current.context = writeContext;
+    guard.current.generation = (guard.current.generation ?? 0) + 1;
+  }
   guard.current.enabled = enabled && writeReady && __sv2_bindingCurrent(businessScope, auth);
   guard.current.identity = identity.identityKey;
   React.useEffect(
@@ -922,7 +935,8 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
   const writable = () =>
     guard.current.alive &&
     guard.current.enabled &&
-    guard.current.identity === startIdentity.current;
+    guard.current.identity === startIdentity.current &&
+    (!running.current || runningContext.current === guard.current.generation);
   const isNew = !orderId,
     read = trpc.crmSalesOrder.get.useQuery(
       {
@@ -988,6 +1002,10 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
         ...v,
         amount: __sv2_trim(__sv2_text(__sv2_due(read.data))),
       }));
+      if (session.action === "shipment") setShip((v: any) => ({ ...v,
+        qty: Object.fromEntries((read.data.companyStockAllocations ?? [])
+          .filter((x: any) => x.reservedQty > 0)
+          .map((x: any) => [x.id, String(x.reservedQty)])) }));
     }
   }, [read.data, read.isFetching, read.isError, read.isPlaceholderData, orderId, enabled, currentIdentity, order]);
   const readonly = !isNew && order?.status === "cancelled",
@@ -1075,7 +1093,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
       try {
         let payload = isNew
           ? __sv2_payload(
-              { ...form, confirmationNote: form.confirmationNote || "预估" },
+              form,
               createId,
             )
           : __sv2_editPreview(order, form);
@@ -1097,8 +1115,8 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
       items: [],
       salesTaxMode: "tax_included",
       dueDate: null,
-      confirmationNote: "预估",
-      customerConfirmed: true,
+      confirmationNote: "",
+      customerConfirmed: false,
     },
     {
       enabled: enabled && !!previewInput && !readonly,
@@ -1125,14 +1143,42 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
         ? __sv2_localFinance(order, form)
         : __sv2_localFinance(financeBase, form),
     estimated = isNew || diffs.length > 0;
-  const refresh = async () => {
+  const savedDetail = (data: any, id: number, result?: any) => {
+    if (data?.id !== id || !Number.isSafeInteger(data?.version) ||
+        (result?.id != null && result.id !== id) ||
+        (result?.version != null && result.version !== data.version) ||
+        (embedded && data.customerId !== embedded.customer.id)) {
+      throw { data: { code: "CONFLICT" }, message: "订单详情与保存结果不一致，请重新读取后核对。" };
+    }
+    return data;
+  };
+  const openRegistration = (kind: "payment" | "shipment", data: any, saved = false) => {
+    if (!writable() || !data || data.status === "cancelled") return;
+    if (!saved && (kind === "payment" ? payOpen : shipOpen)) return;
+    // Use the fetched save result, never the order from the initiating render.
+    if (kind === "payment") {
+      payRequest.current = null;
+      setPay({ method: "bank", amount: __sv2_trim(__sv2_text(__sv2_due(data))),
+        date: __sv2_today(), note: "" });
+      setPayOpen(true);
+    } else {
+      shipRequest.current = null;
+      setShip({ method: "pickup", company: "", number: "",
+        qty: Object.fromEntries((data.companyStockAllocations ?? [])
+          .filter((x: any) => x.reservedQty > 0)
+          .map((x: any) => [x.id, String(x.reservedQty)])) });
+      setShipOpen(true);
+    }
+  };
+  const refresh = async (id = orderId, result?: any) => {
     const data = await utils.crmSalesOrder.get.fetch(
       {
-        id: orderId,
+        id,
         ...(embedded ? { customerId: embedded.customer.id } : {}),
       },
       { staleTime: 0 },
     );
+    savedDetail(data, id, result);
     utils.crmSalesOrder.companyStockCandidates?.invalidate?.();
     if (writable()) {
       setOrder(data);
@@ -1148,19 +1194,24 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
     }
     return data;
   };
-  const finish = async (result: any, frozen: any) => {
-    if (!writable()) return;
+  const finish = async (result: any, operation: any) => {
+    if (!writable()) return null;
+    const { frozen, afterSave } = operation;
     const id = result.id;
-    __sv2_receipt(identity.storageScope, { id, expenses: frozen.expenses });
+    __sv2_receipt(identity.storageScope, { id, expenses: frozen.expenses,
+      pending: operation });
     __sv2_createDraft(identity.storageScope, null);
     setOrderId(id);
     const data = await utils.crmSalesOrder.get.fetch({ id }, { staleTime: 0 });
-    if (!writable()) return;
+    if (!writable()) return null;
+    savedDetail(data, id, result);
     setOrder(data);
     setForm(__sv2_form(data));
     if (frozen.expenses.length) {
-      try {
-        await revise.mutateAsync({
+      const expenseOperation = {
+        kind: "revise", afterSave, created: true,
+        frozen: { ...__sv2_form(data), expenses: frozen.expenses },
+        payload: {
           id,
           version: data.version,
           requestId: expenseId,
@@ -1177,34 +1228,50 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
             amount: e.amount.trim(),
             note: e.note.trim(),
           })),
-        });
+        },
+      };
+      setPending(expenseOperation);
+      __sv2_receipt(identity.storageScope, { id, expenses: frozen.expenses,
+        pending: expenseOperation });
+      try {
+        const expenseResult = await revise.mutateAsync(expenseOperation.payload);
+        if (!writable()) return null;
         const fresh = await utils.crmSalesOrder.get.fetch(
           { id },
           { staleTime: 0 },
         );
+        savedDetail(fresh, id, expenseResult);
         if (writable()) {
           setOrder(fresh);
           setForm(__sv2_form(fresh));
           setError("订单已创建，销售费用已保存。");
           __sv2_receipt(identity.storageScope, null);
+          setPending(null);
+          return fresh;
         }
       } catch (err: any) {
         if (writable()) {
           setForm({ ...__sv2_form(data), expenses: frozen.expenses });
+          if (__sv2_definite(err)) {
+            setPending(null);
+            registrationIntent.current = null;
+            __sv2_receipt(identity.storageScope, { id, expenses: frozen.expenses });
+          }
           setError(
             "订单已创建，但销售费用未保存，请打开订单补录。当前已转为该订单编辑态；" +
               __sv2_error(err),
           );
         }
       }
+      return null;
     } else {
       setError("订单已创建。");
       __sv2_receipt(identity.storageScope, null);
     }
     setPending(null);
-    onChanged("业务订单已创建：" + result.orderNumber);
+    return data;
   };
-  const submit = async () => {
+  const submit = async (afterSave = registrationIntent.current) => {
     if (!writable() || running.current || readonly) return;
     if (!pending && errors.length) {
       setError(errors.join("；"));
@@ -1221,10 +1288,12 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
           kind: form.source === "demand" ? "createDemand" : "create",
           payload: __sv2_payload(form, createId),
           frozen: JSON.parse(JSON.stringify(form)),
+          afterSave,
         };
       } else {
         operation = {
           kind: "revise",
+          afterSave,
           payload: {
             id: order.id,
             version: order.version,
@@ -1273,6 +1342,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
         };
       }
     }
+    runningContext.current = guard.current.generation;
     running.current = true;
     setBusy(true);
     setPending(operation);
@@ -1289,11 +1359,16 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
       ).mutateAsync(operation.payload);
       if (!writable()) return;
       if (operation.kind !== "revise") {
-        await finish(result, operation.frozen);
+        const data = await finish(result, operation);
+        if (!writable()) return;
+        if (data && operation.afterSave) openRegistration(operation.afterSave, data, true);
+        registrationIntent.current = null;
+        onChanged("业务订单已创建：" + result.orderNumber);
       } else {
-        setPending(null);
-        setReview(false);
-        await refresh();
+        const data = await refresh(operation.payload.id, result);
+        if (!writable()) return;
+        if (operation.afterSave) openRegistration(operation.afterSave, data, true);
+        registrationIntent.current = null;
         setError(
           result.replayed
             ? "已返回此前保存结果。"
@@ -1307,14 +1382,35 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
         setError(__sv2_error(err));
         if (__sv2_definite(err)) {
           setPending(null);
+          registrationIntent.current = null;
           if (operation.kind !== "revise")
             __sv2_createDraft(identity.storageScope, null);
+          else if (operation.created)
+            __sv2_receipt(identity.storageScope, { id: operation.payload.id,
+              expenses: operation.frozen.expenses });
         }
       }
     } finally {
       running.current = false;
       if (writable()) setBusy(false);
     }
+  };
+  const register = (kind: "payment" | "shipment") => {
+    if (locked || !writable() || running.current || (!isNew && !order)) return;
+    if (errors.length) {
+      setError(errors.join("；"));
+      return;
+    }
+    if (!isNew && !diffs.length) {
+      openRegistration(kind, order);
+      return;
+    }
+    registrationIntent.current = kind;
+    setError("");
+    setPayOpen(false);
+    setShipOpen(false);
+    if (isNew) void submit(kind);
+    else setReview(true);
   };
   const close = () => {
     if (busy) return;
@@ -1337,6 +1433,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
       setError("请先保存订单修改，再登记收款或出货。");
       return;
     }
+    runningContext.current = guard.current.generation;
     running.current = true;
     setBusy(true);
     try {
@@ -2123,7 +2220,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                   className="crm-sales-orders-fold __sv2_note"
                   open={isNew ? true : undefined}
                 >
-                  <summary>客户确认说明</summary>
+                  <summary>客户确认说明（选填）</summary>
                   <textarea
                     className="crm-input"
                     aria-label="客户确认说明"
@@ -2165,21 +2262,6 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                     />
                   </section>
                 ) : null}
-                {isNew ? (
-                  <label className="__sv2_confirmed">
-                    <input
-                      type="checkbox"
-                      aria-label="客户已确认"
-                      checked={form.customerConfirmed}
-                      disabled={locked}
-                      onChange={(e: any) =>
-                        change({ customerConfirmed: e.target.checked })
-                      }
-                    />{" "}
-                    客户已确认数量、销售价格与交期{" "}
-                    <span className="__sv2_red">*</span>
-                  </label>
-                ) : null}
               </div>
               <aside className="__sv2_side">
                 <__sv2_Finance
@@ -2199,14 +2281,14 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                     {order && !readonly && __sv2_micro(order.totalAmount) > 0n && __sv2_due(order) === 0n ? (
                       <span className="__sv2_complete_label">已收齐</span>
                     ) : null}
-                    {!isNew && !readonly && !(order && __sv2_complete(order)) ? (
+                    {!readonly ? (
                       <button
                         type="button"
                         className="__sv2_link"
-                        disabled={busy}
-                        onClick={() => setPayOpen(!payOpen)}
+                        disabled={locked}
+                        onClick={() => register("payment")}
                       >
-                        登记收款 ›
+                        {isNew ? "保存并登记收款" : "登记收款 ›"}
                       </button>
                     ) : null}
                   </div>
@@ -2271,7 +2353,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                       </p>
                     ))}
                   </div>
-                  {payOpen && !readonly && order ? (
+                  {payOpen && !readonly && order && !pending ? (
                     <div className="__sv2_inline">
                       <select
                         className="crm-input"
@@ -2342,17 +2424,14 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                     {order && !readonly && order.orderedQty > 0 && order.shippedQty >= order.orderedQty ? (
                       <span className="__sv2_complete_label">已出齐</span>
                     ) : null}
-                    {!isNew &&
-                    !readonly &&
-                    !(order && __sv2_complete(order)) &&
-                    order?.shippedQty < order?.orderedQty ? (
+                    {!readonly ? (
                       <button
                         type="button"
                         className="__sv2_link"
-                        disabled={busy}
-                        onClick={() => setShipOpen(!shipOpen)}
+                        disabled={locked}
+                        onClick={() => register("shipment")}
                       >
-                        登记出货 ›
+                        {isNew ? "保存并登记出货" : "登记出货 ›"}
                       </button>
                     ) : null}
                   </div>
@@ -2427,7 +2506,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                       </div>
                     ))}
                   </div>
-                  {shipOpen && !readonly && order ? (
+                  {shipOpen && !readonly && order && !pending ? (
                     <div className="__sv2_inline">
                       {order.companyStockAllocated ||
                       order.sourceType === "company_stock" ? (
@@ -2596,6 +2675,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                   }
                   if (isNew) submit();
                   else {
+                    registrationIntent.current = null;
                     setReason("");
                     setReview(true);
                   }
@@ -2629,6 +2709,9 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
               <p id="__sv2_review_desc" className="__sv2_muted">
                 {order.orderNumber} · {order.customerName}
               </p>
+              {registrationIntent.current ? <p className="__sv2_muted">
+                保存成功后将打开{registrationIntent.current === "payment" ? "收款" : "出货"}登记表单，不会自动登记。
+              </p> : null}
               <div className="__sv2_tw">
                 <table className="__sv2_table">
                   <thead>
@@ -2721,15 +2804,18 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                 </p>
               ) : null}
               <div className="__sv2_reviewfoot">
-                <__sv2_Button disabled={busy} onClick={() => setReview(false)}>
+                <__sv2_Button disabled={busy || !!pending} onClick={() => {
+                  registrationIntent.current = null;
+                  setReview(false);
+                }}>
                   返回修改
                 </__sv2_Button>
                 <__sv2_Button
                   primary
                   disabled={busy || !reason.trim() || errors.length > 0}
-                  onClick={submit}
+                  onClick={() => submit()}
                 >
-                  {busy ? "保存中…" : "确认保存"}
+                  {busy ? "保存中…" : pending ? "重试原请求" : "确认保存"}
                 </__sv2_Button>
               </div>
             </DialogContent>

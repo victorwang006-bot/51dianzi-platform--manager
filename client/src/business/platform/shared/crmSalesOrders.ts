@@ -68,7 +68,7 @@ export const salesOrderCreateSchema = z.object({
   items: z.array(salesOrderItemCreateSchema).min(1, "请至少确认一行订单物料").max(CRM_SALES_ORDER_MAX_ITEMS),
   dueDate: z.string().trim().refine(isCalendarDate, "交付日期无效").nullable().default(null),
   confirmationNote: z.string().trim().max(500).default(""),
-  customerConfirmed: z.boolean().refine(value => value, "请确认已与客户确认订单"),
+  customerConfirmed: z.boolean().default(false),
 }).superRefine((input, ctx) => {
   const ids = new Set<number>();
   input.items.forEach((item, index) => {
@@ -341,7 +341,7 @@ export function canonicalSalesOrderCreatePayload(input: SalesOrderCreateInput) {
       .sort((left, right) => left.demandItemId - right.demandItemId),
     dueDate: input.dueDate,
     confirmationNote: input.confirmationNote.trim(),
-    customerConfirmed: true,
+    customerConfirmed: input.customerConfirmed ?? false,
   };
 }
 
@@ -449,7 +449,7 @@ const companyStockOrderShape = {
   salesTaxMode: z.enum(CRM_SALES_TAX_MODES),
   dueDate: z.string().trim().refine(isCalendarDate, "交付日期无效").nullable().default(null),
   confirmationNote: z.string().trim().max(500).default(""),
-  customerConfirmed: z.literal(true),
+  customerConfirmed: z.boolean().default(false),
 };
 function companyAllocationValidation(items: Array<{ allocations: Array<{ lotId: number; qty: number }> }>, ctx: z.RefinementCtx) {
   const lines = items.flatMap(item => item.allocations);
@@ -535,7 +535,7 @@ export type SalesCommissionPreview = CompanyStockSalesProfitResult["commissionPr
 export function canonicalCompanyStockCreatePayload(input: SalesOrderCompanyStockCreateInput | SalesOrderCompanyStockPreviewInput) {
   return {
     customerId: input.customerId, salesTaxMode: input.salesTaxMode, dueDate: input.dueDate,
-    confirmationNote: input.confirmationNote, customerConfirmed: true,
+    confirmationNote: input.confirmationNote, customerConfirmed: input.customerConfirmed ?? false,
     items: input.items.map(item => ({ ...item, agreedUnitPrice: scaledToDecimal(decimalToScaled(item.agreedUnitPrice)),
       allocations: [...item.allocations].sort((a, b) => a.lotId - b.lotId) })),
   };

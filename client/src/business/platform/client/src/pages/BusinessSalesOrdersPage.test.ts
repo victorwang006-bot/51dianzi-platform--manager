@@ -77,7 +77,7 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
   it("未核验身份不发写请求", async () => {
     runtime.enabled = false; await render(recovery()); expect(button("重试原请求").disabled).toBe(true); expect(runtime.create).not.toHaveBeenCalled();
   });
-  it("实际新版列表为五页签且去除冗余汇总文案，有成本时同时展示毛利与净利润", async () => {
+  it("实际新版列表为五页签且去除冗余汇总文案，利润保留在订单详情而非列表", async () => {
     await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
     expect([...host.querySelectorAll('[role="tab"]')].map(x => x.querySelector("span")?.textContent)).toEqual(["全部", "待收款", "待出货", "已完成", "已取消"]);
     expect(host.textContent).not.toContain("当前页 · 当前页签汇总（非全库）"); expect(host.textContent).not.toContain("页签筛选当前页数据");
@@ -87,9 +87,9 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
     await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
     const ths = [...host.querySelectorAll("th")];
     const headers = ths.map(x => x.textContent);
-    expect(headers).toContain("毛利"); expect(headers).toContain("净利润");
+    expect(headers).not.toContain("毛利"); expect(headers).not.toContain("净利润");
     expect(host.textContent).not.toContain("公司库存");
-    for (const label of ["数量 / 单价", "订单金额", "毛利", "净利润"]) {
+    for (const label of ["数量 / 单价", "订单金额"]) {
       expect(ths.find(x => x.textContent === label)?.classList.contains("__sv2_n")).toBe(true);
     }
     const cells = [...host.querySelectorAll("tbody tr:first-child td")];
@@ -171,7 +171,7 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
     expect(runtime.fetch).not.toHaveBeenCalled();
     expect(host.textContent).not.toContain("正在读取订单…");
     expect(host.textContent).toContain("PN");
-    expect(host.textContent).toContain("¥14.81");
+    expect(host.querySelector(".__sv2_summary")?.textContent).toContain("订单金额¥37.02");
   });
   it("package recovery is details-only; list has no package/mixed badges", async () => {
     runtime.order.profitBreakdown = { costAmount: "20", netProfit: "14.8074", packageRecovery: { mode: "mixed", pools: [{ poolId: 1, poolCode: "TEST-POOL" }] } };

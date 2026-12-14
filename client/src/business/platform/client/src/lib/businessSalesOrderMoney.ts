@@ -156,7 +156,7 @@ export function __sv2_form(o: any) {
     dueDate: __sv2_date(o.dueDate),
     salesTaxMode: o.salesTaxMode ?? "",
     confirmationNote: o.confirmationNote ?? "",
-    customerConfirmed: true,
+    customerConfirmed: o.customerConfirmed === true,
     lines: (o.items ?? []).map((i: any) => ({
       ...i,
       orderItemId: i.id,
@@ -267,7 +267,8 @@ export function __sv2_payload(f: any, requestId: any) {
     requestId,
     dueDate: f.dueDate || null,
     confirmationNote: f.confirmationNote.trim(),
-    customerConfirmed: true,
+    // The editor no longer collects an explicit customer confirmation.
+    customerConfirmed: false,
   };
   if (f.source === "demand")
     return {
@@ -344,7 +345,6 @@ export function __sv2_editPreview(o: any, f: any) {
       ...f,
       source: "company_stock",
       lines,
-      confirmationNote: f.confirmationNote || "预估",
     },
     "sv2_preview_00000000",
   );
@@ -354,12 +354,8 @@ export function __sv2_validate(f: any, o: any) {
   if (!f.customerId) errors.push("请选择客户");
   if (!f.lines.length || f.lines.length > (o ? 200 : 100))
     errors.push("请选择1至" + (o ? 200 : 100) + "行物料");
-  if (!o && !f.confirmationNote.trim())
-    errors.push("请填写客户确认说明");
-  else if (f.confirmationNote.length > 500)
+  if (f.confirmationNote.length > 500)
     errors.push("客户确认说明最多500字");
-  if (!o && !f.customerConfirmed)
-    errors.push("请勾选客户已确认数量、销售价格与交期");
   if (!o && f.source === "demand" && !f.demand) errors.push("请选择关联需求");
   let total = 0n;
   const requested = new Map();

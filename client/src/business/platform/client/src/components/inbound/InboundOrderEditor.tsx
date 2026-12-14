@@ -928,7 +928,7 @@ export function InboundOrderEditor(props: any) {
             ? (result.status === "received" ? "已确认入库 " : "已保存为在途 ") +
                 result.slipNo
             : "已生成 " + result.count + " 张入库单",
-          { position: "top-center" },
+          { position: "bottom-right", duration: 2000 },
         );
       } else if (logicalDocument) {
         if (packageChanged && !priceOnly) throw new Error("总价需单独保存，请先点击“修改总价”。");
@@ -952,7 +952,7 @@ export function InboundOrderEditor(props: any) {
           await updateDocument.mutateAsync(documentRequest.current);
         }
         setUncertain(null);
-        toast.success("整单修改已保存（全部物料同一事务）", { position: "top-center" });
+        toast.success("整单修改已保存（全部物料同一事务）", { position: "bottom-right", duration: 2000 });
       } else {
         if (packageChanged) {
           const submittedTaxRate = form.unitCostBasis === CNY_TAX_EXCLUDED ? 0 : Number(form.taxRate);
@@ -1002,7 +1002,7 @@ export function InboundOrderEditor(props: any) {
             });
           else await details.mutateAsync(makePayload());
         }
-        toast.success("修改已保存，库存与成本已同步", { position: "top-center" });
+        toast.success("修改已保存，库存与成本已同步", { position: "bottom-right", duration: 2000 });
       }
       await refresh();
       if (live.current.isCurrentScope()) props.onDone();

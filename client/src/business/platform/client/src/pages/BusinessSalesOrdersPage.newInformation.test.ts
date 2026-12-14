@@ -264,10 +264,10 @@ describe("业务销售真实页面 + 原始新信息hook", () => {
     expect(host.querySelector('[data-order-id="11"]')?.textContent).toContain("PN-2");
     expect(host.querySelector('[data-order-id="12"]')?.textContent).toContain("PN-1");
   });
-  it("仅Finance移除提成金额/比例/档位，订单净利润仍扣既有提成", async () => {
+  it("Finance保留现有毛利与费用后利润，不展示或扣除销售提成", async () => {
     await render({ mode: "editor" });
     const panel = [...host.querySelectorAll("section")].find(el => el.querySelector("strong")?.textContent === "订单利润")!;
-    expect(panel.textContent).toContain("净利润¥12.59");
+    expect(panel.textContent).toContain("费用后利润¥14.81");
     expect(panel.textContent).toContain("采购成本¥20.00"); expect(panel.textContent).toContain("毛利¥14.81");
     expect(panel.querySelector(".__sv2_com")).toBeNull(); expect(panel.querySelector(".__sv2_tiers")).toBeNull();
     expect(panel.textContent).not.toMatch(/销售提成|15%|18%|20%/);

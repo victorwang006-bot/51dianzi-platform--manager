@@ -479,7 +479,7 @@ export function BulkInboundForm({ sharedSettings, sharedRevision, draftRows, onD
 
   const completeSuccess = async (count: number) => {
     everUncertain.current = false;
-    toast.success(`已录入 ${count} 条`, { position: "top-center" });
+    toast.success(`已录入 ${count} 条`, { position: "bottom-right", duration: 2000 });
     // Cache refresh is best effort. A successful mutation must not be presented
     // as failed merely because a refetch/invalidation is interrupted.
     try {

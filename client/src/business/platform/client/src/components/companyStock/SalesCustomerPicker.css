@@ -1,0 +1,27 @@
+.sales-customer-picker {
+  min-width: 0;
+}
+
+.sales-customer-picker .company-stock-scroll {
+  max-width: 100%;
+}
+
+.sales-customer-picker .company-stock-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.sales-customer-picker .company-stock-table :is(th, td) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  padding: 4px 6px;
+}
+
+.sales-customer-picker .company-stock-table :is(th, td):last-child {
+  width: 88px;
+}
+
+.sales-customer-picker .company-stock-table .crm-btn {
+  white-space: normal;
+}
