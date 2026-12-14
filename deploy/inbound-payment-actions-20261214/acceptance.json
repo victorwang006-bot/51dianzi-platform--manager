@@ -1,0 +1,36 @@
+{
+  "focusedFinal": {
+    "passed": 69,
+    "files": 3
+  },
+  "priorBroadRegression": {
+    "passed": 229,
+    "skipped": 2,
+    "note": "其后付款并发门禁修复已重跑受影响69项"
+  },
+  "typescript": "pnpm check exit 0",
+  "knownBaseline": {
+    "newInformationFailed": 3,
+    "note": "本轮修改前已有失败，未修改此测试或通知功能"
+  },
+  "native": {
+    "slots": 1,
+    "dependenciesPreserved": 66,
+    "realProviderSmoke": 1,
+    "otherWorkbenchBytesIdentical": true
+  },
+  "businessCorrection": {
+    "separateFromTestingAndDeployment": true,
+    "userAuthorized": true,
+    "id": 90088,
+    "members": 14,
+    "supplierName": "智博汽车",
+    "payable": "2700.00",
+    "paid": "0.00",
+    "categoriesAndOriginalNotesPreserved": true,
+    "otherValuesAndStableAttachmentsUnchanged": true,
+    "paymentEntries": 0,
+    "auditEventId": 217
+  },
+  "livePaymentMutationTested": false
+}

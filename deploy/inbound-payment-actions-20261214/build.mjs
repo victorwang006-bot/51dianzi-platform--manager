@@ -1,0 +1,45 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import ts from 'typescript';
+import { sha, find, applyEdits, checkNewBindings } from '../orders-reliability-20261211/native_analysis.mjs';
+import { ensureCssCode } from '../inbound-editor-clarity-20261211/common.mjs';
+import { LIST, compileUi } from '../inbound-location-label-20261211/compile_ui.mjs';
+import { smokeProvider } from '../inbound-location-label-20261211/smoke_provider.mjs';
+import { inspectNative, location } from './native_inspect.mjs';
+
+const ROOT='/home/ubuntu/work/inbound-payment-actions-20261214';
+const BASE=ROOT+'/baseline',OUT=ROOT+'/output';
+const OLD={url:'/assets/BusinessWorkbenchPage-inbound-unified-20261214-ea08ac7aaaba098f14309ae1.js',asset:'ea08ac7aaaba098f14309ae17c7bb5b381df8bad50e8149c7cdf70afc510be59',html:'4bb74707e9f3f9940d224bfe6d97c99ef6308fdeec540178a964342f204e1a48'};
+assert(process.argv.includes('--sources-ready'),'Source test gate must be explicitly confirmed');
+const before=fs.readFileSync(BASE+'/workbench.js','utf8'),html=fs.readFileSync(BASE+'/index.html','utf8');
+assert.equal(sha(before),OLD.asset,'Current production asset drift');
+assert.equal(sha(html),OLD.html,'Current production HTML drift');
+const native=inspectNative(before),list=await compileUi(LIST,native,'__ill12_listModule');
+assert(!list.code.includes('打印验收单')&&!list.code.includes('作废本批'),'Removed actions must not survive in compiled list');
+assert(list.code.includes('登记付款')&&list.code.includes('修改供应商'),'Payment and supplier actions must be compiled');
+const wrapper=`function ${native.list.name.text}(props){\nconst __ill12_React=${native.bridge.React};\nif(!${native.list.name.text}.__ipa14_Component){\n${list.code}\n${native.list.name.text}.__ipa14_Component=__ill12_listModule.default;\n}\n${ensureCssCode(list.css,'__ipa14_ensureCss','__ipa14_list_css')}\n__ipa14_ensureCss();\nreturn __ill12_React.createElement(${native.list.name.text}.__ipa14_Component,props);\n}`;
+const edits=[{start:native.list.getStart(native.ast),end:native.list.end,text:wrapper,label:'Inbound payment entry, supplier metadata correction and simplified actions'}];
+const regions=[location(native,native.dialog),location(native,native.bulk),native.protected.mall,native.protected.snapshot,native.protected.pi,native.protected.supplier,...native.protected.stock,...native.protected.sales];
+for(const region of regions)assert(edits.every(e=>e.end<=region.start||e.start>=region.end),'Protected region '+region.name);
+const result=applyEdits(before,edits),next=result.output;
+execFileSync(process.execPath,['--input-type=module','--check'],{input:next});
+const binding=checkNewBindings(next,edits);
+const newUrl='/assets/BusinessWorkbenchPage-inbound-payment-actions-20261214-'+sha(next).slice(0,24)+'.js';
+const match=html.match(/<script[^>]*type="importmap"[^>]*>([\s\S]*?)<\/script>/);assert(match);
+const map=JSON.parse(match[1]),newMap=structuredClone(map);let changed=0;
+for(const table of [newMap.imports,...Object.values(newMap.scopes||{})])for(const[k,v]of Object.entries(table))if(v===OLD.url){table[k]=newUrl;changed++;}
+assert(changed>0);
+if(map.scopes?.[OLD.url])newMap.scopes[newUrl]=structuredClone(newMap.scopes[OLD.url]);
+const resolve=(spec,from,m)=>{const key=/^[./]/.test(spec)?new URL(spec,'https://admin.51dianzi.com'+from).pathname:spec;const scopes=Object.keys(m.scopes||{}).filter(x=>from.startsWith(x)).sort((a,b)=>b.length-a.length).map(x=>m.scopes[x]);for(const table of [...scopes,m.imports]){if(Object.hasOwn(table,key))return table[key];if(Object.hasOwn(table,spec))return table[spec];}return key;};
+let dependenciesPreserved=0;for(const n of find(native.ast,n=>ts.isImportDeclaration(n)||ts.isExportDeclaration(n)&&n.moduleSpecifier||ts.isCallExpression(n)&&n.expression.kind===ts.SyntaxKind.ImportKeyword)){const spec=n.moduleSpecifier||n.arguments?.[0];if(spec&&ts.isStringLiteral(spec)){assert.equal(resolve(spec.text,newUrl,newMap),resolve(spec.text,OLD.url,map),'Dependency resolution '+spec.text);dependenciesPreserved++;}}
+const nextHtml=html.replace(match[1],JSON.stringify(newMap)).replaceAll('src="'+OLD.url+'"','src="'+newUrl+'"');
+assert.equal(nextHtml.replace(JSON.stringify(newMap),match[1]).replaceAll('src="'+newUrl+'"','src="'+OLD.url+'"'),html,'Exact HTML inverse');
+const smoke=[await smokeProvider(list,native,'list')];
+const sourceHashes=Object.fromEntries(list.sourceHashes.map(x=>[x.file,x.sha256]));
+for(const[file,hash]of Object.entries(sourceHashes))assert.equal(sha(fs.readFileSync(file)),hash,'Source changed during candidate build '+file);
+const manifest={scope:'inbound-payment-actions-20261214',builtAt:new Date().toISOString(),oldUrl:OLD.url,newUrl,oldAssetSha256:OLD.asset,newAssetSha256:sha(next),oldHtmlSha256:OLD.html,newHtmlSha256:sha(nextHtml),patches:edits.map(e=>({label:e.label,start:e.start,end:e.end,newStart:e.newStart,newEnd:e.newEnd,oldSha256:sha(e.oldText),newSha256:sha(e.text)})),sourceHashes,proofs:{exactInverse:result.restoredByteEqual,allOutsideSlotsByteIdentical:true,onlyStaticAssetAndHtml:true,noBusinessWrites:true,noDatabaseMigration:true,noApiChanges:true,noProcessReload:true,binding,dependenciesPreserved,sameReactAndTrpcNativeBridge:native.dependencyProof,realProviderSmokes:smoke},protectedRegions:regions.map(r=>({name:r.name,start:r.start,end:r.end,sha256:sha(before.slice(r.start,r.end))})),unchangedSegments:result.unchanged};
+fs.mkdirSync(OUT,{recursive:true});
+for(const[name,value]of Object.entries({'workbench.js':next,'index.html':nextHtml,'manifest.json':JSON.stringify(manifest,null,2)+'\n','provider-smoke.json':JSON.stringify(smoke,null,2)+'\n','list-build.json':JSON.stringify(list,null,2)+'\n','patches.json':JSON.stringify(edits.map(e=>({start:e.start,end:e.end,oldSha256:sha(e.oldText),text:e.text})))+'\n'}))fs.writeFileSync(path.join(OUT,name),value);
+console.log('INBOUND_PAYMENT_ACTIONS_DIFFERENTIAL_BUILD_PASS',JSON.stringify({patches:edits.length,dependenciesPreserved,newUrl,newHtmlSha256:manifest.newHtmlSha256,realProviderSmokes:smoke.length}));

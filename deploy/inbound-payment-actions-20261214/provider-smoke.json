@@ -1,0 +1,15 @@
+[
+  {
+    "kind": "list",
+    "pass": true,
+    "factorySha256": "816f041b581ea93b0e5c2081eb8550a10a10a2156e7aa7b18aece6b416bd7af7",
+    "realReactVersion": "19.2.1",
+    "realQueryClient": true,
+    "sameProviderStrictIdentity": true,
+    "canonicalComponentReachedRealProvider": true,
+    "actualCanonicalComponentRendered": true,
+    "networkRequests": [],
+    "authenticatedSessionCreated": false,
+    "productionWrites": false
+  }
+]

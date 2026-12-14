@@ -12,6 +12,9 @@ const runtime = vi.hoisted(() => ({
   refs: new Set<string>(),
   newIds: new Set<string>(),
   verified: true,
+  scope: "synthetic-account",
+  activeScope: "synthetic-account",
+  authVersion: "synthetic-auth",
   notices: [] as string[],
   failUpdate: false,
 }));
@@ -19,16 +22,16 @@ vi.mock("../../../../BusinessContentFrame", () => ({
   default: ({ children }: any) => children,
 }));
 vi.mock("../../../../BusinessScope", () => ({
-  businessStorageScope: () => "synthetic-account",
+  businessStorageScope: () => runtime.activeScope,
   useBusinessScope: () => ({
     frontUser: { id: 7 },
     merchantId: 9,
     staffPrincipal: { status: "ready", frontendUserId: 7 },
-    storageScope: "synthetic-account",
+    storageScope: runtime.scope,
     contextVerification: {
       state: runtime.verified ? "verified" : "revalidating",
-      identity: "synthetic-account",
-      authorizationVersion: "synthetic-auth",
+      identity: runtime.scope,
+      authorizationVersion: runtime.authVersion,
     },
     onAuthorizationError: vi.fn(),
   }),
@@ -92,6 +95,7 @@ vi.mock("../../../../api/business-trpc", () => {
         };
       if (name === "paymentHistory")
         return {
+          order: runtime.documents.flatMap(document => document.items).find((member: any) => member.id === input.id),
           entries: [
             {
               id: input.id * 10,
@@ -274,6 +278,9 @@ beforeEach(() => {
   runtime.newIds = new Set();
   runtime.notices = [];
   runtime.verified = true;
+  runtime.scope = "synthetic-account";
+  runtime.activeScope = runtime.scope;
+  runtime.authVersion = "synthetic-auth";
   runtime.failUpdate = false;
   window.history.replaceState({}, "", "/inbound");
   host = document.createElement("div");
@@ -643,7 +650,7 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
   });
   it("整单部分付款统一金额并保留各RK流水和void真实paymentId", async () => {
     await render();
-    await menu("付款记录");
+    await menu("登记付款");
     expect(
       host.querySelector('[aria-label="采购付款"]')?.textContent
     ).toContain("RK-2");
@@ -680,7 +687,7 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
   it("不同供应商提示不可混付，不悄悄合并债务", async () => {
     runtime.documents[0].items[1].supplierName = "另一合成供应商";
     await render();
-    await menu("付款记录");
+    await menu("登记付款");
     expect(
       host.querySelector('[aria-label="采购付款"]')?.textContent
     ).toContain("禁止混付");
@@ -783,7 +790,414 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
     expect(runtime.refs.size).toBe(0);
     await menu("编辑");
     expect(editor()).toBeNull();
-    expect(runtime.mutations.updateDocument).toBeUndefined();
+    expect(runtime.mutations.updateDocument).not.toHaveBeenCalled();
     expect(runtime.notices).toContain("业务身份尚未核验，请稍后重试");
+  });
+});
+
+const historyRead = () => runtime.reads.paymentHistory ??= vi.fn(async () => ({ entries: [] }));
+function categoryDocument() {
+  const items = ["芯片", "线材", "天线", "模组"].map((supplierName, index) => ({
+    ...member(index + 1, 100, "received"), supplierName, paidAmount: "0.00", paymentCategory: "unpaid",
+    payableAmount: index ? "0.00" : "2800.00", packageTotalCostTaxIncluded: "2700.00", note: index ? "" : "原备注",
+  }));
+  return { ...logicalDoc(items), documentPaidAmount: "0.00", documentOutstandingAmount: "2800.00", documentPaymentCategory: "unpaid",
+    documentCostTotal: "2800.00", documentPayableAmount: "2800.00", attachments: [{ key: "synthetic/keep-contract" }] };
+}
+function applyCorrection(payload: any, document = runtime.documents[0]) {
+  const items = document.items.map((row: any) => ({ ...row, ...payload.rows.find((change: any) => change.id === row.id) }));
+  const corrected = { ...document, ...items.find((row: any) => row.id === document.id), items, documentRevision: "b".repeat(64) };
+  return { success: true, replayed: false, document: corrected };
+}
+const paymentModal = () => host.querySelector<HTMLElement>('[aria-label="采购付款"]')!;
+const correction = () => host.querySelector<HTMLElement>('section[aria-label="修改供应商"]')!;
+async function check(label: string) {
+  const input = host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  expect(input, label).toBeTruthy();
+  await act(async () => input.click());
+}
+async function prepareCorrection({ paid = false, multiple = true } = {}) {
+  runtime.documents = [multiple ? categoryDocument() : logicalDoc()];
+  await render();
+  if (!paid) historyRead().mockResolvedValue({ entries: [] });
+  await menu("登记付款");
+  await click("修改供应商", paymentModal());
+  await fill("真实供应商名称", "合成真实企业");
+  await check("确认本单实际同一供应商");
+  if (multiple) for (const name of ["芯片", "线材", "天线", "模组"]) await check(`确认物料类别 ${name}`);
+  if (paid) await check("确认已有付款记录不变");
+  await click("预览供应商修改", correction());
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: any) => void;
+  const promise = new Promise<T>((r, e) => { resolve = r; reject = e; });
+  return { promise, resolve, reject };
+}
+describe("供应商修改及付款防护真实页面（合成API，无生产写入）", () => {
+  it("列表菜单和详情删除全部打印/作废本批，保留整单作废、批量作废，改名登记付款", async () => {
+    runtime.documents = [logicalDoc([{ ...member(1, 100, "received"), bulkBatchId: 88 }, { ...member(2, 100, "received"), bulkBatchId: 88 }])];
+    await render();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="操作 RK-1"]')!.click());
+    const menuNode = host.querySelector('[role="menu"]')!;
+    expect(menuNode.textContent).toContain("登记付款");
+    expect(menuNode.textContent).not.toMatch(/打印|作废本批|付款记录/);
+    expect(button("作废", menuNode)).toBeTruthy();
+    await click("查看详情", menuNode);
+    const detail = host.querySelector('[aria-label="入库单详情"]')!;
+    expect(detail.textContent).not.toMatch(/打印验收单|作废本批/);
+    expect(button("登记付款", detail)).toBeTruthy();
+    expect(button("作废", detail)).toBeTruthy();
+    await click("关闭", detail);
+    await click("批量操作");
+    expect(host.textContent).toContain("批量作废");
+    expect(host.textContent).not.toContain("合并打印");
+    expect(runtime.mutations.cancelMany).not.toHaveBeenCalled();
+  });
+  it("多类别误填不自动合并，入口不猜供应商名，空输入及未确认均阻止预览/付款", async () => {
+    runtime.documents = [categoryDocument()]; await render();
+    historyRead().mockResolvedValue({ entries: [] });
+    await menu("登记付款");
+    expect(paymentModal().textContent).toContain("物料类别");
+    expect(button("确认登记", paymentModal())).toBeUndefined();
+    expect(runtime.mutations.updateDocument).not.toHaveBeenCalled();
+    await click("修改供应商", paymentModal());
+    expect(correction().querySelector<HTMLInputElement>('[aria-label="真实供应商名称"]')!.value).toBe("");
+    expect(correction().querySelector<HTMLInputElement>('[aria-label="确认物料类别 芯片"]')!.checked).toBe(false);
+    await click("预览供应商修改", correction());
+    expect(correction().textContent).toContain("请输入真实供应商名称");
+    await fill("真实供应商名称", "合成真实企业");
+    await click("预览供应商修改", correction());
+    expect(correction().textContent).toContain("请确认本单有效物料实际为同一供应商");
+    expect(runtime.mutations.updateDocument).not.toHaveBeenCalled();
+    expect(runtime.mutations.recordDocumentPayment).not.toHaveBeenCalled();
+  });
+  it("类别候选不默认勾选，未确认时保留为原供应商字段，逐项勾选仅改变对应旧值标签", async () => {
+    runtime.documents = [categoryDocument()]; await render(); historyRead().mockResolvedValue({ entries: [] });
+    await menu("登记付款"); await click("修改供应商", paymentModal()); await fill("真实供应商名称", "合成真实企业"); await check("确认本单实际同一供应商");
+    await click("预览供应商修改", correction());
+    expect(correction().querySelector('[aria-label="供应商修改预览"]')?.textContent).toContain("原供应商字段：芯片");
+    await click("返回修改", correction()); await check("确认物料类别 芯片"); await click("预览供应商修改", correction());
+    const preview = correction().querySelector('[aria-label="供应商修改预览"]')!;
+    expect(preview.textContent).toContain("物料类别：芯片");
+    expect(preview.textContent).toContain("原供应商字段：线材");
+    expect(runtime.mutations.updateDocument).not.toHaveBeenCalled();
+  });
+  it("预览逐行保留类别，提交全成员/id/revision的一次事务，不触碰2700货款/费用/附件；返回新版本后恢复付款", async () => {
+    await prepareCorrection();
+    const original = structuredClone(runtime.documents[0]);
+    expect(correction().textContent).toContain("将修改 4 行有效物料");
+    expect(correction().textContent).toContain("¥2,700.00");
+    expect(correction().textContent).toContain("原备注\n物料类别：芯片");
+    expect(correction().textContent).toContain("物料类别：模组");
+    runtime.mutations.updateDocument.mockImplementation(async payload => applyCorrection(payload));
+    await click("确认修改供应商", correction());
+    expect(runtime.mutations.updateDocument).toHaveBeenCalledTimes(1);
+    const payload = runtime.mutations.updateDocument.mock.calls[0][0];
+    expect(Object.keys(payload).sort()).toEqual(["expectedRevision", "id", "reason", "requestId", "rows"]);
+    expect(payload.expectedRevision).toBe("a".repeat(64));
+    expect(payload.rows.map((row: any) => [row.id, row.revision])).toEqual([[1, 2], [2, 2], [3, 2], [4, 2]]);
+    expect(payload.rows.map((row: any) => row.note)).toEqual(["原备注\n物料类别：芯片", "物料类别：线材", "物料类别：天线", "物料类别：模组"]);
+    payload.rows.forEach((row: any) => expect(Object.keys(row).sort()).toEqual(["id", "note", "revision", "supplierName"]));
+    const result = applyCorrection(payload).document;
+    expect(result.packageTotalCostTaxIncluded).toBe("2700.00");
+    expect(result.costs).toEqual(original.costs);
+    expect(result.attachments).toEqual(original.attachments);
+    expect(runtime.documents[0]).toEqual(original);
+    expect(correction()).toBeNull();
+    expect(paymentModal().textContent).toContain("合成真实企业");
+    expect(paymentModal().textContent).toContain("付款记录");
+    expect(button("确认登记", paymentModal())).toBeTruthy();
+    expect(runtime.mutations.recordDocumentPayment).not.toHaveBeenCalled();
+    expect(runtime.mutations.create).not.toHaveBeenCalled();
+    expect(runtime.mutations.receiveDocument).not.toHaveBeenCalled();
+    await click("确认登记", paymentModal());
+    expect(runtime.mutations.recordDocumentPayment.mock.calls[0][0]).toMatchObject({ id: 1, expectedRevision: "b".repeat(64), amount: "2800.00" });
+    expect(runtime.refetches['listDocuments:{"status":"all"}']).toHaveBeenCalled();
+  });
+  it("单一供应商且已有付款也可改名，必须确认历史金额/ID/RK归属，旧企业名只标原供应商字段", async () => {
+    await prepareCorrection({ paid: true, multiple: false });
+    runtime.mutations.updateDocument.mockImplementation(async payload => applyCorrection(payload));
+    const originalRows = Array.from(paymentModal().querySelectorAll(".crm-table tbody tr")).map(row => row.textContent);
+    expect(correction().textContent).toContain("每笔付款金额、ID及原RK归属不变");
+    await click("返回修改", correction());
+    await check("确认已有付款记录不变");
+    await click("预览供应商修改", correction());
+    expect(correction().textContent).toContain("请确认已有付款记录");
+    await check("确认已有付款记录不变");
+    await click("预览供应商修改", correction());
+    await click("确认修改供应商", correction());
+    const payload = runtime.mutations.updateDocument.mock.calls[0][0];
+    expect(payload.rows[0].note).toBe("原供应商字段：合成供应商");
+    expect(Array.from(paymentModal().querySelectorAll(".crm-table tbody tr")).map(row => row.textContent)).toEqual(originalRows);
+    expect(paymentModal().textContent).toContain("¥1,000.00");
+    expect(runtime.mutations.recordDocumentPayment).not.toHaveBeenCalled();
+    expect(runtime.mutations.voidPayment).not.toHaveBeenCalled();
+    await click("作废", paymentModal());
+    const textarea = host.querySelector('[aria-label="作废付款记录"] textarea')!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "合成测试原因"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click("确认作废", host.querySelector('[aria-label="作废付款记录"]')!);
+    expect(runtime.mutations.voidPayment.mock.calls[0][0].paymentId).toBe(10);
+  });
+  it("备注超限阻止预览且不截断，不发起事务", async () => {
+    runtime.documents = [categoryDocument()]; runtime.documents[0].items[1].note = "字".repeat(500);
+    await render(); historyRead().mockResolvedValue({ entries: [] }); await menu("登记付款");
+    await click("修改供应商", paymentModal()); await fill("真实供应商名称", "合成真实企业"); await check("确认本单实际同一供应商");
+    await click("预览供应商修改", correction());
+    expect(correction().textContent).toContain("RK-2 保留旧供应商字段后备注超过500字");
+    expect(runtime.documents[0].items[1].note).toHaveLength(500);
+    expect(runtime.mutations.updateDocument).not.toHaveBeenCalled();
+  });
+  it("混合单的作废成员也以精确id/revision提交，但不改该成员供应商和备注", async () => {
+    runtime.documents = [categoryDocument()]; runtime.documents[0].items[3].status = "cancelled";
+    await render(); historyRead().mockResolvedValue({ entries: [] }); await menu("登记付款");
+    await click("修改供应商", paymentModal()); await fill("真实供应商名称", "合成真实企业"); await check("确认本单实际同一供应商"); await click("预览供应商修改", correction());
+    runtime.mutations.updateDocument.mockImplementation(async payload => applyCorrection(payload));
+    await click("确认修改供应商", correction());
+    expect(runtime.mutations.updateDocument.mock.calls[0][0].rows[3]).toEqual({ id: 4, revision: 2 });
+    expect(button("确认登记", paymentModal())).toBeTruthy();
+  });
+  it("付款加载失败不能登记或改供应商，重试完整资料后才恢复", async () => {
+    await render(); historyRead().mockRejectedValue(new Error("synthetic history failed"));
+    await menu("登记付款");
+    expect(paymentModal().textContent).toContain("付款资料加载失败");
+    expect(button("修改供应商", paymentModal())).toBeUndefined();
+    expect(button("确认登记", paymentModal())).toBeUndefined();
+    historyRead().mockResolvedValue({ entries: [] });
+    await click("重新加载付款资料", paymentModal());
+    expect(button("修改供应商", paymentModal())).toBeTruthy();
+    expect(button("确认登记", paymentModal())).toBeTruthy();
+  });
+  it("付款资料缺少entries不视为空历史，不允许供应商修改", async () => {
+    await render(); historyRead().mockResolvedValue({}); await menu("登记付款");
+    expect(paymentModal().textContent).toContain("付款记录返回不完整");
+    expect(button("修改供应商", paymentModal())).toBeUndefined();
+  });
+  it("忙碌和未知结果冻结输入/弹窗及payload UUID，只重试原对象；成功使用服务端新版本", async () => {
+    await prepareCorrection();
+    const pending = deferred<any>(); runtime.mutations.updateDocument.mockImplementationOnce(() => pending.promise);
+    await click("确认修改供应商", correction());
+    const payload = runtime.mutations.updateDocument.mock.calls[0][0];
+    expect(correction().querySelector<HTMLInputElement>('[aria-label="真实供应商名称"]')!.disabled).toBe(true);
+    expect(button("关闭", paymentModal()).disabled).toBe(true);
+    await act(async () => paymentModal().parentElement!.click());
+    expect(correction()).toBeTruthy();
+    await act(async () => pending.reject(new Error("NetworkError")));
+    expect(correction().textContent).toContain("原请求已冻结");
+    expect(button("关闭", paymentModal()).disabled).toBe(true);
+    runtime.documents[0].documentRevision = "c".repeat(64);
+    runtime.mutations.updateDocument.mockImplementationOnce(async () => ({ ...applyCorrection(payload), replayed: true }));
+    await click("重试原校正", correction());
+    const retry = runtime.mutations.updateDocument.mock.calls[1][0];
+    expect(retry).toBe(payload);
+    expect(retry.requestId).toBe(payload.requestId);
+    expect(retry.expectedRevision).toBe("a".repeat(64));
+    expect(runtime.notices).toContain("原供应商修改已确认，未重复修改");
+    expect(button("确认登记", paymentModal())).toBeTruthy();
+  });
+  it("版本冲突不自动重算请求，明确关闭重开，重新加载后才能生成新请求", async () => {
+    await prepareCorrection();
+    runtime.mutations.updateDocument.mockRejectedValueOnce(Object.assign(new Error("物料版本已变化"), { data: { code: "CONFLICT" } }));
+    await click("确认修改供应商", correction());
+    const first = runtime.mutations.updateDocument.mock.calls[0][0];
+    expect(correction().textContent).toContain("请关闭后重新打开核对");
+    expect(button("重试原校正", correction())).toBeUndefined();
+    expect(button("确认登记", paymentModal())).toBeUndefined();
+    await click("关闭", paymentModal());
+    runtime.documents[0].documentRevision = "c".repeat(64);
+    runtime.documents[0].items.forEach((row: any) => { row.revision = 3; });
+    await menu("登记付款"); await click("修改供应商", paymentModal()); await fill("真实供应商名称", "合成重核企业"); await check("确认本单实际同一供应商"); await click("预览供应商修改", correction());
+    runtime.mutations.updateDocument.mockImplementationOnce(async payload => applyCorrection(payload));
+    await click("确认修改供应商", correction());
+    const second = runtime.mutations.updateDocument.mock.calls[1][0];
+    expect(second.expectedRevision).toBe("c".repeat(64));
+    expect(second.rows.every((row: any) => row.revision === 3)).toBe(true);
+    expect(second.requestId).not.toBe(first.requestId);
+  });
+  it("身份切换后旧校正迟到结果不覆盖新scope付款单，不刷新旧scope或显示旧成功消息", async () => {
+    await prepareCorrection();
+    const pending = deferred<any>(); runtime.mutations.updateDocument.mockImplementationOnce(() => pending.promise);
+    await click("确认修改供应商", correction());
+    const oldPayload = runtime.mutations.updateDocument.mock.calls[0][0];
+    const oldResult = applyCorrection(oldPayload);
+    runtime.scope = "synthetic-other-account"; runtime.activeScope = runtime.scope; runtime.authVersion = "auth-2";
+    runtime.documents = [logicalDoc()]; await render();
+    expect(paymentModal()).toBeNull();
+    await menu("登记付款");
+    expect(paymentModal().textContent).toContain("合成供应商");
+    await act(async () => pending.resolve(oldResult));
+    expect(paymentModal().textContent).not.toContain("合成真实企业");
+    expect(runtime.notices).not.toContain("供应商已修改，金额及付款记录保持不变");
+    expect(runtime.refetches['listDocuments:{"status":"all"}']).not.toHaveBeenCalled();
+  });
+  it("付款记录加载中身份复核变化时，旧加载不能恢复付款或修改入口", async () => {
+    await render(); const pending = deferred<any>(); historyRead().mockImplementation(() => pending.promise);
+    await menu("登记付款");
+    expect(paymentModal().textContent).toContain("付款记录加载中");
+    runtime.verified = false; await render();
+    await act(async () => pending.resolve({ entries: [] }));
+    expect(paymentModal()).toBeNull();
+    expect(runtime.mutations.updateDocument).not.toHaveBeenCalled();
+    expect(runtime.mutations.recordDocumentPayment).not.toHaveBeenCalled();
+  });
+  it("未知原请求在身份变化后不能于新scope重放；新scope无迟到错误提示", async () => {
+    await prepareCorrection(); runtime.mutations.updateDocument.mockRejectedValueOnce(new Error("NetworkError"));
+    await click("确认修改供应商", correction());
+    expect(button("重试原校正", correction())).toBeTruthy();
+    runtime.authVersion = "auth-new"; await render();
+    expect(paymentModal()).toBeNull();
+    await menu("登记付款");
+    expect(button("重试原校正", paymentModal())).toBeUndefined();
+    expect(runtime.mutations.updateDocument).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("供应商修改严格版本与身份门禁", () => {
+  it("缺失单据版本不加载为可写付款弹窗", async () => {
+    delete runtime.documents[0].documentRevision;
+    await render(); await menu("登记付款");
+    expect(paymentModal().textContent).toContain("完整单据成员或版本不可用");
+    expect(button("修改供应商", paymentModal())).toBeUndefined();
+    expect(button("确认登记", paymentModal())).toBeUndefined();
+  });
+  it("付款历史读取期间某成员版本变化，不能在旧版本上继续校正或付款", async () => {
+    await render(); historyRead().mockImplementation(async ({ id }) => ({ order: { id, revision: 99 }, entries: [] }));
+    await menu("登记付款");
+    expect(paymentModal().textContent).toContain("单据版本已变化");
+    expect(button("修改供应商", paymentModal())).toBeUndefined();
+    expect(button("确认登记", paymentModal())).toBeUndefined();
+  });
+  it("预览后业务scope即时改变，即使尚未重render也不发送校正", async () => {
+    await prepareCorrection(); runtime.activeScope = "synthetic-external-scope";
+    await click("确认修改供应商", correction());
+    expect(runtime.mutations.updateDocument).not.toHaveBeenCalled();
+    expect(runtime.mutations.recordDocumentPayment).not.toHaveBeenCalled();
+  });
+  it("校正响应缺失完整成员时视为结果不明，只能用冻结原对象重试", async () => {
+    await prepareCorrection();
+    runtime.mutations.updateDocument.mockImplementationOnce(async payload => {
+      const result = applyCorrection(payload); result.document.items = result.document.items.slice(0, 1); return result;
+    });
+    await click("确认修改供应商", correction());
+    const payload = runtime.mutations.updateDocument.mock.calls[0][0];
+    expect(Object.isFrozen(payload)).toBe(true);
+    expect(Object.isFrozen(payload.rows)).toBe(true);
+    expect(payload.rows.every((row: any) => Object.isFrozen(row))).toBe(true);
+    expect(button("重试原校正", correction())).toBeTruthy();
+    expect(button("确认登记", paymentModal())).toBeUndefined();
+    runtime.mutations.updateDocument.mockImplementationOnce(async () => ({ ...applyCorrection(payload), replayed: true }));
+    await click("重试原校正", correction());
+    expect(runtime.mutations.updateDocument.mock.calls[1][0]).toBe(payload);
+    expect(button("确认登记", paymentModal())).toBeTruthy();
+  });
+});
+
+function singleHistoricalDocument() {
+  const doc = logicalDoc([{ ...member(1, null), paymentTracked: false }]);
+  return { ...doc, paymentTracked: false };
+}
+// Invoke a captured real React handler to exercise the function's ref fence, not only disabled DOM buttons.
+function capturedClick(node: HTMLButtonElement) {
+  const key = Object.keys(node).find(value => value.startsWith("__reactProps$"))!;
+  return (node as any)[key].onClick as () => unknown;
+}
+async function fillVoidReason() {
+  const textarea = host.querySelector<HTMLTextAreaElement>('[aria-label="作废付款记录"] textarea')!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "合成作废原因"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
+}
+describe("付款写入统一互斥及作废目标身份fencing", () => {
+  it("确认未付款在途时，函数层拦截更名、付款和作废；结束后恢复修改入口", async () => {
+    runtime.documents = [singleHistoricalDocument()]; await render(); await menu("登记付款");
+    const rename = capturedClick(button("修改供应商", paymentModal()));
+    const pay = capturedClick(button("确认登记", paymentModal()));
+    const voidEntry = capturedClick(button("作废", paymentModal()));
+    const pending = deferred<any>(); runtime.mutations.markPaymentUnpaid.mockImplementationOnce(() => pending.promise);
+    await click("确认当前未付款", paymentModal());
+    await act(async () => { rename(); pay(); voidEntry(); await wait(); });
+    expect(correction()).toBeNull();
+    expect(host.querySelector('[aria-label="作废付款记录"]')).toBeNull();
+    expect(button("修改供应商", paymentModal()).disabled).toBe(true);
+    expect(runtime.mutations.markPaymentUnpaid).toHaveBeenCalledTimes(1);
+    expect(runtime.mutations.recordDocumentPayment).not.toHaveBeenCalled();
+    expect(runtime.mutations.voidPayment).not.toHaveBeenCalled();
+    expect(runtime.mutations.updateDocument).not.toHaveBeenCalled();
+    await act(async () => pending.resolve({ success: true }));
+    expect(button("修改供应商", paymentModal()).disabled).toBe(false);
+    await click("修改供应商", paymentModal()); expect(correction()).toBeTruthy();
+  });
+  it("付款作废在途时，原确认不可关闭/改原因，函数层拦截更名、付款和确认未付", async () => {
+    runtime.documents = [singleHistoricalDocument()]; await render(); await menu("登记付款");
+    const rename = capturedClick(button("修改供应商", paymentModal()));
+    const pay = capturedClick(button("确认登记", paymentModal()));
+    const mark = capturedClick(button("确认当前未付款", paymentModal()));
+    await click("作废", paymentModal()); await fillVoidReason();
+    const pending = deferred<any>(); runtime.mutations.voidPayment.mockImplementationOnce(() => pending.promise);
+    await click("确认作废", host.querySelector('[aria-label="作废付款记录"]')!);
+    await act(async () => { rename(); pay(); mark(); await wait(); });
+    const modal = host.querySelector<HTMLElement>('[aria-label="作废付款记录"]')!;
+    expect(correction()).toBeNull();
+    expect(modal.querySelector<HTMLTextAreaElement>("textarea")!.disabled).toBe(true);
+    expect(button("取消", modal).disabled).toBe(true);
+    await act(async () => modal.parentElement!.click()); expect(host.querySelector('[aria-label="作废付款记录"]')).toBeTruthy();
+    expect(runtime.mutations.voidPayment).toHaveBeenCalledTimes(1);
+    expect(runtime.mutations.markPaymentUnpaid).not.toHaveBeenCalled();
+    expect(runtime.mutations.recordDocumentPayment).not.toHaveBeenCalled();
+    expect(runtime.mutations.updateDocument).not.toHaveBeenCalled();
+    await act(async () => pending.resolve({ success: true }));
+    expect(host.querySelector('[aria-label="作废付款记录"]')).toBeNull();
+    expect(runtime.notices).toContain("付款记录已作废");
+  });
+  it("供应商修改打开即同步锁定mark/void旧handler，提交在途仍互斥", async () => {
+    runtime.documents = [singleHistoricalDocument()]; await render(); await menu("登记付款");
+    const mark = capturedClick(button("确认当前未付款", paymentModal()));
+    const voidEntry = capturedClick(button("作废", paymentModal()));
+    await click("修改供应商", paymentModal());
+    await act(async () => { mark(); voidEntry(); await wait(); });
+    expect(host.querySelector('[aria-label="作废付款记录"]')).toBeNull();
+    expect(runtime.mutations.markPaymentUnpaid).not.toHaveBeenCalled();
+    await fill("真实供应商名称", "合成更名企业"); await check("确认本单实际同一供应商"); await check("确认已有付款记录不变"); await click("预览供应商修改", correction());
+    const pending = deferred<any>(); runtime.mutations.updateDocument.mockImplementationOnce(() => pending.promise);
+    await click("确认修改供应商", correction());
+    await act(async () => { mark(); voidEntry(); await wait(); });
+    expect(runtime.mutations.markPaymentUnpaid).not.toHaveBeenCalled();
+    expect(runtime.mutations.voidPayment).not.toHaveBeenCalled();
+    const payload = runtime.mutations.updateDocument.mock.calls[0][0];
+    await act(async () => pending.resolve(applyCorrection(payload)));
+    expect(paymentModal().textContent).toContain("合成更名企业");
+  });
+  it("身份切换立即清空作废目标/原因；已捕获旧提交handler不能作废新scope同ID付款", async () => {
+    await render(); await menu("登记付款"); await click("作废", paymentModal()); await fillVoidReason();
+    const staleSubmit = capturedClick(button("确认作废", host.querySelector('[aria-label="作废付款记录"]')!));
+    runtime.scope = "synthetic-new-scope"; runtime.activeScope = runtime.scope; await render();
+    expect(host.querySelector('[aria-label="作废付款记录"]')).toBeNull();
+    await menu("登记付款"); await act(async () => { staleSubmit(); await wait(); });
+    expect(runtime.mutations.voidPayment).not.toHaveBeenCalled();
+    await click("作废", paymentModal());
+    expect(host.querySelector<HTMLTextAreaElement>('[aria-label="作废付款记录"] textarea')!.value).toBe("");
+  });
+  it.each([
+    { kind: "mark", reject: false }, { kind: "mark", reject: true },
+    { kind: "void", reject: false }, { kind: "void", reject: true },
+  ])("$kind迟到响应reject=$reject不刷新/覆盖新scope或显示旧消息", async ({ kind, reject }) => {
+    runtime.documents = [singleHistoricalDocument()]; await render(); await menu("登记付款");
+    const pending = deferred<any>();
+    if (kind === "mark") {
+      runtime.mutations.markPaymentUnpaid.mockImplementationOnce(() => pending.promise);
+      await click("确认当前未付款", paymentModal());
+    } else {
+      await click("作废", paymentModal()); await fillVoidReason();
+      runtime.mutations.voidPayment.mockImplementationOnce(() => pending.promise);
+      await click("确认作废", host.querySelector('[aria-label="作废付款记录"]')!);
+    }
+    runtime.scope = "synthetic-second-scope"; runtime.activeScope = runtime.scope; runtime.authVersion = "new-auth"; await render();
+    expect(host.querySelector('[aria-label="作废付款记录"]')).toBeNull();
+    await menu("登记付款");
+    await act(async () => { if (reject) pending.reject(new Error("synthetic-old-write-error")); else pending.resolve({ success: true }); await wait(); });
+    expect(paymentModal()).toBeTruthy();
+    expect(runtime.refetches['listDocuments:{"status":"all"}']).not.toHaveBeenCalled();
+    expect(runtime.notices).not.toContain("付款记录已作废");
+    expect(runtime.notices).not.toContain("已确认当前未付款");
+    expect(runtime.notices).not.toContain("synthetic-old-write-error");
+    expect(button("修改供应商", paymentModal()).disabled).toBe(false);
   });
 });

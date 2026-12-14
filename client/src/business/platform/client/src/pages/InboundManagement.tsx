@@ -5,7 +5,8 @@ import {
   uppercasePartNumber,
   type InboundPhoto,
 } from "../lib/inboundOrderEditorModel";
-import { documentMembers, documentMemberIds, documentHasNew, documentHasSales, documentStatusLabel, documentSuppliers, documentPartPreviewTitle, presentInboundDocument } from "../lib/inboundLogicalDocument";
+import { documentMembers, documentMemberIds, documentHasNew, documentHasSales, documentStatusLabel, documentPartPreviewTitle, presentInboundDocument } from "../lib/inboundLogicalDocument";
+import { buildSupplierCorrection, hasSinglePaymentSupplier, paymentSupplierNames, supplierCategoryOptions, supplierPaymentAcknowledgementRequired, type SupplierCorrectionPayload } from "../lib/inboundSupplierCorrection";
 import { InboundLogicalDocumentMembers, InboundReceiveMembers, type ReceiveMemberDraft } from "../components/inbound/InboundLogicalDocumentMembers";
 import { inboundPackageFormValues } from "../lib/inboundPackagePricing";
 import { InboundOrderEditor } from "../components/inbound/InboundOrderEditor";
@@ -319,6 +320,7 @@ export default function InboundManagement() {
   const [expandedDocuments, setExpandedDocuments] = useState<Set<number>>(new Set());
   const [documentPaymentData, setDocumentPaymentData] = useState<any>(null);
   const [documentPaymentLoading, setDocumentPaymentLoading] = useState(false);
+  const [documentPaymentError, setDocumentPaymentError] = useState("");
   const [receiveRequestId, setReceiveRequestId] = useState(newRequestId());
   const [createRequestId, setCreateRequestId] = useState(newRequestId());
   const [cancelRow, setCancelRow] = useState<InboundRow | null>(null);
@@ -339,16 +341,52 @@ export default function InboundManagement() {
     note: "",
   });
   const paymentOpenGeneration = useRef(0);
-  const closePayment = () => { paymentOpenGeneration.current++; setPaymentRow(null); setDocumentPaymentData(null); };
+  const paymentIdentity = `${storageScope}:${frontUser.id}:${merchantId}:${staffPrincipal.frontendUserId}:${contextVerification.state}:${contextVerification.authorizationVersion}:${activeInboundIdentity}`;
+  const livePaymentIdentity = useRef(paymentIdentity);
+  const [supplierCorrectionOpen, setSupplierCorrectionOpen] = useState(false);
+  const [supplierNameDraft, setSupplierNameDraft] = useState("");
+  const [sameSupplierConfirmed, setSameSupplierConfirmed] = useState(false);
+  const [paymentHistoryConfirmed, setPaymentHistoryConfirmed] = useState(false);
+  const [supplierCategoryNames, setSupplierCategoryNames] = useState<string[]>([]);
+  const [supplierCorrectionPreview, setSupplierCorrectionPreview] = useState<ReturnType<typeof buildSupplierCorrection> | null>(null);
+  const [supplierCorrectionStatus, setSupplierCorrectionStatus] = useState<"editing" | "preview" | "busy" | "unknown" | "conflict">("editing");
+  const [supplierCorrectionError, setSupplierCorrectionError] = useState("");
+  const supplierCorrectionAttempt = useRef<{ payload: SupplierCorrectionPayload; ticket: number; identity: string } | null>(null);
+  const supplierCorrectionBusy = useRef(false);
+  const [paymentSubmitting, setPaymentSubmitting] = useState(false);
+  const paymentSubmittingRef = useRef(false);
+  const paymentDialogFlow = useRef<"supplier" | "void" | null>(null);
+  const closePayment = () => {
+    if (supplierCorrectionBusy.current || supplierCorrectionAttempt.current || paymentSubmittingRef.current) return;
+    paymentOpenGeneration.current++;
+    paymentDialogFlow.current = null;
+    setPaymentRow(null); setDocumentPaymentData(null); setDocumentPaymentError("");
+    setSupplierCorrectionOpen(false); setSupplierCorrectionPreview(null);
+    setVoidPaymentEntry(null); setVoidPaymentReason("");
+  };
+  useLayoutEffect(() => {
+    livePaymentIdentity.current = paymentIdentity;
+    paymentOpenGeneration.current++;
+    supplierCorrectionAttempt.current = null;
+    supplierCorrectionBusy.current = false;
+    paymentSubmittingRef.current = false;
+    paymentDialogFlow.current = null;
+    setPaymentSubmitting(false);
+    setPaymentRow(null); setDocumentPaymentData(null); setDocumentPaymentLoading(false); setDocumentPaymentError("");
+    setSupplierCorrectionOpen(false); setSupplierCorrectionPreview(null); setSupplierCorrectionStatus("editing");
+    setVoidPaymentEntry(null); setVoidPaymentReason("");
+    return () => { paymentOpenGeneration.current++; };
+  }, [paymentIdentity]);
   const [paymentRequestId, setPaymentRequestId] = useState(newRequestId());
   const [voidPaymentEntry, setVoidPaymentEntry] = useState<{
     id: number;
     amount: string;
+    ticket: number;
+    identity: string;
   } | null>(null);
   const [voidPaymentReason, setVoidPaymentReason] = useState("");
   const [form, setForm] = useState(emptyForm());
   const [showMore, setShowMore] = useState(false);
-  const [printRows, setPrintRows] = useState<InboundRow[]>([]);
   const [batchMode, setBatchMode] = useState(false);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -465,36 +503,11 @@ export default function InboundManagement() {
       inventoryScopeAvailable?: boolean;
     };
   };
-  const { data: company } = trpc.company.get.useQuery();
   const { data: detailPhotos = [], isFetching: detailPhotosLoading } =
     inboundApi.photos.useQuery(
       { id: detailRow?.id ?? 0 },
       { enabled: detailRow != null },
     ) as { data?: InboundPhoto[]; isFetching: boolean };
-  const {
-    data: paymentData,
-    isFetching: paymentHistoryLoading,
-    refetch: refetchPaymentHistory,
-  } = inboundApi.paymentHistory.useQuery(
-    { id: paymentRow?.id ?? 0 },
-    { enabled: paymentRow != null },
-  ) as {
-    data?: {
-      order: InboundRow;
-      entries: Array<{
-        id: number;
-        amount: string;
-        paymentDate: string;
-        note: string | null;
-        actorName: string;
-        createdAt: string;
-        voidedAt: string | null;
-        voidReason: string | null;
-      }>;
-    };
-    isFetching: boolean;
-    refetch: () => Promise<unknown>;
-  };
   const partLookupQuery = trpc.inbound.suggestPartNumbers.useQuery(
     { keyword: partLookupKeyword, limit: PART_NUMBER_LOOKUP_LIMIT },
     {
@@ -736,40 +749,18 @@ export default function InboundManagement() {
       }
     },
   });
-  const refreshPaymentViews = async () => {
+  const refreshPaymentViews = async (ticket = paymentOpenGeneration.current, identity = paymentIdentity) => {
+    if (!paymentScopeCurrent(ticket, identity)) return;
     await Promise.all([
       refetch(),
-      paymentRow ? loadDocumentPayments(paymentRow) : Promise.resolve(),
+      paymentRow ? loadDocumentPayments(paymentRow, ticket) : Promise.resolve(),
       inboundUtils.overview.invalidate(),
     ]);
   };
-  const markPaymentUnpaidMutation = inboundApi.markPaymentUnpaid.useMutation({
-    onSuccess: async () => {
-      toast.success("已确认当前未付款");
-      await refreshPaymentViews();
-    },
-    onError: (error: { message: string }) => toast.error(error.message),
-  });
-  const recordPaymentMutation = inboundApi.recordDocumentPayment.useMutation({
-    onSuccess: async (result: { replayed: boolean }) => {
-      toast.success(
-        result.replayed ? "该笔付款已登记，未重复入账" : "付款已登记",
-      );
-      setPaymentForm({ amount: "", paymentDate: todayLocal(), note: "" });
-      setPaymentRequestId(newRequestId());
-      await refreshPaymentViews();
-    },
-    onError: (error: { message: string }) => toast.error(error.message),
-  });
-  const voidPaymentMutation = inboundApi.voidPayment.useMutation({
-    onSuccess: async () => {
-      toast.success("付款记录已作废");
-      setVoidPaymentEntry(null);
-      setVoidPaymentReason("");
-      await refreshPaymentViews();
-    },
-    onError: (error: { message: string }) => toast.error(error.message),
-  });
+  const markPaymentUnpaidMutation = inboundApi.markPaymentUnpaid.useMutation({ retry: false });
+  const supplierCorrectionMutation = inboundApi.updateDocument.useMutation({ retry: false });
+  const recordPaymentMutation = inboundApi.recordDocumentPayment.useMutation({ retry: false });
+  const voidPaymentMutation = inboundApi.voidPayment.useMutation({ retry: false });
 
   useEffect(() => {
     const onDocumentMouseDown = (event: MouseEvent) => {
@@ -1073,63 +1064,167 @@ export default function InboundManagement() {
       })));
     } catch (error) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "读取失败"); }
   };
+  const paymentScopeCurrent = (ticket: number, identity = paymentIdentity) =>
+    ticket === paymentOpenGeneration.current && identity === livePaymentIdentity.current &&
+    liveInboundIdentity.current && businessStorageScope() === storageScope;
+  // The ref closes same-render races; mutation pending flags also cover native hook transitions.
+  const paymentWriteInFlight = () => paymentSubmittingRef.current || recordPaymentMutation.isPending || markPaymentUnpaidMutation.isPending || voidPaymentMutation.isPending;
   const loadDocumentPayments = async (row: InboundRow, ticket = paymentOpenGeneration.current) => {
-    setDocumentPaymentLoading(true);
+    const identity = paymentIdentity;
+    if (!paymentScopeCurrent(ticket, identity)) return;
+    setDocumentPaymentLoading(true); setDocumentPaymentError(""); setDocumentPaymentData(null);
     try {
       const document = await loadCompleteDocument(row);
-      const histories = await Promise.all(documentMembers(document).map(member => inboundUtils.paymentHistory.fetch({ id: member.id }, { staleTime: 0 })));
-      if (ticket !== paymentOpenGeneration.current || !liveInboundIdentity.current || businessStorageScope() !== storageScope) return;
+      const members = documentMembers(document);
+      if (!document.documentKey || !/^[a-f0-9]{64}$/.test(document.documentRevision ?? "") || !Array.isArray(document.items) || members.length !== document.documentItemCount || members.some(member => !Number.isInteger(member.revision) || member.revision! < 0))
+        throw new Error("完整单据成员或版本不可用，请关闭后重新打开");
+      const histories = await Promise.all(members.map(member => inboundUtils.paymentHistory.fetch({ id: member.id }, { staleTime: 0 })));
+      if (!paymentScopeCurrent(ticket, identity)) return;
+      if (histories.some(history => !history || !Array.isArray(history.entries))) throw new Error("付款记录返回不完整，请重新加载");
+      if (histories.some((history, index) => history.order && (history.order.id !== members[index].id || history.order.revision !== members[index].revision)))
+        throw new Error("付款资料读取期间单据版本已变化，请关闭后重新打开核对");
       setPaymentRow(document);
-      setDocumentPaymentData({ order: document, entries: histories.flatMap((history: any, index) => (history?.entries || []).map((entry: any) => ({ ...entry, inboundOrderId: documentMembers(document)[index].id, slipNo: documentMembers(document)[index].slipNo, supplierName: documentMembers(document)[index].supplierName }))) });
-    } catch (error) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "付款记录读取失败"); }
-    finally { if (ticket === paymentOpenGeneration.current) setDocumentPaymentLoading(false); }
+      setDocumentPaymentData({ order: document, entries: histories.flatMap((history: any, index) => history.entries.map((entry: any) => ({ ...entry, inboundOrderId: members[index].id, slipNo: members[index].slipNo, supplierName: members[index].supplierName }))) });
+    } catch (error) {
+      if (!paymentScopeCurrent(ticket, identity)) return;
+      onAuthorizationError?.(error);
+      setDocumentPaymentError(error instanceof Error ? error.message : "付款记录读取失败");
+    } finally { if (paymentScopeCurrent(ticket, identity)) setDocumentPaymentLoading(false); }
   };
   const openPayment = async (row: InboundRow) => {
-    if (!activeInboundIdentity) return toast.error("业务身份尚未核验，请稍后重试");
-    const ticket = ++paymentOpenGeneration.current;
-    setDocumentPaymentData(null);
-    try {
-      const document = await loadCompleteDocument(row);
-      if (ticket !== paymentOpenGeneration.current) return;
-      setPaymentRow(document);
-      setPaymentForm({ amount: document.outstandingAmount != null && inboundMoneyCents(document.outstandingAmount) > 0n ? document.outstandingAmount : "", paymentDate: todayLocal(), note: "" });
-      setPaymentRequestId(newRequestId());
-      await loadDocumentPayments(document, ticket);
-    } catch (error) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "读取失败"); }
-  };
-  const submitPayment = () => {
-    if (!paymentRow || recordPaymentMutation.isPending || documentPaymentLoading) return;
+    if (paymentDialogFlow.current || supplierCorrectionBusy.current || supplierCorrectionAttempt.current || paymentWriteInFlight()) return;
     if (!activeInboundIdentity || businessStorageScope() !== storageScope) return toast.error("业务身份尚未核验，请稍后重试");
-    if (documentSuppliers(paymentRow).length > 1) return toast.error("本单包含不同供应商，请按各RK的供应商分别登记付款，不能混付");
-    let amount: string;
+    const ticket = ++paymentOpenGeneration.current;
+    setSupplierCorrectionOpen(false); setSupplierCorrectionPreview(null); setSupplierCorrectionStatus("editing");
+    setDocumentPaymentData(null); setDocumentPaymentError(""); setDocumentPaymentLoading(true);
+    setPaymentRow(row);
+    setPaymentForm({ amount: row.outstandingAmount != null && inboundMoneyCents(row.outstandingAmount) > 0n ? row.outstandingAmount : "", paymentDate: todayLocal(), note: "" });
+    setPaymentRequestId(newRequestId());
+    await loadDocumentPayments(row, ticket);
+  };
+  const openSupplierCorrection = () => {
+    if (paymentWriteInFlight() || paymentDialogFlow.current || !paymentRow || !documentPaymentData || documentPaymentLoading || documentPaymentError || !paymentScopeCurrent(paymentOpenGeneration.current)) return;
+    paymentDialogFlow.current = "supplier";
+    const names = paymentSupplierNames(documentPaymentData.order);
+    setSupplierNameDraft(names.length === 1 ? names[0] : "");
+    setSameSupplierConfirmed(false); setPaymentHistoryConfirmed(false);
+    setSupplierCategoryNames([]);
+    setSupplierCorrectionError(""); setSupplierCorrectionPreview(null); setSupplierCorrectionStatus("editing"); setSupplierCorrectionOpen(true);
+  };
+  const previewSupplierCorrection = () => {
+    if (paymentWriteInFlight() || paymentDialogFlow.current !== "supplier" || supplierCorrectionBusy.current || supplierCorrectionAttempt.current || !paymentScopeCurrent(paymentOpenGeneration.current)) return;
     try {
-      amount = normalizeInboundMoney(paymentForm.amount);
-    } catch {
-      return toast.error("请输入有效付款金额");
+      const preview = buildSupplierCorrection({ document: documentPaymentData?.order, entries: documentPaymentData?.entries,
+        loaded: Boolean(documentPaymentData && !documentPaymentLoading && !documentPaymentError), supplierName: supplierNameDraft,
+        sameSupplierConfirmed, paymentHistoryConfirmed, categoryNames: supplierCategoryNames, requestId: newRequestId() });
+      setSupplierCorrectionPreview(preview); setSupplierCorrectionStatus("preview"); setSupplierCorrectionError("");
+    } catch (error) { setSupplierCorrectionError(error instanceof Error ? error.message : "供应商修改校验失败"); }
+  };
+  const submitSupplierCorrection = async () => {
+    if (paymentWriteInFlight() || paymentDialogFlow.current !== "supplier" || supplierCorrectionBusy.current || !paymentScopeCurrent(paymentOpenGeneration.current)) return;
+    const attempt = supplierCorrectionAttempt.current ?? (supplierCorrectionStatus === "preview" && supplierCorrectionPreview
+      ? { payload: supplierCorrectionPreview.payload, ticket: paymentOpenGeneration.current, identity: paymentIdentity } : null);
+    if (!attempt || !paymentScopeCurrent(attempt.ticket, attempt.identity) || documentPaymentLoading || documentPaymentError || !documentPaymentData) return;
+    // Freeze this exact object/UUID before crossing the network. Unknown outcomes may only replay it.
+    attempt.payload.rows.forEach(row => Object.freeze(row));
+    Object.freeze(attempt.payload.rows); Object.freeze(attempt.payload);
+    supplierCorrectionAttempt.current = attempt; supplierCorrectionBusy.current = true;
+    setSupplierCorrectionStatus("busy"); setSupplierCorrectionError("");
+    try {
+      const result = await supplierCorrectionMutation.mutateAsync(attempt.payload);
+      if (!paymentScopeCurrent(attempt.ticket, attempt.identity)) return;
+      const returnedIds = result?.document ? documentMemberIds(result.document).sort((a, b) => a - b) : [];
+      if (!result?.document || result.document.documentKey !== documentPaymentData.order.documentKey || !/^[a-f0-9]{64}$/.test(result.document.documentRevision ?? "") ||
+        JSON.stringify(returnedIds) !== JSON.stringify(attempt.payload.rows.map(row => row.id).sort((a, b) => a - b)))
+        throw new Error("修改结果未完整返回，请重试原校正确认结果");
+      const document = presentInboundDocument(result.document) as InboundRow;
+      setPaymentRow(document);
+      // The authoritative transaction result owns both the next revision and all amounts/fees.
+      // Payment entries are never recreated, reassigned or removed by this metadata operation.
+      setDocumentPaymentData({ order: document, entries: documentPaymentData.entries });
+      setPaymentForm(value => ({ ...value, amount: document.outstandingAmount ?? "" }));
+      setPaymentRequestId(newRequestId());
+      supplierCorrectionAttempt.current = null;
+      paymentDialogFlow.current = null;
+      setSupplierCorrectionOpen(false); setSupplierCorrectionPreview(null); setSupplierCorrectionStatus("editing");
+      toast.success(result.replayed ? "原供应商修改已确认，未重复修改" : "供应商已修改，金额及付款记录保持不变");
+      void Promise.allSettled([refetch(), inboundUtils.listDocuments.invalidate(), inboundUtils.overview.invalidate()]);
+    } catch (error: any) {
+      if (!paymentScopeCurrent(attempt.ticket, attempt.identity)) return;
+      onAuthorizationError?.(error);
+      const code = String(error?.data?.code ?? error?.shape?.data?.code ?? "");
+      if (["BAD_REQUEST", "CONFLICT", "FORBIDDEN", "UNAUTHORIZED", "NOT_FOUND", "TOO_MANY_REQUESTS", "UNPROCESSABLE_CONTENT"].includes(code)) {
+        supplierCorrectionAttempt.current = null;
+        setSupplierCorrectionStatus("conflict");
+        setSupplierCorrectionError(`${error?.message || "修改未完成"}。单据或权限可能已变化，请关闭后重新打开核对；不会自动重算或提交。`);
+      } else {
+        setSupplierCorrectionStatus("unknown");
+        setSupplierCorrectionError("网络结果尚未确认，输入和原请求已冻结。请使用“重试原校正”确认结果，不要另建请求。");
+      }
+    } finally {
+      if (paymentScopeCurrent(attempt.ticket, attempt.identity)) supplierCorrectionBusy.current = false;
     }
-    if (inboundMoneyCents(amount) <= BigInt(0))
-      return toast.error("请输入有效付款金额");
+  };
+  const submitPayment = async () => {
+    const order = documentPaymentData?.order as InboundRow | undefined;
+    if (!order || paymentWriteInFlight() || paymentDialogFlow.current || documentPaymentLoading || documentPaymentError || supplierCorrectionOpen || supplierCorrectionAttempt.current) return;
+    const ticket = paymentOpenGeneration.current;
+    if (!paymentScopeCurrent(ticket)) return toast.error("业务身份尚未核验，请稍后重试");
+    if (!/^[a-f0-9]{64}$/.test(order.documentRevision ?? "")) return toast.error("单据版本不可用，请关闭后重新打开");
+    if (!hasSinglePaymentSupplier(order)) return toast.error("请先核对供应商资料；真实多供应商不能混付");
+    let amount: string;
+    try { amount = normalizeInboundMoney(paymentForm.amount); }
+    catch { return toast.error("请输入有效付款金额"); }
+    if (inboundMoneyCents(amount) <= 0n) return toast.error("请输入有效付款金额");
+    if (order.outstandingAmount == null || inboundMoneyCents(amount) > inboundMoneyCents(order.outstandingAmount)) return toast.error("本次付款不能超过整单待付金额");
     if (!paymentForm.paymentDate) return toast.error("请选择付款日期");
-    if (paymentForm.paymentDate > todayLocal())
-      return toast.error("付款日期不能晚于今天");
-    recordPaymentMutation.mutate({
-      id: paymentRow.id,
-      expectedRevision: paymentRow.documentRevision,
-      requestId: paymentRequestId,
-      amount,
-      paymentDate: paymentForm.paymentDate,
-      note: paymentForm.note.trim() || undefined,
-    });
+    if (paymentForm.paymentDate > todayLocal()) return toast.error("付款日期不能晚于今天");
+    paymentSubmittingRef.current = true; setPaymentSubmitting(true);
+    try {
+      const result = await recordPaymentMutation.mutateAsync({ id: order.id, expectedRevision: order.documentRevision,
+        requestId: paymentRequestId, amount, paymentDate: paymentForm.paymentDate, note: paymentForm.note.trim() || undefined });
+      if (!paymentScopeCurrent(ticket)) return;
+      toast.success(result.replayed ? "该笔付款已登记，未重复入账" : "付款已登记");
+      setPaymentForm({ amount: "", paymentDate: todayLocal(), note: "" }); setPaymentRequestId(newRequestId());
+      await refreshPaymentViews();
+    } catch (error) { if (paymentScopeCurrent(ticket)) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "付款登记失败"); } }
+    finally { if (paymentScopeCurrent(ticket)) { paymentSubmittingRef.current = false; setPaymentSubmitting(false); } }
   };
   const requestVoidPayment = (paymentId: number, amount: string) => {
-    setVoidPaymentEntry({ id: paymentId, amount });
+    if (paymentDialogFlow.current || supplierCorrectionOpen || supplierCorrectionAttempt.current || paymentWriteInFlight() || !documentPaymentData || documentPaymentLoading || documentPaymentError || !paymentScopeCurrent(paymentOpenGeneration.current)) return;
+    paymentDialogFlow.current = "void";
+    setVoidPaymentEntry({ id: paymentId, amount, ticket: paymentOpenGeneration.current, identity: paymentIdentity });
     setVoidPaymentReason("");
   };
-  const submitVoidPayment = () => {
-    if (!voidPaymentEntry) return;
+  const closeVoidPayment = () => {
+    if (paymentWriteInFlight()) return;
+    paymentDialogFlow.current = null; setVoidPaymentEntry(null); setVoidPaymentReason("");
+  };
+  const submitVoidPayment = async () => {
+    if (!voidPaymentEntry || paymentDialogFlow.current !== "void" || paymentWriteInFlight() || supplierCorrectionOpen || supplierCorrectionAttempt.current || !paymentScopeCurrent(voidPaymentEntry.ticket, voidPaymentEntry.identity)) return;
+    const { ticket, identity } = voidPaymentEntry;
     const reason = voidPaymentReason.trim();
     if (reason.length < 2) return toast.error("请填写至少2个字的作废原因");
-    voidPaymentMutation.mutate({ paymentId: voidPaymentEntry.id, reason });
+    paymentSubmittingRef.current = true; setPaymentSubmitting(true);
+    try {
+      await voidPaymentMutation.mutateAsync({ paymentId: voidPaymentEntry.id, reason });
+      if (!paymentScopeCurrent(ticket, identity)) return;
+      paymentDialogFlow.current = null;
+      toast.success("付款记录已作废"); setVoidPaymentEntry(null); setVoidPaymentReason("");
+      await refreshPaymentViews(ticket, identity);
+    } catch (error) { if (paymentScopeCurrent(ticket, identity)) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "付款作废失败"); } }
+    finally { if (paymentScopeCurrent(ticket, identity)) { paymentSubmittingRef.current = false; setPaymentSubmitting(false); } }
+  };
+  const submitMarkPaymentUnpaid = async () => {
+    const ticket = paymentOpenGeneration.current, identity = paymentIdentity;
+    if (!documentPaymentData || documentPaymentLoading || documentPaymentError || paymentDialogFlow.current || paymentWriteInFlight() || supplierCorrectionOpen || supplierCorrectionAttempt.current || !paymentScopeCurrent(ticket, identity)) return;
+    paymentSubmittingRef.current = true; setPaymentSubmitting(true);
+    try {
+      await markPaymentUnpaidMutation.mutateAsync({ id: documentPaymentData.order.id });
+      if (!paymentScopeCurrent(ticket, identity)) return;
+      toast.success("已确认当前未付款"); await refreshPaymentViews(ticket, identity);
+    } catch (error) { if (paymentScopeCurrent(ticket, identity)) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "确认未付款失败"); } }
+    finally { if (paymentScopeCurrent(ticket, identity)) { paymentSubmittingRef.current = false; setPaymentSubmitting(false); } }
   };
 
   const submitForm = () => {
@@ -1378,10 +1473,6 @@ export default function InboundManagement() {
       setBatchCancelLoading(false);
     }
   };
-  const requestCancelImportBatch = (row: InboundRow) => {
-    if (!row.bulkBatchId) return toast.error("该单不属于批量入库");
-    void requestBatchCancel({ bulkBatchId: row.bulkBatchId });
-  };
   const submitBatchCancel = () => {
     if (!batchCancelScope || !batchCancelPreview) return;
     const reason = batchCancelReason.trim();
@@ -1401,12 +1492,6 @@ export default function InboundManagement() {
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
-  const doPrint = (selected: InboundRow[]) => {
-    const received = selected.flatMap(documentMembers).filter((row) => row.status === "received");
-    if (!received.length) return toast.error("只有已入库单可以打印验收单");
-    setPrintRows(received);
-    setTimeout(() => window.print(), 150);
-  };
   const toggleBatchMode = () => {
     setBatchMode((value) => !value);
     setSelectedIds(new Set());
@@ -1442,7 +1527,10 @@ export default function InboundManagement() {
   const documentsOnlyEdit = Boolean(editingRow && documentDraft.documentsOnly);
   const immutableEdit = editingRow?.status === "received";
   const currentPaymentOrder = (documentPaymentData?.order ?? paymentRow) as InboundRow | null;
-  const currentPaymentEntries = documentPaymentData?.entries ?? paymentData?.entries ?? [];
+  const currentPaymentEntries = documentPaymentData?.entries ?? [];
+  const supplierCorrectionLocked = supplierCorrectionStatus !== "editing";
+  const paymentWritesBusy = paymentSubmitting || recordPaymentMutation.isPending || markPaymentUnpaidMutation.isPending || voidPaymentMutation.isPending;
+  const paymentModalLocked = paymentWritesBusy || supplierCorrectionStatus === "busy" || supplierCorrectionStatus === "unknown";
   const cancelHasPayment = Boolean(
     cancelRow && inboundMoneyCents(cancelRow.paidAmount || "0") > BigInt(0),
   );
@@ -1767,17 +1855,6 @@ export default function InboundManagement() {
             <span className="font-medium">
               已选择 <b>{selectedIds.size}</b> 条
             </span>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 bg-white text-xs text-[#185FA5]"
-              disabled={selectedIds.size === 0}
-              onClick={() =>
-                doPrint(list.filter((row) => selectedIds.has(row.id)))
-              }
-            >
-              合并打印验收单
-            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -2243,34 +2320,8 @@ export default function InboundManagement() {
                   setActionMenu(null);
                 }}
               >
-                付款记录
+                登记付款
               </button>
-              {actionMenu.row.status === "received" && (
-                <button
-                  role="menuitem"
-                  className="erp-menu-item"
-                  onClick={() => {
-                    doPrint([actionMenu.row]);
-                    setActionMenu(null);
-                  }}
-                >
-                  打印验收单
-                </button>
-              )}
-              {actionMenu.row.status !== "cancelled" &&
-                actionMenu.row.bulkBatchId && (
-                  <button
-                    role="menuitem"
-                    className="erp-menu-item erp-menu-item-danger"
-                    disabled={batchCancelLoading}
-                    onClick={() => {
-                      requestCancelImportBatch(actionMenu.row);
-                      setActionMenu(null);
-                    }}
-                  >
-                    作废本批
-                  </button>
-                )}
               {actionMenu.row.status !== "cancelled" && (
                 <button
                   role="menuitem"
@@ -2494,7 +2545,7 @@ export default function InboundManagement() {
             label="批量作废"
           >
             <h3 className="text-[18px] font-semibold">
-              {"bulkBatchId" in batchCancelScope ? "作废本批" : "批量作废"}
+              批量作废
             </h3>
             <p className="mt-1 text-[12px] text-[#8A94A3]">
               共 {batchCancelPreview.count} 单
@@ -2578,9 +2629,14 @@ export default function InboundManagement() {
                 {paymentMeta[currentPaymentOrder.paymentCategory].label}
               </span>
             </div>
-            {documentPaymentLoading || paymentHistoryLoading ? (
+            {documentPaymentLoading ? (
               <div className="py-10 text-center text-[13px] text-[#8A94A3]">
                 付款记录加载中…
+              </div>
+            ) : documentPaymentError || !documentPaymentData ? (
+              <div role="alert" className="mt-5 text-red-700">
+                付款资料加载失败：{documentPaymentError || "未返回完整付款资料"}。当前不能登记付款或修改供应商。
+                <button className="crm-btn mt-3" onClick={() => void loadDocumentPayments(paymentRow)}>重新加载付款资料</button>
               </div>
             ) : (
               <>
@@ -2610,7 +2666,36 @@ export default function InboundManagement() {
                     </div>
                   </div>
                 </div>
-                {documentSuppliers(currentPaymentOrder).length > 1 && <div role="alert" className="mt-4 text-amber-700">本单包含不同供应商：{documentSuppliers(currentPaymentOrder).join("、")}。禁止混付；请按下方RK归属分别处理付款，不合并债务。</div>}
+                {!hasSinglePaymentSupplier(currentPaymentOrder) && <div role="alert" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-800">
+                  供应商字段不一致或未填写：{paymentSupplierNames(currentPaymentOrder).map(name => name || "（空）").join("、")}。若误把物料类别填为供应商，请先通过下方入口核对真实供应商并保留旧值；真实多供应商禁止混付，不会自动合并。
+                </div>}
+                {currentPaymentOrder.status !== "cancelled" && !supplierCorrectionOpen && <div className="mt-4 flex items-center justify-between gap-3 text-[13px]">
+                  <span>供应商：{paymentSupplierNames(currentPaymentOrder).map(name => name || "（空）").join("、")}</span>
+                  <button className="crm-btn" disabled={paymentWritesBusy || Boolean(voidPaymentEntry) || !activeInboundIdentity} onClick={openSupplierCorrection}>修改供应商</button>
+                </div>}
+                {supplierCorrectionOpen && <section aria-label="修改供应商" className="mt-4 rounded-lg border border-[#E3E8EF] bg-[#FAFBFC] p-4 text-[13px]">
+                  <div className="erp-section-title">供应商信息校正 / 修改供应商</div>
+                  <p className="mt-2 text-[#667085]">仅修改本单有效物料的供应商及备注，作废物料不改。原总价、费用、附件及每笔付款金额、ID、原RK归属均不变，不新增入库或付款。</p>
+                  <Field label="真实供应商名称" required><input aria-label="真实供应商名称" className="crm-input w-full" maxLength={128} value={supplierNameDraft} disabled={supplierCorrectionLocked} onChange={event => setSupplierNameDraft(event.target.value)} /></Field>
+                  <label className="mt-3 flex items-start gap-2"><input aria-label="确认本单实际同一供应商" type="checkbox" checked={sameSupplierConfirmed} disabled={supplierCorrectionLocked} onChange={event => setSameSupplierConfirmed(event.target.checked)} />我已核对，本单有效物料实际为同一供应商，确认使用上述真实名称；不是将真实多供应商合并。</label>
+                  {supplierCategoryOptions(currentPaymentOrder).length > 0 && <fieldset className="mt-3 rounded border p-3"><legend>旧值是否为物料类别（逐项确认，不自动判断）</legend><p>勾选的旧值记为“物料类别”，未勾选仍按“原供应商字段”保留到各行备注。</p>{supplierCategoryOptions(currentPaymentOrder).map(name => <label key={name} className="mt-2 flex items-center gap-2"><input type="checkbox" aria-label={`确认物料类别 ${name}`} checked={supplierCategoryNames.includes(name)} disabled={supplierCorrectionLocked} onChange={event => setSupplierCategoryNames(current => event.target.checked ? [...current, name] : current.filter(value => value !== name))} />我确认“{name}”在本单中是物料类别</label>)}</fieldset>}
+                  {supplierPaymentAcknowledgementRequired(currentPaymentOrder, currentPaymentEntries) && <label className="mt-3 flex items-start gap-2"><input aria-label="确认已有付款记录不变" type="checkbox" checked={paymentHistoryConfirmed} disabled={supplierCorrectionLocked} onChange={event => setPaymentHistoryConfirmed(event.target.checked)} />我已核对已有付款记录，确认本次仅修改供应商资料，每笔付款金额、ID及原RK归属不变。</label>}
+                  {supplierCorrectionPreview && <div aria-label="供应商修改预览" className="mt-3 rounded border bg-white p-3">
+                    <p>将修改 {supplierCorrectionPreview.affectedCount} 行有效物料，整单完整成员 {supplierCorrectionPreview.payload.rows.length} 行。供应商改为“{supplierCorrectionPreview.payload.rows.find(row => row.supplierName)?.supplierName}”。</p>
+                    <p>整单打包货款 {currentPaymentOrder.packageTotalCostTaxIncluded == null ? "—" : "¥" + formatInboundMoney(currentPaymentOrder.packageTotalCostTaxIncluded)}、应付 {currentPaymentOrder.payableAmount == null ? "—" : "¥" + formatInboundMoney(currentPaymentOrder.payableAmount)} 不变；费用、附件及付款记录不变。</p>
+                    <p>逐行保留旧值到各行备注：仅您明确勾选的旧值标为“物料类别”，其他名称标为“原供应商字段”。</p>
+                    <ul className="mt-2 max-h-44 overflow-y-auto">{supplierCorrectionPreview.preserved.map(row => <li key={row.id} className="mt-1 whitespace-pre-wrap break-words">{row.slipNo}：{row.note}</li>)}</ul>
+                  </div>}
+                  {supplierCorrectionError && <p role="alert" className="mt-3 text-red-700">{supplierCorrectionError}</p>}
+                  <div className="mt-3 flex flex-wrap justify-end gap-2">
+                    {supplierCorrectionStatus === "editing" && <><button className="crm-btn" onClick={() => { paymentDialogFlow.current = null; setSupplierCorrectionOpen(false); }}>取消修改</button><button className="crm-btn crm-btn-primary" disabled={paymentWritesBusy || !activeInboundIdentity} onClick={previewSupplierCorrection}>预览供应商修改</button></>}
+                    {supplierCorrectionStatus === "preview" && <><button className="crm-btn" onClick={() => { setSupplierCorrectionStatus("editing"); setSupplierCorrectionPreview(null); }}>返回修改</button><button className="crm-btn crm-btn-primary" disabled={paymentWritesBusy || !activeInboundIdentity} onClick={() => void submitSupplierCorrection()}>确认修改供应商</button></>}
+                    {supplierCorrectionStatus === "busy" && <button className="crm-btn" disabled>修改中…</button>}
+                    {supplierCorrectionStatus === "unknown" && <button className="crm-btn crm-btn-primary" disabled={paymentWritesBusy || !activeInboundIdentity} onClick={() => void submitSupplierCorrection()}>重试原校正</button>}
+                    {supplierCorrectionStatus === "conflict" && <span>请关闭付款弹窗后重新打开核对。</span>}
+                  </div>
+                </section>}
+
                 {!currentPaymentOrder.paymentTracked && documentMembers(currentPaymentOrder).length === 1 && (
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#F1D6A8] bg-[#FFF9EF] px-4 py-3 text-[12px] text-[#8A4B08]">
                     <span>
@@ -2619,12 +2704,8 @@ export default function InboundManagement() {
                     {currentPaymentOrder.status !== "cancelled" && (
                       <button
                         className="crm-btn crm-btn-sm"
-                        disabled={markPaymentUnpaidMutation.isPending}
-                        onClick={() =>
-                          markPaymentUnpaidMutation.mutate({
-                            id: currentPaymentOrder.id,
-                          })
-                        }
+                        disabled={markPaymentUnpaidMutation.isPending || supplierCorrectionOpen || paymentModalLocked || !activeInboundIdentity}
+                        onClick={() => void submitMarkPaymentUnpaid()}
                       >
                         确认当前未付款
                       </button>
@@ -2632,7 +2713,7 @@ export default function InboundManagement() {
                   </div>
                 )}
                 {currentPaymentOrder.status !== "cancelled" &&
-                  documentSuppliers(currentPaymentOrder).length === 1 && currentPaymentOrder.payableAmount != null &&
+                  !supplierCorrectionOpen && hasSinglePaymentSupplier(currentPaymentOrder) && currentPaymentOrder.payableAmount != null &&
                   inboundMoneyCents(
                     currentPaymentOrder.outstandingAmount || "0",
                   ) > BigInt(0) && (
@@ -2707,10 +2788,10 @@ export default function InboundManagement() {
                       <div className="mt-3 flex justify-end">
                         <button
                           className="crm-btn crm-btn-primary"
-                          disabled={recordPaymentMutation.isPending || documentPaymentLoading || !activeInboundIdentity}
+                          disabled={paymentWritesBusy || Boolean(voidPaymentEntry) || documentPaymentLoading || !documentPaymentData || Boolean(documentPaymentError) || !activeInboundIdentity}
                           onClick={submitPayment}
                         >
-                          {recordPaymentMutation.isPending
+                          {paymentSubmitting
                             ? "保存中…"
                             : "确认登记"}
                         </button>
@@ -2780,7 +2861,7 @@ export default function InboundManagement() {
                                   {!entry.voidedAt && (
                                     <button
                                       className="text-[12px] text-[#B42318]"
-                                      disabled={voidPaymentMutation.isPending}
+                                      disabled={voidPaymentMutation.isPending || supplierCorrectionOpen || paymentModalLocked || !activeInboundIdentity}
                                       onClick={() =>
                                         requestVoidPayment(
                                           entry.id,
@@ -2803,7 +2884,7 @@ export default function InboundManagement() {
               </>
             )}
             <div className="mt-5 flex justify-end">
-              <button className="crm-btn" onClick={closePayment}>
+              <button className="crm-btn" disabled={paymentModalLocked} onClick={closePayment}>
                 关闭
               </button>
             </div>
@@ -2811,7 +2892,7 @@ export default function InboundManagement() {
         )}
         {voidPaymentEntry && (
           <Modal
-            onClose={() => setVoidPaymentEntry(null)}
+            onClose={closeVoidPayment}
             width="480px"
             label="作废付款记录"
           >
@@ -2826,19 +2907,21 @@ export default function InboundManagement() {
                 maxLength={255}
                 placeholder="如：金额录入错误"
                 value={voidPaymentReason}
+                disabled={paymentWritesBusy}
                 onChange={(event) => setVoidPaymentReason(event.target.value)}
               />
             </Field>
             <div className="mt-6 flex justify-end gap-2.5">
               <button
                 className="crm-btn"
-                onClick={() => setVoidPaymentEntry(null)}
+                disabled={paymentWritesBusy}
+                onClick={closeVoidPayment}
               >
                 取消
               </button>
               <button
                 className="crm-btn crm-btn-primary"
-                disabled={voidPaymentMutation.isPending}
+                disabled={paymentWritesBusy}
                 onClick={submitVoidPayment}
               >
                 确认作废
@@ -2982,7 +3065,7 @@ export default function InboundManagement() {
                   openPayment(detailRow);
                 }}
               >
-                付款记录
+                登记付款
               </button>
               {detailRow.status === "in_transit" && (
                 <button
@@ -2993,26 +3076,6 @@ export default function InboundManagement() {
                   }}
                 >
                   确认入库
-                </button>
-              )}
-              {detailRow.status === "received" && (
-                <button
-                  className="crm-btn crm-btn-up"
-                  onClick={() => doPrint([detailRow])}
-                >
-                  打印验收单
-                </button>
-              )}
-              {detailRow.status !== "cancelled" && detailRow.bulkBatchId && (
-                <button
-                  className="crm-btn text-[#B42318]"
-                  disabled={batchCancelLoading}
-                  onClick={() => {
-                    setDetailRow(null);
-                    requestCancelImportBatch(detailRow);
-                  }}
-                >
-                  作废本批
                 </button>
               )}
               {detailRow.status !== "cancelled" && (
@@ -3033,43 +3096,6 @@ export default function InboundManagement() {
           </Modal>
         )}
 
-        {printRows.length > 0 && (
-          <>
-            <div
-              className="fixed inset-0 z-[60] bg-black/45 flex items-center justify-center p-4 no-print"
-              onClick={() => setPrintRows([])}
-            >
-              <div
-                className="bg-white rounded-xl w-[820px] max-w-full max-h-[92vh] overflow-y-auto p-8"
-                onClick={(event) => event.stopPropagation()}
-              >
-                <InboundSlip
-                  rows={printRows}
-                  companyName={company?.companyName || "51电子网企业用户"}
-                  address={company?.regAddress || ""}
-                />
-                <div className="flex justify-end gap-2.5 mt-6">
-                  <button className="crm-btn" onClick={() => setPrintRows([])}>
-                    关闭
-                  </button>
-                  <button
-                    className="crm-btn crm-btn-primary"
-                    onClick={() => window.print()}
-                  >
-                    打印
-                  </button>
-                </div>
-              </div>
-            </div>
-            <div className="print-area hidden print:block">
-              <InboundSlip
-                rows={printRows}
-                companyName={company?.companyName || "51电子网企业用户"}
-                address={company?.regAddress || ""}
-              />
-            </div>
-          </>
-        )}
       </AdminPage>
     </PlatformLayout>
   );
@@ -3219,110 +3245,4 @@ function InboundPaymentRows({ row }: { row: InboundRow }) {
       </tr>
     </>
   );
-}
-function InboundSlip({
-  rows,
-  companyName,
-  address,
-}: {
-  rows: InboundRow[];
-  companyName: string;
-  address: string;
-}) {
-  const total = rows.reduce(
-    (acc, row) => {
-      const qty = Number(row.actualQty ?? row.qty),
-        unitCost = includedUnitCost(row);
-      return {
-        qty: acc.qty + qty,
-        amount: acc.amount + (unitCost != null ? unitCost * qty : 0),
-      };
-    },
-    { qty: 0, amount: 0 },
-  );
-  const first = rows[0];
-  return (
-    <div className="print-slip">
-      <div className="text-center">
-        <div className="text-[20px] font-bold">{companyName}</div>
-        {address && <div className="text-[12px] mt-1">地址：{address}</div>}
-      </div>
-      <div className="text-center mt-3 mb-2">
-        <span className="text-[17px] font-bold border-b-2 border-black px-6 pb-0.5 tracking-[6px]">
-          入库验收单
-        </span>
-      </div>
-      <div className="flex justify-between text-[12px] mt-3 mb-1">
-        <span>单号：{rows.map((row) => row.slipNo).join("、")}</span>
-        <span>
-          入库日期：{fmtDateCn(first?.actualInboundDate || first?.inboundDate)}
-        </span>
-      </div>
-      <div className="grid grid-cols-3 gap-2 text-[12px] mb-2">
-        <span>供应商：{first?.supplierName || "　"}</span>
-        <span>采购员：{first?.operator || "　"}</span>
-        <span>库房位置：{first?.location || "　"}</span>
-      </div>
-      <table className="slip-table">
-        <thead>
-          <tr>
-            <th>序号</th>
-            <th>料号/型号</th>
-            <th>品牌</th>
-            <th>年份/DC</th>
-            <th>数量</th>
-            <th>含税单价</th>
-            <th>含税金额</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => {
-            const qty = Number(row.actualQty ?? row.qty),
-              unitCost = includedUnitCost(row);
-            return (
-              <tr key={row.id}>
-                <td>{index + 1}</td>
-                <td>{row.partNumber}</td>
-                <td>{row.brand || ""}</td>
-                <td>{row.prodYear || ""}</td>
-                <td>{fmtQty(qty)}</td>
-                <td>
-                  {unitCost != null
-                    ? unitCost.toFixed(6).replace(/\.?0+$/, "")
-                    : ""}
-                </td>
-                <td>{unitCost != null ? (unitCost * qty).toFixed(2) : ""}</td>
-              </tr>
-            );
-          })}
-          <tr>
-            <td className="font-bold">合计</td>
-            <td />
-            <td />
-            <td />
-            <td className="font-bold">{fmtQty(total.qty)}</td>
-            <td />
-            <td className="font-bold">
-              {rows.some((row) => includedUnitCost(row) != null)
-                ? total.amount.toFixed(2)
-                : ""}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <div className="text-[11px] mt-2">
-        注意事项：来料须经品质检验合格后方可入库；数量以实收为准。
-      </div>
-      <div className="flex justify-between text-[12px] mt-4">
-        <span>送货人：__________</span>
-        <span>仓库验收人：__________</span>
-        <span>品质检验员：__________</span>
-        <span>采购负责人：__________</span>
-      </div>
-    </div>
-  );
-}
-function fmtDateCn(value?: string | null) {
-  const [year, month, day] = fmtDate(value).split("-");
-  return year ? `${year}年${month}月${day}日` : "";
 }
