@@ -1,0 +1,601 @@
+{
+  "scope": "orders-detail-ui-20261214",
+  "builtAt": "2026-12-14T06:01:50.922Z",
+  "oldUrl": "/assets/BusinessWorkbenchPage-profit-no-commission-20261214-1a51aa0adc9860899ad29acf.js",
+  "newUrl": "/assets/BusinessWorkbenchPage-order-detail-ui-20261214-e6584195ce60a4e073315324.js",
+  "oldAssetSha256": "1a51aa0adc9860899ad29acfe488fcde232fefc02c185cc32a1b6af21b4b2975",
+  "newAssetSha256": "e6584195ce60a4e0733153248f17340438060fe597072dd8ec339d45df9855e6",
+  "oldHtmlSha256": "e8c6a0cf5f2d50ccdfefa002d3d4ef1f123bac00f1682b58f535921e8292da9d",
+  "newHtmlSha256": "8dde0c8355850aff4cce5373eebbb064d8ad9c93b5c6a415c6bbc53dac28fbdb",
+  "patches": [
+    {
+      "label": "Actual source __sv2_Finance",
+      "start": 4362942,
+      "end": 4365425,
+      "newStart": 4362942,
+      "newEnd": 4365665,
+      "oldSha256": "81544d5e5745dfa658488b74d902ae49a0d4df70bd1897e42d9bc0ec5718d568",
+      "newSha256": "acef25a9b1ed8f687e8871bdea84a5873ad7fb24b2bbfa0e868a87e1709a2bb5"
+    },
+    {
+      "label": "Actual source __sv2_Expenses",
+      "start": 4365426,
+      "end": 4368485,
+      "newStart": 4365666,
+      "newEnd": 4368882,
+      "oldSha256": "06d0c12249060d40185318010c1f66982f9bfcee08cd94fdd15678143e12ca1a",
+      "newSha256": "b1aea24bd7710ff71d5941487cb7a2004f319993e8d5ff11cb248d0a8f562b12"
+    },
+    {
+      "label": "Actual source __sv2_Editor",
+      "start": 4388137,
+      "end": 4464568,
+      "newStart": 4388534,
+      "newEnd": 4487219,
+      "oldSha256": "a5932dc5b3f35f63790bd7889a4367796beb5f0bdb4845800680ec9e64890517",
+      "newSha256": "364352b5ddf25dfd306f19644b054da301c7bf22c8edb9904c3d85e32a8f08b5"
+    },
+    {
+      "label": "Order detail CSS",
+      "start": 4464669,
+      "end": 4549477,
+      "newStart": 4487320,
+      "newEnd": 4556912,
+      "oldSha256": "1c40344ef3c891493b39338d1b9607de0e348ebd2e085f0d6f0de898f4088b67",
+      "newSha256": "d7d0b4f65eab909ced9ed16ab611994c1e5371c18e6ad6bcf991298dc18f44d2"
+    },
+    {
+      "label": "Actual source __sv2_Finance",
+      "start": 5722477,
+      "end": 5724960,
+      "newStart": 5729912,
+      "newEnd": 5732635,
+      "oldSha256": "81544d5e5745dfa658488b74d902ae49a0d4df70bd1897e42d9bc0ec5718d568",
+      "newSha256": "acef25a9b1ed8f687e8871bdea84a5873ad7fb24b2bbfa0e868a87e1709a2bb5"
+    },
+    {
+      "label": "Actual source __sv2_Expenses",
+      "start": 5724961,
+      "end": 5728020,
+      "newStart": 5732636,
+      "newEnd": 5735852,
+      "oldSha256": "06d0c12249060d40185318010c1f66982f9bfcee08cd94fdd15678143e12ca1a",
+      "newSha256": "b1aea24bd7710ff71d5941487cb7a2004f319993e8d5ff11cb248d0a8f562b12"
+    },
+    {
+      "label": "Actual source __sv2_Editor",
+      "start": 5747672,
+      "end": 5824103,
+      "newStart": 5755504,
+      "newEnd": 5854189,
+      "oldSha256": "a5932dc5b3f35f63790bd7889a4367796beb5f0bdb4845800680ec9e64890517",
+      "newSha256": "364352b5ddf25dfd306f19644b054da301c7bf22c8edb9904c3d85e32a8f08b5"
+    },
+    {
+      "label": "Order detail CSS",
+      "start": 5824204,
+      "end": 5909012,
+      "newStart": 5854290,
+      "newEnd": 5923882,
+      "oldSha256": "1c40344ef3c891493b39338d1b9607de0e348ebd2e085f0d6f0de898f4088b67",
+      "newSha256": "d7d0b4f65eab909ced9ed16ab611994c1e5371c18e6ad6bcf991298dc18f44d2"
+    }
+  ],
+  "sourceHashes": {
+    "client/src/business/platform/client/src/pages/BusinessSalesOrdersPage.tsx": "8dec7fa03fe6eb7b3cee2e757125823ae01c932c00735e14779be666b5929d99",
+    "client/src/business/platform/client/src/pages/BusinessSalesOrdersPage.css": "907033a6725a2974f1042f1fb6f2ac6f2e687f4b414c0520704d23842e18a22d"
+  },
+  "proofs": {
+    "exactInverse": true,
+    "allOutsideSlotsByteIdentical": true,
+    "protectedFunctions": [
+      {
+        "name": "__i2_scaled",
+        "hash": "5299e94c27eb8c6f3ae90a6ddeaa06b251bb46af6516bf22a3f15bb2830fa057"
+      },
+      {
+        "name": "__i2_round",
+        "hash": "5fb56a766094d4a5ea197da36a73cf7ee735c6e9691a9fdbff08d9c203e41851"
+      },
+      {
+        "name": "__i2_decimal",
+        "hash": "20618743ccc23ade111d0888dba8ab7ad0701504999d3a01f94d04b74c5de938"
+      },
+      {
+        "name": "__i2_fmt",
+        "hash": "bce44f1431fe1998fe9b09836f8b3be4ace22f8a796e67a3548053041ecb3f94"
+      },
+      {
+        "name": "__i2_money",
+        "hash": "5fd09f24155c37fdd9c4fb72318ce5975bf36e81325eef0eafcbad97518f2962"
+      },
+      {
+        "name": "__i2_figures",
+        "hash": "85cc417457ffb63af062a3073c3f79424efc6f427048d04ac77e48b48d4b4a04"
+      },
+      {
+        "name": "__i2_scaled",
+        "hash": "09d5d8d135f5b0e23126e978012f82e7687167788e0817b73f4f2e1dd069fe9d"
+      },
+      {
+        "name": "__i2_round",
+        "hash": "5fb56a766094d4a5ea197da36a73cf7ee735c6e9691a9fdbff08d9c203e41851"
+      },
+      {
+        "name": "__i2_decimal",
+        "hash": "b170a8c4d3644c848b0d55074bd294badf18830bd72732020f847ab63405b0ef"
+      },
+      {
+        "name": "__i2_fmt",
+        "hash": "90ce97ae5ca21eca190ec8caae2baf8b3d05961114e8b5fec684ac148e6e7bfa"
+      },
+      {
+        "name": "__i2_money",
+        "hash": "e7bbe820aeceff36317c849f6415a1f689df05451da812a4c87cf3deafb9e721"
+      },
+      {
+        "name": "__i2_error",
+        "hash": "536ff0592e49cf2f21216f8ffa8d7d452118239f6c2536d41b1df48e9d2b8f13"
+      },
+      {
+        "name": "__i2_feeRows",
+        "hash": "dbc600083395f7ba00c82959f019ea4ca7a2c07fc241b0b754e112f7581187d3"
+      },
+      {
+        "name": "__i2_feeJson",
+        "hash": "4d8518f2255ae03ebf7d7bcc6f8a93523990238d3d5b92a16be1e3ae3b2e013d"
+      },
+      {
+        "name": "__i2_figures",
+        "hash": "9fd4418784b06d267309541c7aa8e81a256dddd0ac4e05214d6367fef01b812d"
+      },
+      {
+        "name": "__i2_historyDiff",
+        "hash": "040730020c0a9aeed33f0c91310f65c91aebb0f2715d741638de6c06d4c970f6"
+      },
+      {
+        "name": "__i2_Part",
+        "hash": "e9e4d53cebef98d70876b69ac8dd2ca09b3c491be8f6ae3f5cded625700e4355"
+      },
+      {
+        "name": "__i2_SupplierPicker",
+        "hash": "f5624af419f71799b5a276c09a56801caae4e568c4ecd1455cac5d29032efb17"
+      },
+      {
+        "name": "__i2_Dialog",
+        "hash": "f1744932bf5abb04920abf38086bf238e2436b026e0508fec53fd095355e1ab5"
+      },
+      {
+        "name": "__i2_scaled",
+        "hash": "5299e94c27eb8c6f3ae90a6ddeaa06b251bb46af6516bf22a3f15bb2830fa057"
+      },
+      {
+        "name": "__i2_round",
+        "hash": "5fb56a766094d4a5ea197da36a73cf7ee735c6e9691a9fdbff08d9c203e41851"
+      },
+      {
+        "name": "__i2_decimal",
+        "hash": "20618743ccc23ade111d0888dba8ab7ad0701504999d3a01f94d04b74c5de938"
+      },
+      {
+        "name": "__i2_fmt",
+        "hash": "bce44f1431fe1998fe9b09836f8b3be4ace22f8a796e67a3548053041ecb3f94"
+      },
+      {
+        "name": "__i2_money",
+        "hash": "5fd09f24155c37fdd9c4fb72318ce5975bf36e81325eef0eafcbad97518f2962"
+      },
+      {
+        "name": "__i2_error",
+        "hash": "192e831de2e11f9049dc31731e7324309af9f59e2563a65407c65eed1954813e"
+      },
+      {
+        "name": "__i2_feeRows",
+        "hash": "c8a1371f23c47c5a7f23ac12c8ee7dc89380813dd17c789af5f797720757f7aa"
+      },
+      {
+        "name": "__i2_feeJson",
+        "hash": "3741085c90930a2eb9c9b0096f940b9198744f3b689018d3c7aea7a781bd8f37"
+      },
+      {
+        "name": "__i2_figures",
+        "hash": "85cc417457ffb63af062a3073c3f79424efc6f427048d04ac77e48b48d4b4a04"
+      },
+      {
+        "name": "__i2_historyDiff",
+        "hash": "da904d933914c2a5e7a64072f52cb97d33d2380cb23cfda6a218033c3ce32d25"
+      },
+      {
+        "name": "__i2_Part",
+        "hash": "a8203ec1ebbeecc2a15cbeb3921a096f8b9bdc9e63d49451c502a2245b67f545"
+      },
+      {
+        "name": "__i2_SupplierPicker",
+        "hash": "f4445aacef3a5923b1060f333f1840e4e2eb3a8b1b83b3a6c9ad5ba845fcf00d"
+      },
+      {
+        "name": "__i2_scaled",
+        "hash": "55ca013dcbeed9ea9ab1b41c559e226cffc90998bcc2e1ed97eb50940ee259b8"
+      },
+      {
+        "name": "__i2_round",
+        "hash": "5fb56a766094d4a5ea197da36a73cf7ee735c6e9691a9fdbff08d9c203e41851"
+      },
+      {
+        "name": "__i2_decimal",
+        "hash": "20618743ccc23ade111d0888dba8ab7ad0701504999d3a01f94d04b74c5de938"
+      },
+      {
+        "name": "__i2_fmt",
+        "hash": "4cd7779a0994afb13344e3acd7d59fbd24821ea10fb87218ccbd42ef86545c40"
+      },
+      {
+        "name": "__i2_money",
+        "hash": "5fd09f24155c37fdd9c4fb72318ce5975bf36e81325eef0eafcbad97518f2962"
+      },
+      {
+        "name": "__sv2_localFinance",
+        "hash": "8760c5b950301b98b18b94d73e6862b46fd4d6a856c4eaf5ff794fb463707786"
+      },
+      {
+        "name": "__sv2_orderProfit",
+        "hash": "211be064e80c266c0c469cd510d2c33e7dc90d272c02c51f126fadfc310358db"
+      },
+      {
+        "name": "BusinessSalesOrdersPage",
+        "hash": "62693b309b521dc0bcf64de92b727ff9f0d7d0e2c7f1d7d5354da3bccb646699"
+      },
+      {
+        "name": "__sv2_localFinance",
+        "hash": "8760c5b950301b98b18b94d73e6862b46fd4d6a856c4eaf5ff794fb463707786"
+      },
+      {
+        "name": "__sv2_orderProfit",
+        "hash": "211be064e80c266c0c469cd510d2c33e7dc90d272c02c51f126fadfc310358db"
+      },
+      {
+        "name": "BusinessSalesOrdersPage",
+        "hash": "62693b309b521dc0bcf64de92b727ff9f0d7d0e2c7f1d7d5354da3bccb646699"
+      }
+    ],
+    "binding": {
+      "checkedReferenceNames": [
+        "Array",
+        "BigInt",
+        "Boolean",
+        "CompanyStockShipmentForm",
+        "CustomerCreateForm",
+        "Dialog",
+        "DialogContent",
+        "DialogHeader",
+        "DialogTitle",
+        "JSON",
+        "Map",
+        "Math",
+        "Number",
+        "SalesCustomerPicker",
+        "SalesPackageRecovery",
+        "Set",
+        "String",
+        "__or11_React",
+        "__sv2_Button",
+        "__sv2_Expenses",
+        "__sv2_Finance",
+        "__sv2_InformationRetry",
+        "__sv2_Input",
+        "__sv2_PRICE",
+        "__sv2_bindingCurrent",
+        "__sv2_complete",
+        "__sv2_createDraft",
+        "__sv2_date",
+        "__sv2_definite",
+        "__sv2_diffs",
+        "__sv2_div",
+        "__sv2_due",
+        "__sv2_editPreview",
+        "__sv2_error",
+        "__sv2_form",
+        "__sv2_id",
+        "__sv2_inboundHref",
+        "__sv2_known",
+        "__sv2_localFinance",
+        "__sv2_micro",
+        "__sv2_money",
+        "__sv2_new",
+        "__sv2_openInboundSlip",
+        "__sv2_orderProfit",
+        "__sv2_paid",
+        "__sv2_parseAuditNote",
+        "__sv2_payload",
+        "__sv2_receipt",
+        "__sv2_status",
+        "__sv2_text",
+        "__sv2_today",
+        "__sv2_totals",
+        "__sv2_trim",
+        "__sv2_validate",
+        "a",
+        "aCur",
+        "aOk",
+        "action",
+        "addLot",
+        "allocate",
+        "allocations",
+        "auth",
+        "avail",
+        "availableFor",
+        "b",
+        "bCur",
+        "bOk",
+        "businessScope",
+        "busy",
+        "byId",
+        "c",
+        "cancel",
+        "cancelOpen",
+        "cancelReason",
+        "change",
+        "changeLine",
+        "clearTimeout",
+        "close",
+        "cost",
+        "costKey",
+        "create",
+        "createDemand",
+        "createId",
+        "curInbId",
+        "curSlip",
+        "currentIdentity",
+        "customer",
+        "customerCreateOpen",
+        "customerCreateSeed",
+        "customerLocked",
+        "customerPicker",
+        "d",
+        "data",
+        "delta",
+        "demandSearch",
+        "demands",
+        "detailReady",
+        "detailRefs",
+        "diffs",
+        "disabled",
+        "document",
+        "e",
+        "element",
+        "embedded",
+        "enabled",
+        "enough",
+        "err",
+        "error",
+        "errors",
+        "estimated",
+        "expenseId",
+        "expenses",
+        "filteredList",
+        "finance",
+        "financeBase",
+        "finish",
+        "form",
+        "fresh",
+        "frozen",
+        "guard",
+        "hasLot",
+        "history",
+        "i",
+        "id",
+        "identity",
+        "idx",
+        "isCur",
+        "isNew",
+        "item",
+        "j",
+        "k",
+        "kind",
+        "kw",
+        "l",
+        "locked",
+        "lot",
+        "lotData",
+        "lotKeyword",
+        "lotPage",
+        "lotSearch",
+        "lots",
+        "m",
+        "n",
+        "name",
+        "nativeReact",
+        "newInformationRows",
+        "nextSlip",
+        "oi",
+        "onChange",
+        "onChanged",
+        "onClose",
+        "operation",
+        "order",
+        "orderId",
+        "origItem",
+        "origSlip",
+        "parsed",
+        "patch",
+        "pay",
+        "payOpen",
+        "payRequest",
+        "payload",
+        "payment",
+        "pending",
+        "pickedChanged",
+        "pickedEnough",
+        "pickedIsCurrent",
+        "pickedMatch",
+        "picker",
+        "prevProfit",
+        "preview",
+        "previewInput",
+        "priceValid",
+        "qtyValid",
+        "rawList",
+        "read",
+        "readonly",
+        "reason",
+        "refresh",
+        "reqQty",
+        "result",
+        "review",
+        "revise",
+        "reviseId",
+        "row",
+        "rows",
+        "running",
+        "s",
+        "samePart",
+        "sameQty",
+        "selected",
+        "session",
+        "setBusy",
+        "setCancelOpen",
+        "setCancelReason",
+        "setCustomerCreateOpen",
+        "setCustomerCreateSeed",
+        "setCustomerPicker",
+        "setDemandSearch",
+        "setError",
+        "setForm",
+        "setHistory",
+        "setLotKeyword",
+        "setLotPage",
+        "setLotSearch",
+        "setOrder",
+        "setOrderId",
+        "setPay",
+        "setPayOpen",
+        "setPending",
+        "setPicker",
+        "setPreviewInput",
+        "setReason",
+        "setReview",
+        "setShip",
+        "setShipOpen",
+        "setSlipDraftPick",
+        "setSlipFilterMode",
+        "setSlipPickerIdx",
+        "setSlipQuery",
+        "setTimeout",
+        "ship",
+        "shipOpen",
+        "shipRequest",
+        "shipment",
+        "signature",
+        "slipChanged",
+        "slipDraftPick",
+        "slipFilterMode",
+        "slipPickerIdx",
+        "slipQuery",
+        "slipSwapped",
+        "startIdentity",
+        "structured",
+        "submit",
+        "t",
+        "targetLine",
+        "timer",
+        "total",
+        "totals",
+        "trpc2",
+        "unitCostVal",
+        "unverified",
+        "useAdminNewInformationContextRows",
+        "useAuth",
+        "useBusinessScope",
+        "useCompanyStockScope",
+        "utils",
+        "v",
+        "writable",
+        "writeReady",
+        "x",
+        "y"
+      ],
+      "unboundIdentifiers": [],
+      "method": "TypeScript full-native lexical symbol resolver; all inserted reference identifiers checked"
+    },
+    "dependenciesPreserved": 66,
+    "onlyStaticAssetAndHtml": true,
+    "noBusinessWrites": true,
+    "noDatabaseMigration": true,
+    "noApiChanges": true,
+    "noProcessReload": true
+  },
+  "unchangedSegments": [
+    {
+      "oldStart": 0,
+      "oldEnd": 4362942,
+      "newStart": 0,
+      "newEnd": 4362942,
+      "bytes": 4457559,
+      "sha256": "1678109e53d91ce56c917bc83245bd29fb8c733a16e323a400de9c1282c7433a"
+    },
+    {
+      "oldStart": 4365425,
+      "oldEnd": 4365426,
+      "newStart": 4365665,
+      "newEnd": 4365666,
+      "bytes": 1,
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+      "oldStart": 4368485,
+      "oldEnd": 4388137,
+      "newStart": 4368882,
+      "newEnd": 4388534,
+      "bytes": 20199,
+      "sha256": "10134c919eb68a2b15863edaf4e93a3b1ddf5482d2ed15fa12afadbc7292b14e"
+    },
+    {
+      "oldStart": 4464568,
+      "oldEnd": 4464669,
+      "newStart": 4487219,
+      "newEnd": 4487320,
+      "bytes": 101,
+      "sha256": "e402c25b2ee765e6f8aaab5ae217c138289477e0082a69239d3f64c2cfcf3a3f"
+    },
+    {
+      "oldStart": 4549477,
+      "oldEnd": 5722477,
+      "newStart": 4556912,
+      "newEnd": 5729912,
+      "bytes": 1174485,
+      "sha256": "b6f643b1062172b76ce1d1ed19fe383731d9b1636b6e7493125045245930930c"
+    },
+    {
+      "oldStart": 5724960,
+      "oldEnd": 5724961,
+      "newStart": 5732635,
+      "newEnd": 5732636,
+      "bytes": 1,
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+      "oldStart": 5728020,
+      "oldEnd": 5747672,
+      "newStart": 5735852,
+      "newEnd": 5755504,
+      "bytes": 20199,
+      "sha256": "10134c919eb68a2b15863edaf4e93a3b1ddf5482d2ed15fa12afadbc7292b14e"
+    },
+    {
+      "oldStart": 5824103,
+      "oldEnd": 5824204,
+      "newStart": 5854189,
+      "newEnd": 5854290,
+      "bytes": 101,
+      "sha256": "e402c25b2ee765e6f8aaab5ae217c138289477e0082a69239d3f64c2cfcf3a3f"
+    },
+    {
+      "oldStart": 5909012,
+      "oldEnd": 7415244,
+      "newStart": 5923882,
+      "newEnd": 7430114,
+      "bytes": 1506875,
+      "sha256": "889ac03905ffc01d6c4e592ecab6aa1c2b56f1f13b31991fe193564862d9cea1"
+    }
+  ]
+}

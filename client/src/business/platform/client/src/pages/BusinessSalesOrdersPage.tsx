@@ -99,12 +99,10 @@ function __sv2_Button({
 }
 function __sv2_Finance({ finance, totals, estimated }: any) {
   return (
-    <section className="aui-data-panel __sv2_card">
+    <section className="aui-data-panel __sv2_card __sv2_profit_card">
       <div className="__sv2_heading">
-        <strong>
-          {finance ? "订单毛利" : "销售汇总"}
-          {estimated && finance ? "（预估）" : ""}
-        </strong>
+        <strong>{finance ? "订单利润" : "销售汇总"}</strong>
+        {estimated && finance ? <span className="__sv2_estimated">预估</span> : null}
       </div>
       <div className="__sv2_kv">
         <span>销售额</span>
@@ -155,18 +153,19 @@ function __sv2_Finance({ finance, totals, estimated }: any) {
     </section>
   );
 }
-function __sv2_Expenses({ rows, onChange, disabled }: any) {
+function __sv2_Expenses({ rows, total, onChange, disabled }: any) {
   return (
-    <section className="crm-order-section">
+    <section className="crm-order-section __sv2_expenses">
       <div className="__sv2_heading">
         <strong>销售费用</strong>
+        <span className="__sv2_expense_summary">费用总额 <b>{__sv2_money(total)}</b></span>
       </div>
       <div className="__sv2_tw">
         <table className="__sv2_table __sv2_exp">
           <thead>
             <tr>
               <th>项目</th>
-              <th>金额</th>
+              <th className="__sv2_n">金额（元）</th>
               <th>备注</th>
               <th>操作</th>
             </tr>
@@ -192,7 +191,7 @@ function __sv2_Expenses({ rows, onChange, disabled }: any) {
                       placeholder="选择或输入"
                     />
                   </td>
-                  <td>
+                  <td className="__sv2_n">
                     <__sv2_Input
                       label={"费用第" + (k + 1) + "行金额"}
                       inputMode="decimal"
@@ -1460,6 +1459,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
         <div className="__sv2_dialoghead">
           <DialogHeader>
             <DialogTitle>{isNew ? "新建业务订单" : "销售订单详情"}</DialogTitle>
+            {order ? <small className="__sv2_dialog_subtitle">{order.orderNumber} · 创建于 {__sv2_date(order.createdAt)}</small> : null}
           </DialogHeader>
           <div>
             {order ? (
@@ -1690,18 +1690,12 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                         {!form.salesTaxMode ? (
                           <option value="">待核</option>
                         ) : null}
-                        <option value="tax_included">含税</option>
-                        <option value="tax_excluded">未税</option>
+                        <option value="tax_included">含税销售</option>
+                        <option value="tax_excluded">不含税销售</option>
                       </select>
-                      <span>税率</span>
-                      <input
-                        className="crm-input"
+                      <span className="__sv2_tax_rate"
                         aria-label="销售税率"
-                        value="13"
-                        disabled
-                        title="后端现行固定13%"
-                      />
-                      <span>%</span>
+                        title="后端现行固定13%">税率 <b>13%</b></span>
                     </div>
                   </div>
                   {isNew && form.source === "company_stock" ? (
@@ -1806,11 +1800,11 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                       <thead>
                         <tr>
                           <th>型号 / 入库单号</th>
-                          <th>可售</th>
-                          <th>已出</th>
-                          <th>销售数量</th>
-                          <th>销售单价</th>
-                          <th>金额</th>
+                          <th className="__sv2_n">可售（件）</th>
+                          <th className="__sv2_n">已出（件）</th>
+                          <th className="__sv2_n">销售数量（件）</th>
+                          <th className="__sv2_n">销售单价（元）</th>
+                          <th className="__sv2_n">金额（元）</th>
                           <th>操作</th>
                         </tr>
                       </thead>
@@ -2028,8 +2022,12 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                                     ? availableFor(l)
                                     : "—"}
                                 </td>
-                                <td className="__sv2_n">{l.shippedQty ?? 0}</td>
-                                <td>
+                                <td className="__sv2_n __sv2_shipped">
+                                  <span className="__sv2_readonly_number" aria-label={"第" + (k + 1) + "行已出数量"}>
+                                    {Number(l.shippedQty ?? 0).toLocaleString("en-US")}
+                                  </span>
+                                </td>
+                                <td className="__sv2_n">
                                   <__sv2_Input
                                     label={"第" + (k + 1) + "行销售数量"}
                                     inputMode="numeric"
@@ -2049,10 +2047,11 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                                     }
                                   />
                                 </td>
-                                <td>
+                                <td className="__sv2_n">
                                   <__sv2_Input
                                     label={"第" + (k + 1) + "行销售单价"}
                                     inputMode="decimal"
+                                    title="非负金额，最多4位小数"
                                     value={l.price}
                                     disabled={locked}
                                     onChange={(v: any) =>
@@ -2060,7 +2059,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                                     }
                                   />
                                 </td>
-                                <td className="__sv2_n">
+                                <td className="__sv2_n __sv2_line_amount">
                                   {priceValid && qtyValid
                                     ? __sv2_money(
                                         __sv2_micro(l.price) * BigInt(l.qty),
@@ -2116,6 +2115,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                 </section>
                 <__sv2_Expenses
                   rows={form.expenses}
+                  total={totals.expense}
                   disabled={locked}
                   onChange={(expenses: any) => change({ expenses })}
                 />
@@ -2196,6 +2196,9 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                 <section className="aui-data-panel __sv2_card">
                   <div className="__sv2_heading">
                     <strong>收款</strong>
+                    {order && !readonly && __sv2_micro(order.totalAmount) > 0n && __sv2_due(order) === 0n ? (
+                      <span className="__sv2_complete_label">已收齐</span>
+                    ) : null}
                     {!isNew && !readonly && !(order && __sv2_complete(order)) ? (
                       <button
                         type="button"
@@ -2336,6 +2339,9 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                 <section className="aui-data-panel __sv2_card">
                   <div className="__sv2_heading">
                     <strong>出货</strong>
+                    {order && !readonly && order.orderedQty > 0 && order.shippedQty >= order.orderedQty ? (
+                      <span className="__sv2_complete_label">已出齐</span>
+                    ) : null}
                     {!isNew &&
                     !readonly &&
                     !(order && __sv2_complete(order)) &&
