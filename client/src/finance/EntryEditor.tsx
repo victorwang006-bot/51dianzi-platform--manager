@@ -5,6 +5,7 @@ import type { FinanceEmployee, FinanceEntryInput } from "@shared/financeEquity";
 import { useState, type FormEvent } from "react";
 import { ENTRY_LABELS } from "./csv";
 import { centsInput, financeError, moneyInputToCents } from "./input";
+import { payrollOtherTotal, payrollReimbursement } from "./payroll";
 import { Field, TextField } from "./ui";
 
 export default function EntryEditor({ year, kinds, employees, initial, title, busy, correction = false, templateName, onClose, onSave }: {
@@ -26,6 +27,8 @@ export default function EntryEditor({ year, kinds, employees, initial, title, bu
   const [employer, setEmployer] = useState(initial?.employerCostCents !== undefined ? centsInput(initial.employerCostCents) : "");
   const [tax, setTax] = useState(initial?.taxCents !== undefined ? centsInput(initial.taxCents) : "");
   const [personal, setPersonal] = useState(initial?.personalDeductionsCents !== undefined ? centsInput(initial.personalDeductionsCents) : "");
+  const [payrollNote, setPayrollNote] = useState(initial?.payrollNote ?? "");
+  const linkedCommission = initial?.payrollCommissionSources !== undefined;
   const [reason, setReason] = useState(""); const [name, setName] = useState(templateName ?? "");
   const [error, setError] = useState<string | null>(null);
   const isTemplate = templateName !== undefined;
@@ -39,7 +42,12 @@ export default function EntryEditor({ year, kinds, employees, initial, title, bu
       if (kind === "payroll") {
         const beneficiary = employees.find(item => String(item.id) === employee);
         if (!beneficiary) throw new Error("请选择真实员工");
-        data = { ...base, beneficiaryId: beneficiary.id, grossCents: moneyInputToCents(gross), commissionCents: moneyInputToCents(commission), employerCostCents: moneyInputToCents(employer), taxCents: moneyInputToCents(tax), personalDeductionsCents: moneyInputToCents(personal) };
+        if (linkedCommission && (moneyInputToCents(commission) !== initial?.commissionCents || beneficiary.id !== initial?.beneficiaryId || period !== initial?.period)) throw new Error("关联提成的员工、月份及金额不能手工更换，请返回月表核对来源");
+        if (payrollNote.length > 2000) throw new Error("工资备注不得超过2000字");
+        data = { ...base, beneficiaryId: beneficiary.id, grossCents: moneyInputToCents(gross), commissionCents: moneyInputToCents(commission), employerCostCents: moneyInputToCents(employer), taxCents: moneyInputToCents(tax), personalDeductionsCents: moneyInputToCents(personal),
+          ...(initial?.payrollOtherItems !== undefined ? { payrollOtherItems: initial.payrollOtherItems } : {}),
+          ...(initial?.payrollCommissionSources !== undefined ? { payrollCommissionSources: initial.payrollCommissionSources } : {}),
+          ...(initial?.payrollNote !== undefined || payrollNote ? { payrollNote } : {}) };
       }
       setError(null);
       if (await onSave(data, reason.trim(), name.trim())) onClose();
@@ -52,21 +60,24 @@ export default function EntryEditor({ year, kinds, employees, initial, title, bu
       <Field id="fc-entry-kind" label="单据类型"><select id="fc-entry-kind" value={kind} onChange={event => {
         const next = kinds.find(candidate => candidate === event.target.value); if (next) setKind(next);
       }}>{kinds.map(item => <option key={item} value={item}>{ENTRY_LABELS[item]}</option>)}</select></Field>
-      <Field id="fc-entry-period" label={isTemplate ? "模板归属月份（生成时按选择月份替换）" : "归属月份"}><Input id="fc-entry-period" type="month" required min={`${year}-01`} max={`${year}-12`} value={period} onChange={event => setPeriod(event.target.value)} /></Field>
-      <TextField id="fc-entry-amount" label={kind === "payroll" ? "公司工资成本（税前工资＋雇主成本）" : "金额（元）"} value={amount} onChange={setAmount} />
+      <Field id="fc-entry-period" label={isTemplate ? "模板归属月份（生成时按选择月份替换）" : "归属月份"}><Input id="fc-entry-period" type="month" required min={`${year}-01`} max={`${year}-12`} value={period} disabled={kind === "payroll" && linkedCommission} onChange={event => setPeriod(event.target.value)} /></Field>
+      <TextField id="fc-entry-amount" label={kind === "payroll" ? "公司工资成本（应发工资＋雇主费用＋报销）" : "金额（元）"} value={amount} onChange={setAmount} />
       <TextField id="fc-entry-source" label="唯一来源编号" value={sourceKey} maxLength={80} onChange={setSourceKey} />
       <TextField id="fc-entry-description" label="业务说明 / 费用分类" value={description} onChange={setDescription} />
       <TextField id="fc-entry-proof" label="凭证编号或归档位置" value={proof} onChange={setProof} />
       <TextField id="fc-entry-paid" label="实际公司收付款金额（元；未收付填0）" value={paidAmount} onChange={setPaidAmount} />
       <Field id="fc-entry-date" label="实际支付日期（可选）"><Input id="fc-entry-date" type="date" value={paidDate} onChange={event => setPaidDate(event.target.value)} /></Field>
       {kind === "payroll" && <>
-        <Field id="fc-entry-employee" label="工资归属员工"><select id="fc-entry-employee" required value={employee} onChange={event => setEmployee(event.target.value)}><option value="">选择真实员工</option>{employees.map(item => <option key={item.id} value={item.id}>{item.name} · {item.id} · {item.status}</option>)}</select></Field>
+        <Field id="fc-entry-employee" label="工资归属员工"><select id="fc-entry-employee" required value={employee} disabled={linkedCommission} onChange={event => setEmployee(event.target.value)}><option value="">选择真实员工</option>{employees.map(item => <option key={item.id} value={item.id}>{item.name} · {item.id} · {item.status}</option>)}</select></Field>
         <TextField id="fc-entry-gross" label="税前工资 gross（已含提成）" value={gross} onChange={setGross} />
-        <TextField id="fc-entry-commission" label="gross中的提成子项（不重复计成本或扣减）" value={commission} onChange={setCommission} />
+        <TextField id="fc-entry-commission" label="gross中的提成子项（不重复计成本或扣减）" value={commission} disabled={linkedCommission} onChange={value => { if (!linkedCommission) setCommission(value); }} />
         <TextField id="fc-entry-employer" label="雇主承担成本" value={employer} onChange={setEmployer} />
         <TextField id="fc-entry-tax" label="个人所得税" value={tax} onChange={setTax} />
         <TextField id="fc-entry-personal" label="个人社保等扣款" value={personal} onChange={setPersonal} />
-        <p className="fc-note fc-wide">个人净工资 = gross − 个人所得税 − 个人扣款；提成已经包含在gross，不再扣减。公司成本由服务端校验，不由页面自动核定。</p>
+        <TextField id="fc-entry-payroll-note" label="工资备注" required={false} maxLength={2000} value={payrollNote} onChange={setPayrollNote} />
+        {initial?.payrollOtherItems !== undefined && <p className="fc-note fc-wide">其他项目合计 {centsInput(payrollOtherTotal(initial.payrollOtherItems))} 元，其中报销 {centsInput(payrollReimbursement(initial.payrollOtherItems))} 元。更正保留原项目明细。</p>}
+        {linkedCommission && <p className="fc-note fc-wide">已关联订单提成 {initial?.payrollCommissionSources?.length ?? 0} 项；此处只读保留原来源。先保存更正草稿，再返回工资月表核对或应用新来源，提交复核前须重新验证。</p>}
+        <p className="fc-note fc-wide">个人净工资 = gross ＋ 报销 − 个人所得税 − 个人扣款；提成与奖金等工资性其他项目已包含在gross，不重复计入。公司成本由服务端校验，不由页面自动核定。</p>
       </>}
       {["asset", "deposit", "prepayment"].includes(kind) && <p className="fc-note fc-wide">资产购置、押金及预付款不直接冲减年度利润；折旧、摊销或实际费用应以有凭证的费用单据另行核实。</p>}
       {correction && <TextField id="fc-entry-reason" label="更正原因（生成独立版本，保留原单据）" value={reason} onChange={setReason} />}

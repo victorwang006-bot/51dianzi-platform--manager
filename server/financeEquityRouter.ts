@@ -5,6 +5,7 @@ import {
   financeEquityQuerySchema,
   financeEquityMutationSchema,
   financeEquityGrantSchema,
+  financePayrollSourcesInputSchema,
 } from "../shared/financeEquity";
 import {
   createFinanceEquityService,
@@ -51,6 +52,9 @@ export function createFinanceEquityRouter({
     workspace: procedure
       .input(financeEquityQuerySchema)
       .query(({ ctx, input }) => service.workspace(proof(ctx), input.year)),
+    payrollSources: procedure
+      .input(financePayrollSourcesInputSchema)
+      .query(({ ctx, input }) => service.payrollSources(proof(ctx), input)),
     mine: procedure
       .input(financeEquityQuerySchema)
       .query(({ ctx, input }) => service.mine(proof(ctx), input.year)),

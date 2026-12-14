@@ -1,6 +1,11 @@
-import { financeEntryInputSchema, type FinanceEmployee, type FinanceEntry, type FinanceEntryInput } from "@shared/financeEquity";
+import {
+  financeEntryInputSchema, financeMoneySchema, financePayrollOtherItemsSchema, financePayrollCommissionSourcesSchema,
+  payrollOtherTotal, payrollReimbursement, payrollTaxableOther,
+  type FinanceEmployee, type FinanceEntry, type FinanceEntryInput, type FinancePayrollOtherItem, type FinancePayrollCommissionSource,
+} from "@shared/financeEquity";
 import { centsInput, moneyInputToCents } from "./input";
 
+export { payrollOtherTotal, payrollReimbursement, payrollTaxableOther } from "@shared/financeEquity";
 export const PAYROLL_MAX_ROWS = 500;
 export const PAYROLL_MAX_BYTES = 2 * 1024 * 1024;
 export type PayrollMoneyField = "gross" | "commission" | "tax" | "personal" | "employer" | "paid";
@@ -8,6 +13,7 @@ export type PayrollRow = {
   key: string; id?: string; sourceKey: string; employeeId: string; period: string;
   gross: string; commission: string; tax: string; personal: string; employer: string; paid: string;
   paidDate: string; proof: string; description: string;
+  otherItems?: FinancePayrollOtherItem[]; note?: string; commissionSources?: FinancePayrollCommissionSource[];
 };
 export type PayrollSaveRow = { id?: string; data: FinanceEntryInput };
 export function payrollSourceKey(period: string, employeeId: number | string): string {
@@ -27,8 +33,24 @@ export function newPayrollRow(period: string, employeeId = ""): PayrollRow {
 export function entryPayrollRow(entry: FinanceEntry): PayrollRow {
   return { key: entry.id, id: entry.id, sourceKey: entry.data.sourceKey, employeeId: String(entry.data.beneficiaryId ?? ""), period: entry.data.period,
     gross: centsInput(entry.data.grossCents ?? 0), commission: centsInput(entry.data.commissionCents ?? 0), tax: centsInput(entry.data.taxCents ?? 0),
-    personal: centsInput(entry.data.personalDeductionsCents ?? 0), employer: centsInput(entry.data.employerCostCents ?? 0), paid: centsInput(entry.data.paidCents),
-    paidDate: entry.data.paidDate ?? "", proof: entry.data.proof, description: entry.data.description };
+    personal: centsInput(entry.data.personalDeductionsCents ?? 0), employer: centsInput(entry.data.employerCostCents ?? 0), paid: centsInput(entry.data.paidCents ?? 0),
+    paidDate: entry.data.paidDate ?? "", proof: entry.data.proof, description: entry.data.description,
+    ...(entry.data.payrollOtherItems !== undefined ? { otherItems: entry.data.payrollOtherItems.map(item => ({ ...item })) } : {}),
+    ...(entry.data.payrollNote !== undefined ? { note: entry.data.payrollNote } : {}),
+    ...(entry.data.payrollCommissionSources !== undefined ? { commissionSources: entry.data.payrollCommissionSources.map(source => ({ ...source })) } : {}) };
+}
+/** Only taxable other amounts enter gross; reimbursements are added to net and company cost separately. */
+export function applyPayrollOther(row: PayrollRow, items: readonly FinancePayrollOtherItem[]): PayrollRow {
+  const snapshot = financePayrollOtherItemsSchema.parse(items);
+  const gross = row.gross === "" ? "" : centsInput(financeMoneySchema.parse(moneyInputToCents(row.gross) - payrollTaxableOther(row.otherItems) + payrollTaxableOther(snapshot)));
+  return { ...row, gross, otherItems: snapshot };
+}
+/** Snapshot only; policy calculation belongs to the ledger, never to the payroll editor. */
+export function applyPayrollCommission(row: PayrollRow, sources: readonly FinancePayrollCommissionSource[]): PayrollRow {
+  const snapshot = financePayrollCommissionSourcesSchema.parse(sources);
+  const commission = financeMoneySchema.parse(snapshot.reduce((sum, source) => sum + source.amountCents, 0));
+  const gross = row.gross === "" ? "" : centsInput(financeMoneySchema.parse(moneyInputToCents(row.gross) - moneyInputToCents(row.commission) + commission));
+  return { ...row, gross, commission: centsInput(commission), commissionSources: snapshot };
 }
 export function payrollRowData(row: PayrollRow, employees: readonly FinanceEmployee[]): FinanceEntryInput {
   const employee = employees.find(item => String(item.id) === row.employeeId);
@@ -37,16 +59,24 @@ export function payrollRowData(row: PayrollRow, employees: readonly FinanceEmplo
   const value = (field: PayrollMoneyField) => moneyInputToCents(row[field]);
   const grossCents = value("gross"); const employerCostCents = value("employer");
   const data: FinanceEntryInput = { kind: "payroll", period: row.period, beneficiaryId: employee.id, grossCents, employerCostCents,
-    amountCents: grossCents + employerCostCents, commissionCents: value("commission"), taxCents: value("tax"), personalDeductionsCents: value("personal"),
+    amountCents: grossCents + employerCostCents + payrollReimbursement(row.otherItems), commissionCents: value("commission"), taxCents: value("tax"), personalDeductionsCents: value("personal"),
     paidCents: value("paid"), ...(row.paidDate ? { paidDate: row.paidDate } : {}),
-    sourceKey: row.sourceKey || payrollSourceKey(row.period, employee.id), description: row.description.trim(), proof: row.proof.trim() };
+    sourceKey: row.sourceKey || payrollSourceKey(row.period, employee.id), description: row.description.trim(), proof: row.proof.trim(),
+    ...(row.otherItems !== undefined ? { payrollOtherItems: row.otherItems } : {}),
+    ...(row.note !== undefined ? { payrollNote: row.note } : {}),
+    ...(row.commissionSources !== undefined ? { payrollCommissionSources: row.commissionSources } : {}) };
   const parsed = financeEntryInputSchema.safeParse(data);
   if (!parsed.success) throw new Error(`${employee.name}：${parsed.error.issues.map(issue => issue.message).join("；")}`);
   return parsed.data;
 }
-export function payrollNet(data: FinanceEntryInput): number { return (data.grossCents ?? 0) - (data.taxCents ?? 0) - (data.personalDeductionsCents ?? 0); }
+export function payrollNet(data: FinanceEntryInput): number { return (data.grossCents ?? 0) + payrollReimbursement(data.payrollOtherItems) - (data.taxCents ?? 0) - (data.personalDeductionsCents ?? 0); }
 export function rowNet(row: PayrollRow): number | null {
-  try { if (!row.gross) return null; return moneyInputToCents(row.gross) - moneyInputToCents(row.tax) - moneyInputToCents(row.personal); } catch { return null; }
+  try {
+    if (!row.gross) return null;
+    const gross = moneyInputToCents(row.gross); const deductions = moneyInputToCents(row.tax) + moneyInputToCents(row.personal);
+    if (deductions > gross) return null;
+    return gross + payrollReimbursement(row.otherItems) - deductions;
+  } catch { return null; }
 }
 /** Rectangular numeric paste starting at a main-table cell; all-or-nothing local edits. */
 export function payrollPasteMoney(text: string, rows: readonly PayrollRow[], startKey: string, field: PayrollMoneyField, employees: readonly FinanceEmployee[]): PayrollRow[] {
@@ -58,12 +88,14 @@ export function payrollPasteMoney(text: string, rows: readonly PayrollRow[], sta
   if (matrix.length > PAYROLL_MAX_ROWS || start + matrix.length > rows.length) throw new Error("粘贴超出已有员工行，请先新增员工行或带员工姓名导入");
   return matrix.map((cells, index) => {
     if (cells.length > 5 - column) throw new Error("金额粘贴超出主表列范围");
-    const row = { ...rows[start + index] };
+    const original = rows[start + index]; const row = { ...original };
     for (let offset = 0; offset < cells.length && column + offset < columns.length; offset++) {
-      row[columns[column + offset]] = centsInput(moneyInputToCents(cells[offset]));
+      const target = columns[column + offset]; const amount = moneyInputToCents(cells[offset]);
+      if (target === "commission" && original.commissionSources !== undefined && amount !== moneyInputToCents(original.commission)) throw new Error("关联提成由来源只读计算，不能通过粘贴覆盖");
+      row[target] = centsInput(amount);
     }
     const data = payrollRowData(row, employees);
-    if (cells.length === 5 - column && moneyInputToCents(cells[cells.length - 1]) !== payrollNet(data)) throw new Error("粘贴实发工资与应发减个税和个人扣款不一致");
+    if (cells.length === 5 - column && moneyInputToCents(cells[cells.length - 1]) !== payrollNet(data)) throw new Error("粘贴实发工资与应发加报销减个税和个人扣款不一致");
     return row;
   });
 }
@@ -78,7 +110,12 @@ export function payrollSaveRows(rows: readonly PayrollRow[], entries: readonly F
     if (row.id && ids.has(row.id)) throw new Error("不能重复保存同一工资记录");
     if (row.id) ids.add(row.id);
     if (original && (row.sourceKey !== original.data.sourceKey || row.period !== original.data.period || row.employeeId !== String(original.data.beneficiaryId))) throw new Error("已有草稿的员工、月份和来源不能更换");
-    const data = payrollRowData(row, employees); const pair = `${data.period}:${data.beneficiaryId}`;
+    // Old import/correction callers may omit the extension. Omission never silently erases snapshots.
+    const preserved = original ? { ...row,
+      otherItems: row.otherItems ?? original.data.payrollOtherItems,
+      note: row.note ?? original.data.payrollNote,
+      commissionSources: row.commissionSources ?? original.data.payrollCommissionSources } : row;
+    const data = payrollRowData(preserved, employees); const pair = `${data.period}:${data.beneficiaryId}`;
     if (!original && (pairs.has(pair) || active.some(entry => entry.data.period === data.period && entry.data.beneficiaryId === data.beneficiaryId))) throw new Error(`${data.period}同一员工不能重复录入工资`);
     pairs.add(pair); return { ...(row.id ? { id: row.id } : {}), data };
   });
@@ -93,7 +130,7 @@ export function copyPreviousPayroll(entries: readonly FinanceEntry[], year: numb
   if (new Set(candidates.map(entry => entry.data.beneficiaryId)).size !== candidates.length) throw new Error("上月同员工存在多条活动工资，请核对后手工录入");
   return candidates.map(entry => {
     const row = newPayrollRow(period, String(entry.data.beneficiaryId));
-    row.gross = centsInput((entry.data.grossCents ?? 0) - (entry.data.commissionCents ?? 0));
+    row.gross = centsInput((entry.data.grossCents ?? 0) - (entry.data.commissionCents ?? 0) - payrollTaxableOther(entry.data.payrollOtherItems));
     return row;
   });
 }
@@ -104,7 +141,8 @@ export function payrollTotals(data: readonly FinanceEntryInput[]) {
     return Number(total);
   };
   return { count: new Set(data.map(row => row.beneficiaryId)).size, gross: sum(row => row.grossCents ?? 0), commission: sum(row => row.commissionCents ?? 0),
-    tax: sum(row => row.taxCents ?? 0), personal: sum(row => row.personalDeductionsCents ?? 0), net: sum(payrollNet), cost: sum(row => row.amountCents), paid: sum(row => row.paidCents) };
+    other: sum(row => payrollOtherTotal(row.payrollOtherItems)), reimbursement: sum(row => payrollReimbursement(row.payrollOtherItems)),
+    tax: sum(row => row.taxCents ?? 0), personal: sum(row => row.personalDeductionsCents ?? 0), net: sum(payrollNet), cost: sum(row => row.amountCents), paid: sum(row => row.paidCents ?? 0) };
 }
 export function payrollAnnual(entries: readonly FinanceEntry[], year: number) {
   const active = activePayroll(entries, year);

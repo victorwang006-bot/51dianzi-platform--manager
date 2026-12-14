@@ -1,0 +1,152 @@
+{
+  "scope": "official-payroll-linked-other-notes-20261214",
+  "site": "https://admin.51dianzi.com/operations/finance",
+  "deployedAt": "2026-12-14T09:31:55Z",
+  "officialSiteNotDemo": true,
+  "deploymentResult": "PAYROLL_LINKED_DEPLOY_SUCCESS",
+  "runtimeName": "finance-equity-payroll-linked-20261214-68aa2a94138f7c56d814f626.mjs",
+  "asset": {
+    "oldUrl": "/assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/OperationsFinance-expense-cleanup-20261214-2b0c59246769db7813605e18.js",
+    "url": "/assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/OperationsFinance-payroll-linked-20261214-fd23cf7a21f5a8a94ad4d8f5.js",
+    "relative": "assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/OperationsFinance-payroll-linked-20261214-fd23cf7a21f5a8a94ad4d8f5.js",
+    "oldSha256": "2b0c59246769db7813605e18c5791d5608421869e2f97c441a38567a6298a8ca",
+    "sha256": "fd23cf7a21f5a8a94ad4d8f51b83b043b2bb7b3c030bdd16a16a9a21958a3f10"
+  },
+  "baseline": {
+    "htmlSha256": "dc1562e17e6dff478dcf21fb8ebe3d78bb3ca5ce7d06f7a70a6ecde682760511",
+    "adminSha256": "254bf314a301dc19c027244e201bceded4873b6b78e6b46ec377d9b7eb19acfa",
+    "financeRuntimeSha256": "42d8f6a9ce40adc62b506e921b102ca8d1d9f6632c7a71e3ee75be23afb4bc14"
+  },
+  "deployed": {
+    "htmlSha256": "2d1e4d5a8c052197c25361d1152888161afca97c53299be1cd3f3dd3da481702",
+    "adminSha256": "8bacc6d895ce2ec552941c9b47e1ade5a2e110ff157a291829ea2122740f442d",
+    "runtimeSha256": "68aa2a94138f7c56d814f62653c3572b920270fd3e9a8b6b79dd22aa3ebac18e"
+  },
+  "checks": {
+    "typecheckErrors": 0,
+    "testFiles": 12,
+    "testsPassed": 230,
+    "nativeImportsPreserved": 14,
+    "nativeBindingCheck": "TypeScript full-native lexical symbol resolver; all inserted reference identifiers checked",
+    "unboundIdentifiers": [],
+    "differentialInverseProofs": {
+      "finance": {
+        "exactInverse": true,
+        "allOutsideSlotsByteIdentical": true,
+        "beforeSha256": "2b0c59246769db7813605e18c5791d5608421869e2f97c441a38567a6298a8ca",
+        "afterSha256": "fd23cf7a21f5a8a94ad4d8f51b83b043b2bb7b3c030bdd16a16a9a21958a3f10",
+        "patches": [
+          {
+            "label": "Existing finance getter only: original native React/TRPC bridge preserved",
+            "start": 1618,
+            "end": 128230,
+            "oldSha256": "cf71cc6a8cbc0d7dc4130af1fc5606684105efb1121c289652923170c29494a9",
+            "newSha256": "9df3c87659aed799d0d25629054cf2bca80e3cdce0d51e9d1545d3e37012a29d"
+          }
+        ]
+      },
+      "api": {
+        "exactInverse": true,
+        "allOutsideSlotsByteIdentical": true,
+        "beforeSha256": "254bf314a301dc19c027244e201bceded4873b6b78e6b46ec377d9b7eb19acfa",
+        "afterSha256": "8bacc6d895ce2ec552941c9b47e1ade5a2e110ff157a291829ea2122740f442d",
+        "patches": [
+          {
+            "label": "Only existing finance runtime path",
+            "start": 75,
+            "end": 147,
+            "oldSha256": "f4c883c3f97522674ecc22d05bc5bcb49f7484483501da327f3db6d4a980ac2a",
+            "newSha256": "bbbc6be9f4d3830adeb4d2b2a8f76acc6a0d9ff0acd53cb7d6009af225e8507d"
+          }
+        ]
+      }
+    },
+    "candidateAndLiveReadIdentical": true,
+    "publicAssetHashesMatched": true,
+    "otherProcessPidsAndFilesUnchanged": true,
+    "reloadedOnlyAdminProcessIds": [
+      191,
+      192
+    ],
+    "publicPayrollSourceUnauthenticatedHttp": 401,
+    "noDatabaseMigration": true,
+    "noBusinessDataWrites": true,
+    "noPayrollConfirmedOrPaid": true
+  },
+  "readOnlyProof": {
+    "year": 2026,
+    "revision": 0,
+    "payrollRows": 0,
+    "employees": 10,
+    "businessOrders": 7,
+    "businessDetailsRead": true,
+    "notificationRead": true,
+    "platformOrders": 20,
+    "inboundDocuments": 13,
+    "procurementBuyerOptions": 5,
+    "financialStateSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "financialAudit": {
+      "n": 0,
+      "lastId": "0"
+    }
+  },
+  "sourceReadSummary": {
+    "employeesChecked": 10,
+    "availableEmployees": 5,
+    "readySources": 0,
+    "pendingReasons": {
+      "bank_cash_collection_pending": 1,
+      "procurement_policy_pending": 2,
+      "audit_mismatch": 1
+    }
+  },
+  "uiBrowserProof": {
+    "isolatedDataOnly": true,
+    "grossCents": 12000,
+    "commissionIncludedCents": 1234,
+    "reimbursementCents": 888,
+    "taxableExtraCents": 2000,
+    "companyCostCents": 12888,
+    "notesAndSourcesSaved": true,
+    "arbitraryRosterAndRemovePreserved": true,
+    "controlsHeightPx": 28,
+    "statFontPx": 16,
+    "cardPadding": "10px 12px",
+    "cardShadow": "none",
+    "noPageHorizontalOverflow": true
+  },
+  "rollback": {
+    "path": "/opt/ops/payroll-linked-20261214-HEtLx/rollback.sh",
+    "executableVerified": true,
+    "guard": "Refuse old strict JSON runtime once new payroll details have been saved; preserve data and forward-fix instead"
+  },
+  "sourceHashes": {
+    "client/src/components/admin/adminWorkspaceNavigationModel.ts": "e4ebf479832ae2583e03d76a06cd22f3903d44e48ac3ff2ca428550cb119cdbc",
+    "client/src/pages/OperationsFinance.tsx": "d3acdb71bba4ea61edab196f5e60a92ede34253c618e15851dda8c680db7c92e",
+    "client/src/finance/finance.css": "a3ee22a980715ef12c629d6fe6299152885a6728ba2a544d8c8fc94a2fd2b2ec",
+    "client/src/finance/TemplatesPanel.tsx": "1e66813ca24d7d82479c84c7afa8df031cf8d4df77adfe13c56573bfd1daa073",
+    "client/src/finance/EquityPanel.tsx": "1bd045041c6ece46256fc3e979f6048914f59ab1f6fe2c180ebd30379eb77e97",
+    "client/src/finance/input.ts": "cca87d0ed80316bd5dbf4ade7d89e95ae04a9a0fff936a411f6bd340fa9b502e",
+    "client/src/finance/EntriesPanel.tsx": "9e3e432e3d88f76e4e42789898d3517070e62eaba701f036609cb71be2e7c354",
+    "client/src/finance/OverviewPanel.tsx": "182822590aacce1aecce65eb9ea4f2cf31f599c20dc1e0be536086b61fa227b5",
+    "client/src/finance/query.ts": "8e9d8bd8c1e97806d2653bbaf985d62376be589445d90bc2b307dfb7add72396",
+    "client/src/pages/profileModel.ts": "4b6b9e7755e36264b4ba39aac054aa93703166cfd7ceac34ab724746455abc76",
+    "client/src/finance/PayrollPanel.tsx": "c94d497b13607a19576b893a63b5b857abf50575193be0d9ee34ef0d2277592f",
+    "client/src/finance/EntryEditor.tsx": "72797613d6a1a0e06dd7650ce999390c0b8c2023d84272b36588fe1bdabc737d",
+    "client/src/finance/ui.tsx": "4b17efc9529a61bccaeb4ef1df11f52b5e5532f5d10131398550f2a2be304f18",
+    "client/src/finance/PerformanceEditor.tsx": "81714b46387fa915d526441c33021ae3cf1f2060f4c380a49179e51b688f45d8",
+    "client/src/finance/PaymentEditor.tsx": "1be498d59710163dab3573c22ceaeedb1b1af362659101230e32c4ef703a1c50",
+    "client/src/finance/csv.ts": "73e683cc6a089a41bcceebbd3c53ef74a3d71147c30df5babb51ee7dca99fe8a",
+    "client/src/finance/payroll.ts": "d3efacd9cfa8b97538e606ceca0571c2ae0f80ef6c56a1e105e6adf333c5d29f",
+    "client/src/finance/payrollExcel.ts": "72bebba96418b77a4a5287d7c399873bd0cea93a6ee8ca780827b993d4a57446",
+    "client/src/finance/PayrollOtherEditor.tsx": "8af782d611a16e82181b5b77387130411af7c17551602b05909840962848f8bd",
+    "client/src/finance/PayrollCommissionDialog.tsx": "7fa4d2d0bf4b524b652189e8a731ab20f87e8a434d635533226e375afa095f53",
+    "shared/financeEquity.ts": "957b6c55e66f4e40b6159333b445cfa34d01a81fe5e5288f5bb53c93b1ebf29b",
+    "drizzle/financeEquitySchema.ts": "df02aad81eb368205411f00bfe56895d53a3d7a3194f635d0177e880f47a2ff0",
+    "server/financeEquityAutoSync.ts": "da9be7a529aa628b7996e764a7ea051eb05a53c159770b6c299f2fd3dd4e9258",
+    "server/financePayrollCalculation.ts": "70cb6bb442cbcf98b58903b66ab0b383572a30ca5984bc99589933f43e8b3ec0",
+    "server/financePayrollSources.ts": "0cefde1db57096243784e9154f6e09fd2eb675f729d90f398b7bf442523198e1",
+    "server/financeEquityService.ts": "873b254215ad1f6c25c017793ffa06c147d11005f87b2d44a6595ba8d0adffbb",
+    "server/financeEquityRouter.ts": "c60d9cf4199036ca3c4c8fa77275dcdbb9697d5adbbdbb26436a5e8bf09525b1"
+  }
+}

@@ -656,3 +656,19 @@ html:has(.fc-finance) {
 .fc-finance.fc-payroll-import { width: min(1100px, calc(100vw - 32px)); max-width: 1100px; }
 .fc-finance.fc-payroll-import .fc-table-wrap { max-height: 360px; overflow-y: auto; }
 .fc-finance.fc-payroll-import th { position: sticky; top: 0; }
+
+/* Payroll additions stay within the existing white, compact finance sheet. */
+.fc-finance .fc-payroll-cell-link { color: #185fa5; border: 0; background: transparent; padding: 0; min-height: 20px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.fc-finance .fc-payroll-cell-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.fc-finance .fc-payroll-cell-link:disabled { opacity: .6; cursor: default; }
+.fc-finance .fc-payroll-source-state { font-size: 11px; line-height: 14px; white-space: nowrap; }
+.fc-finance .fc-payroll .fc-payroll-note { width: 160px; min-width: 120px; }
+.fc-finance .fc-payroll-note-cell { max-width: 220px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fc-finance.fc-payroll-other-dialog { width: min(850px, calc(100vw - 32px)); max-width: 850px; }
+.fc-finance.fc-payroll-source-dialog { width: min(1100px, calc(100vw - 32px)); max-width: 1100px; }
+.fc-finance.fc-payroll-other-dialog .fc-table-wrap, .fc-finance.fc-payroll-source-dialog .fc-table-wrap { max-height: 400px; overflow-y: auto; margin-bottom: 8px; }
+.fc-finance.fc-payroll-other-dialog td { padding: 6px 8px; }
+.fc-finance.fc-payroll-other-dialog td input { min-width: 100px; }
+.fc-finance.fc-payroll-other-dialog td:nth-child(3) input { min-width: 86px; width: 104px; text-align: right; }
+.fc-finance.fc-payroll-source-dialog td:last-child { min-width: 160px; white-space: normal; }
+.fc-finance .fc-payroll-dialog-actions { justify-content: flex-end; margin-top: 10px; }

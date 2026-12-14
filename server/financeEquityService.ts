@@ -14,6 +14,9 @@ import {
   financeYearSchema,
   financeEmployeeSchema,
   financeEquityActionSchema,
+  financePayrollSourcesInputSchema,
+  type FinancePayrollCommissionSource,
+  type FinancePayrollSources,
   type FinanceEquityMutation,
   type FinanceEquityGrantInput,
   type FinanceEquityAction,
@@ -40,6 +43,10 @@ import {
   loadLiveFinanceAutoLedger,
   mergeFinanceAutoLedger,
 } from "./financeEquityAutoSync";
+import {
+  loadFinancePayrollSources,
+  type FinancePayrollSourceInput,
+} from "./financePayrollSources";
 
 export type FinanceDatabase = MySql2Database<Record<string, unknown>>;
 export type FinanceDatabaseProvider = () =>
@@ -330,6 +337,7 @@ function validateEntryYear(
   employees: FinanceEmployee[]
 ): void {
   financeEntryInputSchema.parse(data);
+  assertPayrollCommissionTotals(data);
   if (Number(data.period.slice(0, 4)) !== year)
     fail("归属period须属于当前账套年度（paidDate独立）");
   if (data.beneficiaryId && !employees.some(e => e.id === data.beneficiaryId))
@@ -413,6 +421,48 @@ function assertPayrollEdit(entry: FinanceEntry, data: FinanceEntryInput): void {
     fail("工资更正草稿不得更换受益人");
   if (entry.data.sourceKey !== data.sourceKey)
     fail("工资编辑或更正不得更换来源标识", "CONFLICT");
+  for (const field of ["payrollOtherItems", "payrollNote", "payrollCommissionSources"] as const)
+    if (entry.data[field] !== undefined && data[field] === undefined)
+      fail("工资包含新明细，请刷新页面后再保存；清除明细或备注须显式提交空值", "CONFLICT");
+}
+/** Optional means optional: never materialise defaults into legacy JSON/request hashes. */
+export function assertPayrollCommissionTotals(data: FinanceEntryInput): void {
+  if (data.kind !== "payroll" || data.payrollCommissionSources === undefined) return;
+  const sources = data.payrollCommissionSources;
+  if (new Set(sources.map(s => s.key)).size !== sources.length)
+    fail("工资订单提成来源重复，整批已拒绝", "CONFLICT");
+  const total = sources.reduce((sum, s) => sum + BigInt(s.amountCents), 0n);
+  if (total !== BigInt(data.commissionCents ?? 0))
+    fail("工资提成必须等于所选订单来源合计，不能信任手工快照金额", "CONFLICT");
+}
+/** A pending correction reserves the union with its confirmed ancestors until
+ * approval. Same-lineage snapshots are one claim, not two independent claims. */
+export function financePayrollCommissionClaims(states: FinanceYearState[]): Map<string, string> {
+  const claimed = new Map<string, string>();
+  for (const state of states) {
+    const byId = new Map(state.entries.map(e => [e.id, e]));
+    for (const entry of state.entries) {
+      if (entry.supersededBy || entry.data.kind !== "payroll") continue;
+      let root = entry;
+      const seen = new Set<string>();
+      while (root.replacesId) {
+        if (seen.has(root.id)) fail("工资更正链循环", "INTERNAL_SERVER_ERROR");
+        seen.add(root.id);
+        root = byId.get(root.replacesId) ?? fail("工资更正链缺失", "INTERNAL_SERVER_ERROR");
+      }
+      const owner = `${state.year}:${root.id}`;
+      const sources = entry.data.payrollCommissionSources ?? [];
+      if (new Set(sources.map(s => s.key)).size !== sources.length)
+        fail("工资订单提成来源重复", "CONFLICT");
+      for (const source of sources) {
+        const existing = claimed.get(source.key);
+        if (existing !== undefined && existing !== owner)
+          fail("订单提成来源已被活动工资占用（含其他年度及待审核工资），整批已拒绝", "CONFLICT");
+        claimed.set(source.key, owner);
+      }
+    }
+  }
+  return claimed;
 }
 function checkAllEntriesReviewed(state: FinanceYearState): void {
   if (state.entries.some(e => e.workflow.status !== "confirmed"))
@@ -1090,6 +1140,7 @@ export function applyFinanceAction(
     (state.monthlyAdjustments?.length ?? 0) > 200
   )
     fail("年度完整单据/版本数量超过安全上限，整次操作未写入", "CONFLICT");
+  financePayrollCommissionClaims([state]);
   return validateFinanceYear(state);
 }
 export function calculateFinanceCash(
@@ -1201,14 +1252,18 @@ export function financeMine(
       .map(e => ({
         id: e.id,
         period: e.data.period,
-        grossCents: e.data.grossCents!,
-        commissionCents: e.data.commissionCents!,
-        taxCents: e.data.taxCents!,
-        personalDeductionsCents: e.data.personalDeductionsCents!,
+        grossCents: e.data.grossCents ?? 0,
+        commissionCents: e.data.commissionCents ?? 0,
+        taxCents: e.data.taxCents ?? 0,
+        personalDeductionsCents: e.data.personalDeductionsCents ?? 0,
         netCents: money(
-          BigInt(e.data.grossCents!) -
-            BigInt(e.data.taxCents!) -
-            BigInt(e.data.personalDeductionsCents!)
+          BigInt(e.data.grossCents ?? 0) -
+            BigInt(e.data.taxCents ?? 0) -
+            BigInt(e.data.personalDeductionsCents ?? 0) +
+            (e.data.payrollOtherItems ?? []).reduce(
+              (sum, item) => sum + (item.kind === "reimbursement" ? BigInt(item.amountCents) : 0n),
+              0n
+            )
         ),
         status: "confirmed" as const,
         ...(e.data.paidDate ? { paidDate: e.data.paidDate } : {}),
@@ -1421,6 +1476,84 @@ async function assertGlobalSources(
       fail("来源已存在于账套其他年度，整批拒绝", "CONFLICT");
   }
 }
+async function payrollClaimStates(tx: Tx, current?: FinanceYearState): Promise<FinanceYearState[]> {
+  const stored = await tx
+    .select({ year: financeEquityYears.year, data: financeEquityYears.data })
+    .from(financeEquityYears)
+    .where(and(eq(financeEquityYears.companyId, COMPANY), sql`${financeEquityYears.year} > 0`))
+    .orderBy(asc(financeEquityYears.year));
+  return stored.filter(row => row.year !== current?.year).map(row => validateFinanceYear(row.data))
+    .concat(current ? [current] : []);
+}
+function payrollEntriesForSourceValidation(
+  before: FinanceYearState,
+  after: FinanceYearState,
+  action: FinanceEquityAction
+): FinanceEntry[] {
+  const prior = new Set(before.entries.map(e => e.id));
+  const affected = new Set<string>();
+  if (action.type === "payroll.save") action.rows.forEach(row => { if (row.id) affected.add(row.id); });
+  else if (["entry.save", "entry.submit", "entry.approve"].includes(action.type) && "id" in action && action.id)
+    affected.add(action.id);
+  return after.entries.filter(e => e.data.kind === "payroll" && e.data.payrollCommissionSources !== undefined &&
+    (!prior.has(e.id) || affected.has(e.id)));
+}
+/** Called while the existing global finance row is locked. Business queries MUST
+ * use the pool-level executor, not tx: MySQL SERIALIZABLE SELECT would otherwise
+ * place shared locks on live business orders. The entire sales financial proof
+ * (payments, shipments, items, audits, current costs) is one external SELECT snapshot. */
+async function assertLatestPayrollSources(
+  tx: Tx,
+  sourceDb: FinanceDatabase | null,
+  before: FinanceYearState,
+  after: FinanceYearState,
+  action: FinanceEquityAction
+): Promise<void> {
+  const entries = payrollEntriesForSourceValidation(before, after, action);
+  if (!entries.length) return; // Original path for historical/manual payroll without sources.
+  financePayrollCommissionClaims(await payrollClaimStates(tx, after));
+  const snapshots = new Map<string, FinancePayrollSources>();
+  for (const entry of entries) {
+    const data = entry.data;
+    assertPayrollCommissionTotals(data);
+    // A stale confirmed snapshot must be copyable into an UNAPPROVED correction
+    // draft so the monthly editor can refresh it. This creates no new claim:
+    // cross-year/lineage checks already ran above, and the confirmed ancestor
+    // continues reserving its keys. Every later save/submit/approve revalidates.
+    if (action.type === "entry.correct" && entry.replacesId === action.id) {
+      const original = record(before.entries, action.id);
+      if (original.workflow.status === "confirmed" && canonicalFinanceJson({
+        sources: original.data.payrollCommissionSources,
+        commissionCents: original.data.commissionCents,
+      }) === canonicalFinanceJson({ sources: data.payrollCommissionSources, commissionCents: data.commissionCents }))
+        continue;
+    }
+    if (!data.payrollCommissionSources!.length) continue;
+    if (!sourceDb || typeof sourceDb.execute !== "function")
+      fail("提成来源不可用，工资未写入", "CONFLICT");
+    const cacheKey = `${data.beneficiaryId}:${data.period}`;
+    let current = snapshots.get(cacheKey);
+    if (!current) {
+      current = await loadFinancePayrollSources(sourceDb, { period: data.period, employeeId: data.beneficiaryId! });
+      snapshots.set(cacheKey, current);
+    }
+    if (current.status !== "available") fail("提成来源不可用，工资未写入", "CONFLICT");
+    const byKey = new Map(current.items.map(item => [item.key, item]));
+    for (const source of data.payrollCommissionSources!) {
+      const latest = byKey.get(source.key);
+      if (!latest || latest.amountCents === null || !latest.paid || !latest.shipped || !latest.ruleReady || !latest.policyVersion)
+        fail("所选提成来源不再满足员工归属、创建月份、实际足额到账/全量出货或历史财务证据条件，请刷新", "CONFLICT");
+      const trusted: FinancePayrollCommissionSource = {
+        key: latest.key, kind: latest.kind, enterpriseId: latest.enterpriseId,
+        orderId: latest.orderId, orderNo: latest.orderNo, amountCents: latest.amountCents,
+        policyVersion: latest.policyVersion,
+        ...(latest.financialAuditId !== undefined ? { financialAuditId: latest.financialAuditId } : {}),
+      };
+      if (canonicalFinanceJson(source) !== canonicalFinanceJson(trusted))
+        fail("订单提成快照已变化或金额/归属被修改，请刷新后重新核对", "CONFLICT");
+    }
+  }
+}
 function assertAuditSize(
   before: unknown,
   after: unknown,
@@ -1573,6 +1706,25 @@ export function createFinanceEquityService(database: FinanceDatabaseProvider) {
       const auto = await loadLiveFinanceAutoLedger(await database(), year);
       return mergeFinanceAutoLedger(base, auto);
     },
+    async payrollSources(
+      proof: FinanceActorSession,
+      raw: FinancePayrollSourceInput
+    ): Promise<FinancePayrollSources> {
+      const input = financePayrollSourcesInputSchema.parse(raw);
+      const sourceDb = await database(); // Pool executor, never SERIALIZABLE tx.
+      return transact(async tx => {
+        await loadYear(tx, 0, false);
+        const actor = await lockActor(tx, proof);
+        const cap = await actorCapabilities(tx, actor);
+        if (!cap.canRead) fail("无公司财务读取权限", "FORBIDDEN");
+        const roster = await employees(tx);
+        if (!roster.some(employee => employee.id === input.employeeId))
+          fail("工资受益人不是存在的真实后台员工");
+        if (!sourceDb) fail("独立财务数据库不可用", "INTERNAL_SERVER_ERROR");
+        const claimed = financePayrollCommissionClaims(await payrollClaimStates(tx));
+        return loadFinancePayrollSources(sourceDb, input, new Set(claimed.keys()));
+      });
+    },
     async mine(
       proof: FinanceActorSession,
       year: number
@@ -1590,6 +1742,7 @@ export function createFinanceEquityService(database: FinanceDatabaseProvider) {
       raw: FinanceEquityMutation
     ): Promise<FinanceEquityWorkspace> {
       const input = financeEquityMutationSchema.parse(raw);
+      const sourceDb = await database(); // Independent non-locking business reads only.
       const base = await transact(async tx => {
         // Global row before actor/year locks gives cross-year requestId replay a single serial order.
         await loadYear(tx, 0, true);
@@ -1616,6 +1769,7 @@ export function createFinanceEquityService(database: FinanceDatabaseProvider) {
           capabilities: cap,
           employees: await employees(tx),
         });
+        await assertLatestPayrollSources(tx, sourceDb, before, after, input.action);
         const revision = row.revision + 1;
         const response = await workspaceWithCash(tx, after, revision);
         assertAuditSize(before, after, response);

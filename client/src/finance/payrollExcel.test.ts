@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
-import type { FinanceEntry, FinanceEmployee } from "@shared/financeEquity";
+import type { FinanceEntry, FinanceEmployee, FinancePayrollOtherItem, FinancePayrollCommissionSource } from "@shared/financeEquity";
 import { payrollAnnual, payrollRowData, payrollTotals, PAYROLL_MAX_BYTES } from "./payroll";
-import { PAYROLL_HEADERS, payrollExcelText, payrollImportedRows, payrollParseWorkbook, payrollPaste, payrollReadExcel, payrollTemplate, payrollWorkbook } from "./payrollExcel";
+import { PAYROLL_HEADERS, PAYROLL_OTHER_HEADERS, PAYROLL_SOURCE_HEADERS, payrollExcelText, payrollImportedRows, payrollParseWorkbook, payrollPaste, payrollReadExcel, payrollTemplate, payrollWorkbook } from "./payrollExcel";
 const employees: FinanceEmployee[] = [{ id: 1, name: "测试甲", status: "active" }, { id: 2, name: "测试乙", status: "active" }];
 function entries(): FinanceEntry[] {
   return Array.from({ length: 24 }, (_, index) => { const period = `2026-${String(Math.floor(index / 2) + 1).padStart(2, "0")}`; const gross = 100029 + index;
@@ -14,7 +14,8 @@ function buffer(book: XLSX.WorkBook): ArrayBuffer { return XLSX.write(book, { ty
 describe("payroll Excel safety and yearly roundtrip", () => {
   it("exports summary plus twelve real worksheets and round-trips exact cents and totals", () => {
     const records = entries(); const book = payrollWorkbook(records, employees, 2026);
-    expect(book.SheetNames).toEqual(["年度汇总", ...Array.from({ length: 12 }, (_, index) => `${String(index + 1).padStart(2, "0")}月`)]);
+    // The twelve original month sheets remain; the new audit detail sheets are appended.
+    expect(book.SheetNames).toEqual(["年度汇总", ...Array.from({ length: 12 }, (_, index) => `${String(index + 1).padStart(2, "0")}月`), "其他明细", "提成来源"]);
     const reloaded = XLSX.read(buffer(book), { type: "array", cellNF: true });
     const rows = payrollReadExcel(buffer(book), employees, 2026, "2026-12"); const data = rows.map(row => payrollRowData(row, employees));
     expect(data).toHaveLength(24); expect(payrollTotals(data)).toEqual(payrollTotals(records.map(entry => entry.data)));
@@ -30,7 +31,7 @@ describe("payroll Excel safety and yearly roundtrip", () => {
   });
   it("monthly export excludes historical superseded records", () => {
     const records = entries(); const old = { ...records[0], id: "old", supersededBy: records[0].id };
-    const book = payrollWorkbook([...records, old], employees, 2026, "01"); expect(book.SheetNames).toEqual(["01月"]);
+    const book = payrollWorkbook([...records, old], employees, 2026, "01"); expect(book.SheetNames).toEqual(["01月", "其他明细", "提成来源"]);
     expect(payrollReadExcel(buffer(book), employees, 2026, "2026-01")).toHaveLength(2);
   });
   it("template has Chinese headers and actual employees but no synthetic salary", () => {
@@ -100,5 +101,136 @@ describe("payroll Excel safety and yearly roundtrip", () => {
     expect(rows).toHaveLength(2); expect(payrollTotals(rows.map(row => payrollRowData(row, employees))).net).toBe(97029);
     for (const value of ["=SUM(1,2)", "+1", "-1", "@x", " \t=1"]) expect(payrollExcelText(value)).toBe(`'${value}`);
     expect(payrollExcelText("正常文本")).toBe("正常文本");
+  });
+});
+
+const extendedOther: FinancePayrollOtherItem[] = [
+  { id: "reimbursement-1", kind: "reimbursement", label: "差旅报销", amountCents: 12031, note: "@报销凭证" },
+  { id: "bonus-1", kind: "bonus", label: "项目奖金", amountCents: 1029, note: "奖金审批" },
+  { id: "extra-1", kind: "extra", label: "=额外工资项目", amountCents: 1, note: "+备注" },
+];
+const extendedSources: FinancePayrollCommissionSource[] = [
+  { key: "sales:9:11", kind: "sales", enterpriseId: 9, orderId: 11, orderNo: "=SO-11", amountCents: 4001, policyVersion: "sales-v1", financialAuditId: 15 },
+  { key: "procurement:10:12", kind: "procurement", enterpriseId: 10, orderId: 12, orderNo: "PO-12", amountCents: 5999, policyVersion: "@configured-v2" },
+];
+function extendedEntry(): FinanceEntry {
+  const original = entries()[2];
+  return { ...original, data: { ...original.data, amountCents: original.data.amountCents + 12031,
+    payrollOtherItems: extendedOther.map(item => ({ ...item })), payrollNote: "=工资备注\n第二行", payrollCommissionSources: extendedSources.map(source => ({ ...source })) } };
+}
+describe("payroll Excel other details and commission snapshots", () => {
+  it("round-trips exact cents, all detail kinds, notes and source snapshots through real XLSX bytes", () => {
+    const entry = extendedEntry(); const book = payrollWorkbook([entry], employees, 2026);
+    const [row] = payrollReadExcel(buffer(book), employees, 2026, "2026-02");
+    const { sourceKey, ...actual } = payrollRowData(row, employees); const { sourceKey: originalSource, ...expected } = entry.data;
+    expect(actual).toEqual(expected);
+    expect(row.otherItems).toEqual(extendedOther); expect(row.note).toBe(entry.data.payrollNote); expect(row.commissionSources).toEqual(extendedSources);
+    expect(payrollTotals([payrollRowData(row, employees)])).toEqual(payrollTotals([entry.data]));
+    const monthly = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets["02月"], { header: 1 });
+    expect(monthly[0].slice(15)).toEqual(["其他（元）", "报销（元）", "额外工资（元）", "备注", "提成来源"]);
+    expect(monthly[1].slice(15, 18)).toEqual([(12031 + 1029 + 1) / 100, 12031 / 100, (1029 + 1) / 100]);
+    const detail = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets["其他明细"], { header: 1 });
+    expect(detail[0]).toEqual([...PAYROLL_OTHER_HEADERS]); expect(detail.slice(1).map(cells => cells[4])).toEqual(["报销", "奖金", "额外工资"]);
+    expect(book.Sheets["其他明细"].H2).toMatchObject({ t: "s", v: "'@报销凭证" });
+    expect(book.Sheets["其他明细"].F4).toMatchObject({ t: "s", v: "'=额外工资项目" });
+    expect(book.Sheets["提成来源"].H2).toMatchObject({ t: "s", v: "'=SO-11" });
+    expect(book.Sheets["提成来源"].K2.v).toBe(15);
+    const reloaded = XLSX.read(buffer(book), { type: "array", cellNF: true });
+    expect(reloaded.Sheets["其他明细"].G2).toMatchObject({ t: "n", z: "0.00", v: 120.31 });
+    expect(reloaded.Sheets["提成来源"].I2).toMatchObject({ t: "n", z: "0.00", v: 40.01 });
+    const matched = payrollImportedRows([row], [entry], 2026)[0];
+    expect(payrollRowData(matched, employees)).toEqual(entry.data);
+  });
+  it("exports only selected-month details and excludes superseded source snapshots", () => {
+    const entry = extendedEntry(); const historical = { ...entry, id: "historical", supersededBy: entry.id };
+    const month = payrollWorkbook([entry, historical], employees, 2026, "02");
+    expect(XLSX.utils.sheet_to_json<unknown[]>(month.Sheets["其他明细"], { header: 1 })).toHaveLength(4);
+    expect(XLSX.utils.sheet_to_json<unknown[]>(month.Sheets["提成来源"], { header: 1 })).toHaveLength(3);
+    const empty = payrollWorkbook([entry], employees, 2026, "03");
+    expect(XLSX.utils.sheet_to_json<unknown[]>(empty.Sheets["其他明细"], { header: 1 })).toHaveLength(1);
+  });
+  it("preserves the legacy Chinese header layout and old headerless sequence for XLSX and paste", () => {
+    const legacy = workbook([[...PAYROLL_HEADERS.slice(0, 15)], ["2026-12", "测试甲", 1, 1000.29, 100, 10, 20, 970.29, 30, 1030.29, 0, "", "旧凭证", "旧说明", "草稿"]]);
+    const [old] = payrollReadExcel(buffer(legacy), employees, 2026, "2026-12");
+    expect(old).toMatchObject({ gross: "1000.29", commission: "100.00", employer: "30.00", proof: "旧凭证", description: "旧说明" });
+    expect(old.otherItems).toBeUndefined(); expect(old.note).toBeUndefined(); expect(old.commissionSources).toBeUndefined();
+    const noHeader = [["测试甲", 1000.29, 100, 10, 20, 970.29, "草稿"], ["测试乙", 0, 0, 0, 0, 0, "草稿"]];
+    const fromFile = payrollReadExcel(buffer(workbook(noHeader)), employees, 2026, "2026-12");
+    const fromPaste = payrollPaste(noHeader.map(cells => cells.join("\t")).join("\n"), employees, 2026, "2026-12");
+    expect(fromFile.map(row => payrollRowData(row, employees).grossCents)).toEqual([100029, 0]);
+    expect(fromFile.map(row => row.gross)).toEqual(fromPaste.map(row => row.gross));
+    expect(() => payrollPaste("测试甲\t100\t0\t0\t0\t100\t草稿\t备注", employees, 2026, "2026-12")).toThrow("2至7列");
+  });
+  it("accepts note/header extensions but explicitly refuses positive other summaries without type details", () => {
+    expect(payrollPaste("员工\t应发工资\t其他\t备注\n测试甲\t100\t0\t逐项核对", employees, 2026, "2026-12")[0]).toMatchObject({ otherItems: [], note: "逐项核对" });
+    for (const header of ["其他", "其他合计（元）", "报销", "额外工资"]) {
+      expect(() => payrollPaste(`员工\t应发工资\t${header}\t备注\n测试甲\t100\t10\t不能猜类型`, employees, 2026, "2026-12")).toThrow("其他明细");
+    }
+    const book = payrollWorkbook([extendedEntry()], employees, 2026, "02");
+    delete book.Sheets["其他明细"]; book.SheetNames = book.SheetNames.filter(name => name !== "其他明细");
+    expect(() => payrollReadExcel(buffer(book), employees, 2026, "2026-02")).toThrow("其他只有汇总");
+  });
+  it("does not silently discard snapshots or note when importing an old-format draft", () => {
+    const entry = extendedEntry();
+    const legacy = payrollPaste("测试甲\t1000.31\t100\t30\t10", employees, 2026, "2026-02");
+    const [matched] = payrollImportedRows(legacy, [entry], 2026);
+    expect(matched).toMatchObject({ otherItems: extendedOther, note: entry.data.payrollNote, commissionSources: extendedSources });
+    expect(payrollRowData(matched, employees)).toMatchObject({ payrollOtherItems: extendedOther, payrollCommissionSources: extendedSources });
+    expect(() => payrollImportedRows([{ ...legacy[0], commission: "101" }], [entry], 2026)).toThrow("来源只读");
+  });
+  it("preserves explicit empty linked mode instead of converting it into manual commission", () => {
+    const entry = extendedEntry(); entry.data = { ...entry.data, commissionCents: 0, payrollOtherItems: [], payrollCommissionSources: [], amountCents: entry.data.grossCents! + entry.data.employerCostCents! };
+    const [row] = payrollReadExcel(buffer(payrollWorkbook([entry], employees, 2026, "02")), employees, 2026, "2026-02");
+    expect(row.commissionSources).toEqual([]); expect(row.otherItems).toEqual([]);
+    expect(payrollRowData(row, employees).payrollCommissionSources).toEqual([]);
+  });
+  it("round-trips explicit empty notes but leaves absent legacy notes undefined", () => {
+    const entry = extendedEntry(); entry.data.payrollNote = "";
+    const [row] = payrollReadExcel(buffer(payrollWorkbook([entry], employees, 2026, "02")), employees, 2026, "2026-02");
+    expect(row.note).toBe(""); expect(payrollRowData(row, employees).payrollNote).toBe("");
+    const [legacy] = payrollReadExcel(buffer(payrollWorkbook([entries()[2]], employees, 2026, "02")), employees, 2026, "2026-02");
+    expect(legacy.note).toBeUndefined();
+    const [clearNote] = payrollPaste("员工\t应发工资\t其中提成\t备注\n测试甲\t1000.31\t100\t", employees, 2026, "2026-02");
+    expect(clearNote.note).toBe("");
+    expect(payrollImportedRows([clearNote], [extendedEntry()], 2026)[0].note).toBe("");
+  });
+  it("rejects mismatched aggregates, duplicate detail identities and duplicate linked source keys", () => {
+    const entry = extendedEntry();
+    const mismatch = payrollWorkbook([entry], employees, 2026, "02"); mismatch.Sheets["02月"].P2.v = 999;
+    expect(() => payrollParseWorkbook(mismatch, employees, 2026, "2026-02")).toThrow("其他明细计算不一致");
+    const wrongNet = payrollWorkbook([entry], employees, 2026, "02"); wrongNet.Sheets["02月"].H2.v = 1;
+    expect(() => payrollParseWorkbook(wrongNet, employees, 2026, "2026-02")).toThrow("计算不一致");
+    const duplicateOther = payrollWorkbook([entry], employees, 2026, "02"); duplicateOther.Sheets["其他明细"].D3.v = extendedOther[0].id;
+    expect(() => payrollParseWorkbook(duplicateOther, employees, 2026, "2026-02")).toThrow("编号不能重复");
+    const duplicateSource = payrollWorkbook([entry], employees, 2026, "02"); duplicateSource.Sheets["提成来源"].D3.v = extendedSources[0].key;
+    expect(() => payrollParseWorkbook(duplicateSource, employees, 2026, "2026-02")).toThrow("key不能重复");
+    const badCommission = payrollWorkbook([entry], employees, 2026, "02"); badCommission.Sheets["02月"].E2.v = 200;
+    expect(() => payrollParseWorkbook(badCommission, employees, 2026, "2026-02")).toThrow("关联来源合计");
+  });
+  it("rejects unknown item kinds, orphan details, formulas, decimals and excessive notes in detail sheets", () => {
+    const entry = extendedEntry();
+    const unknownKind = payrollWorkbook([entry], employees, 2026, "02"); unknownKind.Sheets["其他明细"].E2.v = "其他";
+    expect(() => payrollParseWorkbook(unknownKind, employees, 2026, "2026-02")).toThrow("类型须明确");
+    const orphan = payrollWorkbook([entry], employees, 2026, "02"); orphan.Sheets["其他明细"].A2.v = "2026-03"; orphan.Sheets["02月"].P2.v = (1029 + 1) / 100; orphan.Sheets["02月"].Q2.v = 0; delete orphan.Sheets["02月"].H2; delete orphan.Sheets["02月"].J2;
+    expect(() => payrollParseWorkbook(orphan, employees, 2026, "2026-02")).toThrow("没有对应");
+    const formula = payrollWorkbook([entry], employees, 2026, "02"); formula.Sheets["其他明细"].G2 = { t: "n", v: 10, f: "SUM(1,9)" };
+    expect(() => payrollReadExcel(buffer(formula), employees, 2026, "2026-02")).toThrow("含公式");
+    const sourceFormula = payrollWorkbook([entry], employees, 2026, "02"); sourceFormula.Sheets["提成来源"].I2 = { t: "n", v: 10, f: "SUM(1,9)" };
+    expect(() => payrollReadExcel(buffer(sourceFormula), employees, 2026, "2026-02")).toThrow("含公式");
+    const decimal = payrollWorkbook([entry], employees, 2026, "02"); decimal.Sheets["其他明细"].G2.v = 0.001;
+    expect(() => payrollParseWorkbook(decimal, employees, 2026, "2026-02")).toThrow("两位小数");
+    const tooLong = payrollWorkbook([entry], employees, 2026, "02"); tooLong.Sheets["其他明细"].H2.v = "a".repeat(2001);
+    expect(() => payrollParseWorkbook(tooLong, employees, 2026, "2026-02")).toThrow();
+  });
+  it("accepts one hundred other items exactly and rejects the hundred-and-first without truncation", () => {
+    const entry = extendedEntry();
+    entry.data = { ...entry.data, payrollOtherItems: Array.from({ length: 100 }, (_, i) => ({ id: `item-${i}`, kind: "extra", label: "额外工资", amountCents: 1, note: "" })), amountCents: entry.data.grossCents! + entry.data.employerCostCents! };
+    const book = payrollWorkbook([entry], employees, 2026, "02");
+    expect(payrollReadExcel(buffer(book), employees, 2026, "2026-02")[0].otherItems).toHaveLength(100);
+    const data = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets["其他明细"], { header: 1 });
+    data.push([...data[1].slice(0, 3), "item-100", ...data[1].slice(4)]);
+    book.Sheets["其他明细"] = XLSX.utils.aoa_to_sheet(data);
+    expect(() => payrollParseWorkbook(book, employees, 2026, "2026-02")).toThrow("最多100项");
+    expect(PAYROLL_SOURCE_HEADERS).toContain("政策版本");
   });
 });

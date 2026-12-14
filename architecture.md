@@ -32,6 +32,14 @@ platform原生customerUploadPrivateStorage.checkedZip对Deflate(method=8)使用0
 
 上传后端以实时front/dist/index.js为基线，只替换一个白名单表达式，其余字节经逆恢复证明不变。先以同一发布锁、SHA守卫、私有备份和原子替换上线，只滚动加载dianzi51，不重载admin；只读健康和业务验收通过后，再独立切换费用静态资源，第二步不重启任何进程。两个发布不并行，不全量构建覆盖其他热修复，不执行数据库迁移或业务写入。
 
+## 工资来源与新增明细
+
+PayrollPanel沿用原组件和fc-紧凑样式，只增加其他、备注列及来源/其他明细弹窗。真实员工列表、按月录入、原Excel、草稿保存、双人复核和更正版本保留，不接入独立orderdemo示例。新增字段作为现有finance_equity_years JSON中可选字段存储，不要求DDL或历史数据回填。
+
+gross继续包含commission及工资性其他；net=gross+报销-tax-personal；公司成本为gross+employer+报销。可选新字段不设解析默认值，保留旧请求哈希和旧JSON语义。来源服务复用真实数据库注入与原admin会话及财务cap检查，不复制认证、DB或tRPC Provider；仅对白名单公司和真实staff binding读取订单。来源明细在原全局锁事务内核对资格、金额和跨年去重，保存可审计快照，已确认记录保持冻结。
+
+工资上线以当前实时财务资源及finance独立后端模块为基线，原生共享实例桥接重编受影响财务组件，仅更换财务资源和后端finance模块import。其他生产JS、前台服务、nginx、进程配置、历史工资不变。后端兼容先行，候选只读验证后滚动加载admin，再切换前端；失败使用私有备份和基线哈希保护回滚。
+
 ## 发布策略
 
 以2026-12-14采购付款入口上线后的实时HTML/工作台、实际主资源和front/admin API文件作为哈希基线。前端仅替换订单、客户选择、提示相关实际块，原生React、tRPC、QueryClient和通知注册保持同一个实例；其余字节通过逆恢复及未变分段证明保留。克隆新资源importmap scope并校验每条依赖解析。

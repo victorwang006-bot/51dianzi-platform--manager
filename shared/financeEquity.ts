@@ -26,6 +26,66 @@ const date = z
     return !Number.isNaN(d.valueOf()) && d.toISOString().slice(0, 10) === v;
   }, "无效日期");
 const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+export const financePayrollOtherItemSchema = z.object({
+  id,
+  kind: z.enum(["reimbursement", "bonus", "extra"]),
+  label: z.string().trim().min(1).max(2000),
+  amountCents: financeMoneySchema,
+  note: z.string().max(2000),
+}).strict();
+export type FinancePayrollOtherItem = z.infer<typeof financePayrollOtherItemSchema>;
+export const financePayrollOtherItemsSchema = z.array(financePayrollOtherItemSchema).max(100).refine(
+  items => new Set(items.map(item => item.id)).size === items.length,
+  "其他明细编号不能重复"
+);
+export const financePayrollCommissionSourceSchema = z.object({
+  key: z.string().min(1).max(200),
+  kind: z.enum(["sales", "procurement"]),
+  enterpriseId: employeeId,
+  orderId: employeeId,
+  orderNo: z.string().min(1).max(128),
+  amountCents: financeMoneySchema,
+  policyVersion: z.string().min(1).max(128),
+  financialAuditId: employeeId.optional(),
+}).strict();
+export type FinancePayrollCommissionSource = z.infer<typeof financePayrollCommissionSourceSchema>;
+export const financePayrollCommissionSourcesSchema = z.array(financePayrollCommissionSourceSchema).max(5000).refine(
+  items => new Set(items.map(item => item.key)).size === items.length,
+  "提成来源key不能重复"
+);
+export interface FinancePayrollSourceItem extends Omit<FinancePayrollCommissionSource, "amountCents" | "policyVersion"> {
+  amountCents: number | null;
+  policyVersion: string | null;
+  party: string;
+  paid: boolean;
+  shipped: boolean;
+  ruleReady: boolean;
+  reason: string;
+  claimed?: boolean;
+}
+export interface FinancePayrollSources {
+  status: "available" | "unavailable";
+  period: string;
+  employeeId: number;
+  items: FinancePayrollSourceItem[];
+  totalCents: number;
+  reason?: string;
+}
+export const financePayrollSourcesInputSchema = z.object({ period, employeeId }).strict();
+export type FinancePayrollSourcesInput = z.infer<typeof financePayrollSourcesInputSchema>;
+/** 整数分求和；不把报销混入应税工资。旧单据没有明细时按零处理。 */
+function payrollOtherSum(items: readonly FinancePayrollOtherItem[], include: (item: FinancePayrollOtherItem) => boolean): number {
+  let total = 0n;
+  for (const item of items) {
+    if (!Number.isSafeInteger(item.amountCents) || item.amountCents < 0 || item.amountCents > MONEY_LIMIT) throw new Error("其他明细金额须为限额内的非负整数分");
+    if (include(item)) total += BigInt(item.amountCents);
+  }
+  if (total > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("其他金额合计超出安全范围");
+  return Number(total);
+}
+export function payrollOtherTotal(items: readonly FinancePayrollOtherItem[] = []): number { return payrollOtherSum(items, () => true); }
+export function payrollReimbursement(items: readonly FinancePayrollOtherItem[] = []): number { return payrollOtherSum(items, item => item.kind === "reimbursement"); }
+export function payrollTaxableOther(items: readonly FinancePayrollOtherItem[] = []): number { return payrollOtherSum(items, item => item.kind !== "reimbursement"); }
 export const financeEntryKindSchema = z.enum([
   "income",
   "salesCost",
@@ -56,6 +116,10 @@ export const financeEntryInputSchema = z
     employerCostCents: financeMoneySchema.optional(),
     taxCents: financeMoneySchema.optional(),
     personalDeductionsCents: financeMoneySchema.optional(),
+    // 必须保持optional，不默认补空数组/字符串，避免改变历史JSON与请求哈希。
+    payrollOtherItems: financePayrollOtherItemsSchema.optional(),
+    payrollNote: z.string().max(2000).optional(),
+    payrollCommissionSources: financePayrollCommissionSourcesSchema.optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -74,35 +138,41 @@ export const financeEntryInputSchema = z
     if (v.kind !== "payroll") {
       if (
         v.beneficiaryId !== undefined ||
-        payrollFields.some(x => x !== undefined)
+        payrollFields.some(x => x !== undefined) ||
+        v.payrollOtherItems !== undefined || v.payrollNote !== undefined || v.payrollCommissionSources !== undefined
       )
         ctx.addIssue({ code: "custom", message: "非工资单不得携带工资字段" });
       return;
     }
-    if (!v.beneficiaryId || payrollFields.some(x => x === undefined)) {
+    if (!v.beneficiaryId) {
       ctx.addIssue({
         code: "custom",
-        message:
-          "工资须包含真实员工、gross、commission、employerCost、tax、personalDeductions",
+        message: "工资须包含真实员工",
       });
       return;
     }
+    const gross = BigInt(v.grossCents ?? 0);
+    const commission = BigInt(v.commissionCents ?? 0);
+    const reimbursement = (v.payrollOtherItems ?? []).filter(item => item.kind === "reimbursement").reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
+    const taxableOther = (v.payrollOtherItems ?? []).filter(item => item.kind !== "reimbursement").reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
     if (
       BigInt(v.amountCents) !==
-      BigInt(v.grossCents!) + BigInt(v.employerCostCents!)
+      gross + BigInt(v.employerCostCents ?? 0) + reimbursement
     )
       ctx.addIssue({
         code: "custom",
-        message: "工资公司成本=税前工资+雇主成本",
+        message: "工资公司成本=税前工资+雇主成本+报销",
       });
-    if (v.commissionCents! > v.grossCents!)
+    if (commission + taxableOther > gross)
       ctx.addIssue({
         code: "custom",
-        message: "提成为gross子项，不得重复计入",
+        message: "提成及非报销其他为gross子项，不得重复计入或超过应发工资",
       });
+    if (v.payrollCommissionSources !== undefined && v.payrollCommissionSources.reduce((sum, item) => sum + BigInt(item.amountCents), 0n) !== commission)
+      ctx.addIssue({ code: "custom", message: "关联来源合计必须等于提成，不能手工覆盖" });
     if (
-      BigInt(v.taxCents!) + BigInt(v.personalDeductionsCents!) >
-      BigInt(v.grossCents!)
+      BigInt(v.taxCents ?? 0) + BigInt(v.personalDeductionsCents ?? 0) >
+      gross
     )
       ctx.addIssue({ code: "custom", message: "个人净工资不得为负" });
   });
@@ -651,6 +721,7 @@ export type FinanceEquityRpcContract = {
   meta: { input: undefined; output: FinanceEquityMeta };
   workspace: { input: { year: number }; output: FinanceEquityWorkspace };
   mine: { input: { year: number }; output: FinanceEquityMine };
+  payrollSources?: { input: FinancePayrollSourcesInput; output: FinancePayrollSources };
   mutate: { input: FinanceEquityMutation; output: FinanceEquityWorkspace };
   grant: {
     input: FinanceEquityGrantInput;

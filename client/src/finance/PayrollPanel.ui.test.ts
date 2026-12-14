@@ -4,7 +4,9 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import * as XLSX from "xlsx";
-import type { FinanceEntry, FinanceEquityWorkspace, FinanceProfit } from "@shared/financeEquity";
+import type { FinanceEntry, FinanceEquityWorkspace, FinancePayrollCommissionSource, FinancePayrollSources, FinanceProfit } from "@shared/financeEquity";
+const sourceRpc = vi.hoisted(() => ({ query: vi.fn() }));
+vi.mock("@/lib/trpc", () => ({ trpc: { useUtils: () => ({ client: { financeEquity: { payrollSources: { query: sourceRpc.query } } } }) } }));
 import PayrollPanel from "./PayrollPanel";
 import type { FinancePanelProps } from "./ui";
 const zero: FinanceProfit = { income: 0, salesCost: 0, payroll: 0, expense: 0, incomeTax: 0, otherIncome: 0, otherExpense: 0, profitShare: 0, netProfitCents: 0, distributionBaseCents: 0, poolCents: 0 };
@@ -31,6 +33,7 @@ async function file(buffer: Promise<ArrayBuffer>, name = "test.xlsx", size = 100
 function excelBuffer() { const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["员工", "应发工资"], ["测试甲", 100]]), "工资表"); return XLSX.write(book, { type: "array", bookType: "xlsx" }) as ArrayBuffer; }
 beforeEach(() => {
   Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true });
+  sourceRpc.query.mockReset().mockImplementation(async (input: { period: string; employeeId: number }) => ({ status: "unavailable", ...input, items: [], totalCents: 0, reason: "测试接口暂不可用" }));
   props = { workspace: workspace(), meta: { companyId: "51dianzi-platform", companyName: "测试账套", actorId: 1, canRead: true, canWrite: true, canReview: true, isSuper: false, employees: [{ id: 1, name: "测试甲", status: "active" }, { id: 2, name: "测试乙", status: "active" }, { id: 3, name: "测试丙", status: "active" }] }, send: vi.fn().mockResolvedValue(true), busy: false, onReturn: vi.fn() };
   host = document.createElement("div"); document.body.append(host); root = createRoot(host); vi.spyOn(window, "confirm").mockReturnValue(true);
 });
@@ -104,7 +107,8 @@ describe("PayrollPanel behavior", () => {
   });
   it("allows native Tab navigation through row inputs in payroll order", async () => {
     await render(); await month("12"); await click("新增员工工资"); const inputs = Array.from(host.querySelectorAll<HTMLInputElement>('[data-payroll-row] input'));
-    expect(inputs.map(input => input.getAttribute("aria-label"))).toEqual(["测试甲应发工资", "测试甲其中提成", "测试甲个税", "测试甲个人扣款"]);
+    expect(inputs.map(input => input.getAttribute("aria-label"))).toEqual(["测试甲应发工资", "测试甲个税", "测试甲个人扣款", "测试甲工资备注"]);
+    expect(host.querySelector('button[aria-label="测试甲提成来源"]')).not.toBeNull();
     const event = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }); inputs[0].focus(); inputs[0].dispatchEvent(event); expect(event.defaultPrevented).toBe(false); expect(inputs.every(input => input.tabIndex !== -1)).toBe(true);
   });
   it("pastes a numeric Excel block into editable cells without writing and rejects locked rows", async () => {
@@ -124,5 +128,90 @@ describe("PayrollPanel behavior", () => {
   it("read-only permissions remove edits, imports and new employee controls", async () => {
     props.meta.canWrite = false; props.meta.canReview = false; props.workspace = workspace([entry("draft", 1)]); await render(); await month("12");
     expect(host.querySelectorAll('.fc-payroll-money')).toHaveLength(0); expect(host.textContent).not.toMatch(/新增员工工资|批量保存|Excel导入 \/ 粘贴|提交复核/); expect(host.textContent).toContain("导出全年");
+  });
+});
+
+function snapshot(amountCents = 20000, orderId = 10): FinancePayrollCommissionSource { return { key: `sales:1:${orderId}`, kind: "sales", enterpriseId: 1, orderId, orderNo: `ORDER-${orderId}`, amountCents, policyVersion: "policy-v1", financialAuditId: 3 }; }
+function sources(employeeId = 1, amountCents = 20000, period = "2026-12"): FinancePayrollSources { return { status: "available", employeeId, period, totalCents: amountCents, items: [{ ...snapshot(amountCents), party: "真实订单客户", paid: true, shipped: true, ruleReady: true, reason: "ready" }] }; }
+async function labeledClick(label: string) { const target = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`); if (!target) throw new Error(label); await act(async () => target.click()); }
+async function selectEmployee(id: string) { const target = host.querySelector<HTMLSelectElement>('select[aria-label="工资员工"]')!; await act(async () => { target.value = id; target.dispatchEvent(new Event("change", { bubbles: true })); }); }
+async function selectOther(index: number, kind: string) { const target = document.querySelector<HTMLSelectElement>(`select[aria-label="其他项目${index}分类"]`)!; await act(async () => { target.value = kind; target.dispatchEvent(new Event("change", { bubbles: true })); }); }
+async function pasteAtGross(text: string) { const target = host.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!; const event = new Event("paste", { bubbles: true, cancelable: true }); Object.defineProperty(event, "clipboardData", { value: { getData: () => text } }); await act(async () => target.dispatchEvent(event)); return event; }
+
+describe("Payroll extensions with React events", () => {
+  it("edits categorized others and main-sheet notes, keeps invalid drafts, saves without double-counting", async () => {
+    props.workspace = workspace([entry("draft", 1)]); vi.mocked(props.send).mockResolvedValue(false); await render(); await month("12");
+    await labeledClick("测试甲其他项目"); await click("新增其他项目"); await fill("其他项目1名称", "交通报销"); await fill("其他项目1金额", "50.29"); await fill("其他项目1备注", "车票归档");
+    await click("新增其他项目"); await selectOther(2, "bonus"); await fill("其他项目2名称", "绩效奖金"); await fill("其他项目2金额", "oops"); await click("应用其他项目");
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="其他项目1金额"]')!.value).toBe("50.29"); expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    await fill("其他项目2金额", "100"); await click("应用其他项目"); await fill("测试甲工资备注", "本月报销及奖金已核对");
+    expect(host.querySelector('[data-payroll-row="draft"]')?.textContent).toContain("1,120.58"); expect(host.querySelector('tfoot')?.textContent).toContain("150.29");
+    await click("批量保存", false); expect(host.textContent).toContain("输入已保留");
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="测试甲工资备注"]')!.value).toBe("本月报销及奖金已核对");
+    expect(props.send).toHaveBeenCalledWith({ type: "payroll.save", rows: [{ id: "draft", data: expect.objectContaining({ grossCents: 110029, commissionCents: 10000, amountCents: 145058, payrollNote: "本月报销及奖金已核对", payrollOtherItems: [expect.objectContaining({ kind: "reimbursement", amountCents: 5029, note: "车票归档" }), expect.objectContaining({ kind: "bonus", amountCents: 10000 })] }) }] });
+    await labeledClick("测试甲其他项目"); await click("删除项目2"); await click("应用其他项目"); expect(host.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!.value).toBe("1000.29");
+    await click("详情"); expect(host.textContent).toContain("公司成本 1,350.58 元（应发工资 + 雇主费用 + 报销）");
+  });
+  it("uses every real employee option instead of a fixed list and preserves remove behavior", async () => {
+    props.meta.employees = [...props.meta.employees!, { id: 947, name: "新增真实员工", status: "inactive" }]; await render(); await month("12"); await click("新增员工工资");
+    const options = Array.from(host.querySelectorAll<HTMLSelectElement>('select[aria-label="工资员工"] option')).map(item => item.textContent); expect(options).toContain("新增真实员工（非在职）");
+    await selectEmployee("947"); await fill("新增真实员工应发工资", "12.34"); await fill("新增真实员工工资备注", "真实员工选择"); await click("批量保存", false);
+    expect(props.send).toHaveBeenCalledWith({ type: "payroll.save", rows: [expect.objectContaining({ data: expect.objectContaining({ beneficiaryId: 947, grossCents: 1234, payrollNote: "真实员工选择" }) })] });
+    await click("新增员工工资"); await click("移除"); expect(host.querySelectorAll('[data-payroll-row]')).toHaveLength(0);
+  });
+  it("drops old employee responses, auto-applies new-row sources and never manufactures blank gross", async () => {
+    const first = deferred<FinancePayrollSources>(); const second = deferred<FinancePayrollSources>(); sourceRpc.query.mockImplementation(({ employeeId }: { employeeId: number }) => employeeId === 1 ? first.promise : second.promise);
+    await render(); await month("12"); await click("新增员工工资"); const oldSignal = sourceRpc.query.mock.calls[0][1].signal; await selectEmployee("2");
+    expect(oldSignal.aborted).toBe(true); await act(async () => second.resolve(sources(2, 2000)));
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="测试乙应发工资"]')!.value).toBe("");
+    await fill("测试乙应发工资", "100"); await act(async () => first.resolve(sources(1, 9000)));
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="测试乙应发工资"]')!.value).toBe("100"); expect(host.querySelector('button[aria-label="测试乙提成来源"]')?.textContent).toBe("20.00");
+    await click("批量保存", false); expect(props.send).toHaveBeenCalledWith({ type: "payroll.save", rows: [expect.objectContaining({ data: expect.objectContaining({ beneficiaryId: 2, grossCents: 10000, commissionCents: 2000, payrollCommissionSources: [snapshot(2000)] }) })] });
+  });
+  it("rejects response subject mismatch and keeps existing commission when RPC is unavailable", async () => {
+    const draft = entry("linked", 1); draft.data.payrollCommissionSources = [snapshot(10000)]; props.workspace = workspace([draft]); sourceRpc.query.mockResolvedValue(sources(2));
+    await render(); await month("12"); expect(host.textContent).toContain("待核对"); expect(host.querySelector('button[aria-label="测试甲提成来源"]')?.textContent).toBe("100.00"); expect(host.querySelector('[data-payroll-dirty="true"]')).toBeNull();
+    await labeledClick("测试甲提成来源"); expect(document.body.textContent).toContain("来源月份或员工不匹配"); expect(button("应用关联提成").disabled).toBe(true); await click("关闭");
+    sourceRpc.query.mockResolvedValue({ status: "unavailable", period: "2026-12", employeeId: 1, items: [], totalCents: 0, reason: "绑定待核对" }); props.workspace = { ...props.workspace, revision: 2 }; await render();
+    expect(host.querySelector('button[aria-label="测试甲提成来源"]')?.textContent).toBe("100.00"); expect(host.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!.value).toBe("1000.29");
+  });
+  it("requires legacy explicit conversion and shows full uncounted conditions including procurement rules", async () => {
+    props.workspace = workspace([entry("legacy", 1)]); const data = sources(); data.items.push({ ...snapshot(0, 20), kind: "procurement", amountCents: null, policyVersion: null, party: "真实采购供应商", paid: false, shipped: false, ruleReady: false, reason: "采购规则待设定" }); sourceRpc.query.mockResolvedValue(data);
+    await render(); await month("12"); expect(host.querySelector('button[aria-label="测试甲提成来源"]')?.textContent).toBe("100.00"); expect(host.querySelector('[data-payroll-dirty="true"]')).toBeNull();
+    await labeledClick("测试甲提成来源"); expect(document.body.textContent).toContain("真实订单客户"); expect(document.body.textContent).toContain("真实采购供应商"); expect(document.body.textContent).toContain("待设规则"); expect(document.body.textContent).toContain("未计入");
+    await click("应用关联提成"); expect(host.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!.value).toBe("1100.29"); await click("批量保存", false);
+    expect(props.send).toHaveBeenCalledWith({ type: "payroll.save", rows: [{ id: "legacy", data: expect.objectContaining({ grossCents: 110029, commissionCents: 20000, payrollCommissionSources: [snapshot()] }) }] });
+  });
+  it("auto-reconciles linked drafts as unsaved and rejects rectangular paste into linked commission", async () => {
+    const linked = entry("linked", 1); linked.data.payrollCommissionSources = [snapshot(10000)]; props.workspace = workspace([linked]); sourceRpc.query.mockResolvedValue(sources()); await render(); await month("12");
+    expect(host.querySelector('[data-payroll-dirty="true"]')).not.toBeNull(); expect(host.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!.value).toBe("1100.29"); expect(linked.workflow.status).toBe("draft");
+    await pasteAtGross("1500\t999\t10\t20"); expect(host.textContent).toContain("关联提成为只读"); expect(host.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!.value).toBe("1100.29");
+    await labeledClick("测试甲提成来源"); expect(document.querySelector('input[aria-label="测试甲其中提成"]')).toBeNull(); await click("关闭");
+    await click("批量保存", false); expect(props.send).toHaveBeenCalledWith({ type: "payroll.save", rows: [{ id: "linked", data: expect.objectContaining({ commissionCents: 20000, grossCents: 110029, payrollCommissionSources: [snapshot()] }) }] });
+  });
+  it("never mutates confirmed/review rows and preserves all new fields through confirmed correction", async () => {
+    const confirmed = entry("confirmed", 1, "confirmed"); confirmed.data.payrollCommissionSources = [snapshot(10000)]; confirmed.data.payrollOtherItems = [{ id: "expense-1", kind: "reimbursement", label: "交通费", amountCents: 500, note: "保留凭证" }]; confirmed.data.payrollNote = "已确认备注"; confirmed.data.amountCents! += 500;
+    props.workspace = workspace([confirmed]); sourceRpc.query.mockResolvedValue(sources()); await render(); await month("12");
+    expect(host.querySelector('[data-payroll-dirty="true"]')).toBeNull(); expect(host.querySelector('button[aria-label="测试甲提成来源"]')?.textContent).toBe("100.00"); expect(host.querySelector('input[aria-label="测试甲工资备注"]')).toBeNull();
+    await labeledClick("测试甲其他项目"); expect(document.querySelector<HTMLInputElement>('input[aria-label="其他项目1金额"]')!.disabled).toBe(true); expect(Array.from(document.querySelectorAll("button")).some(item => item.textContent === "应用其他项目")).toBe(false); await click("关闭");
+    await labeledClick("测试甲提成来源"); expect(Array.from(document.querySelectorAll("button")).some(item => item.textContent === "应用关联提成")).toBe(false); await click("关闭");
+    await click("更正版本"); expect((document.getElementById("fc-entry-commission") as HTMLInputElement).disabled).toBe(true); expect((document.getElementById("fc-entry-employee") as HTMLSelectElement).disabled).toBe(true);
+    for (const [id, value] of [["fc-entry-payroll-note", "更正备注"], ["fc-entry-reason", "补充月度说明"]]) { const input = document.getElementById(id) as HTMLInputElement; await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); }
+    await act(async () => document.getElementById("fc-entry-reason")!.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(props.send).toHaveBeenCalledWith({ type: "entry.correct", id: "confirmed", reason: "补充月度说明", data: expect.objectContaining({ commissionCents: 10000, payrollCommissionSources: [snapshot(10000)], payrollOtherItems: confirmed.data.payrollOtherItems, payrollNote: "更正备注" }) }); expect(confirmed.workflow.status).toBe("confirmed");
+  });
+  it("aborts source loading on row removal and ignores a late response after unmount", async () => {
+    const pending = deferred<FinancePayrollSources>(); sourceRpc.query.mockReturnValue(pending.promise); await render(); await month("12"); await click("新增员工工资"); const signal = sourceRpc.query.mock.calls[0][1].signal; await click("移除"); expect(signal.aborted).toBe(true);
+    await act(async () => pending.resolve(sources())); expect(host.querySelectorAll('[data-payroll-row]')).toHaveLength(0); expect(props.send).not.toHaveBeenCalled();
+  });
+  it("keeps this row's claimed sources but excludes another payroll's claimed order", async () => {
+    const linked = entry("linked", 1); linked.data.payrollCommissionSources = [snapshot(10000)]; props.workspace = workspace([linked]);
+    const data = sources(1, 10000); data.totalCents = 0; data.items[0].claimed = true; data.items.push({ ...snapshot(9000, 99), party: "其他工资已关联", paid: true, shipped: true, ruleReady: true, claimed: true, reason: "ready" }); sourceRpc.query.mockResolvedValue(data);
+    await render(); await month("12"); expect(host.querySelector('button[aria-label="测试甲提成来源"]')?.textContent).toBe("100.00"); expect(host.querySelector('[data-payroll-dirty="true"]')).toBeNull();
+    await labeledClick("测试甲提成来源"); expect(document.body.textContent).toContain("已关联其他工资"); expect(document.body.textContent).toContain("本行合格来源合计 100.00 元");
+  });
+  it("translates source reason codes instead of exposing backend codes", async () => {
+    props.workspace = workspace([entry("legacy", 1)]); const data = sources(); data.totalCents = 0; data.items[0] = { ...data.items[0], amountCents: null, ruleReady: false, reason: "missing_cost_evidence" }; data.items.push({ ...snapshot(0, 30), kind: "procurement", party: "供应商", paid: false, shipped: false, ruleReady: false, amountCents: null, policyVersion: null, reason: "procurement_policy_pending" }); sourceRpc.query.mockResolvedValue(data);
+    await render(); await month("12"); await labeledClick("测试甲提成来源"); expect(document.body.textContent).toContain("缺少成本凭据"); expect(document.body.textContent).toContain("采购提成规则待设定"); expect(document.body.textContent).not.toContain("missing_cost_evidence"); expect(document.body.textContent).not.toContain("procurement_policy_pending");
   });
 });
