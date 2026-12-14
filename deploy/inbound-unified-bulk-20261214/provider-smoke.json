@@ -1,0 +1,59 @@
+[
+  {
+    "kind": "editor",
+    "compiledParentAndBulkIntegrated": false,
+    "pass": true,
+    "factorySha256": "002e68757712a11937ff6c32dc8859868d45a1ab2aa35ed5488f49f08fbcc160",
+    "realReactVersion": "19.2.1",
+    "realQueryClient": true,
+    "sameProviderStrictIdentity": true,
+    "canonicalComponentReachedRealProvider": true,
+    "actualCanonicalComponentRendered": true,
+    "networkRequests": [],
+    "authenticatedSessionCreated": false,
+    "productionWrites": false,
+    "checks": [
+      "real-useQueryClient",
+      "real-native-trpc-useContext"
+    ],
+    "limitation": "SSR provider-identity smoke only; absent login intentionally prevents authenticated page validation. No browser visual/interaction/login validation; provider expressions proven against current native AST"
+  },
+  {
+    "kind": "bulk",
+    "compiledParentAndBulkIntegrated": false,
+    "pass": true,
+    "factorySha256": "99c2e9b8713235cedf6487092a68b7c6a30671ce6b4cb24c5021e707e0bb5ac4",
+    "realReactVersion": "19.2.1",
+    "realQueryClient": true,
+    "sameProviderStrictIdentity": true,
+    "canonicalComponentReachedRealProvider": true,
+    "actualCanonicalComponentRendered": true,
+    "networkRequests": [],
+    "authenticatedSessionCreated": false,
+    "productionWrites": false,
+    "checks": [
+      "real-useQueryClient",
+      "real-native-trpc-useContext"
+    ],
+    "limitation": "SSR provider-identity smoke only; absent login intentionally prevents authenticated page validation. No browser visual/interaction/login validation; provider expressions proven against current native AST"
+  },
+  {
+    "kind": "editor",
+    "compiledParentAndBulkIntegrated": true,
+    "pass": true,
+    "factorySha256": "002e68757712a11937ff6c32dc8859868d45a1ab2aa35ed5488f49f08fbcc160",
+    "realReactVersion": "19.2.1",
+    "realQueryClient": true,
+    "sameProviderStrictIdentity": true,
+    "canonicalComponentReachedRealProvider": true,
+    "actualCanonicalComponentRendered": true,
+    "networkRequests": [],
+    "authenticatedSessionCreated": false,
+    "productionWrites": false,
+    "checks": [
+      "real-useQueryClient",
+      "real-native-trpc-useContext"
+    ],
+    "limitation": "SSR provider-identity smoke only; absent login intentionally prevents authenticated page validation. No browser visual/interaction/login validation; provider expressions proven against current native AST"
+  }
+]

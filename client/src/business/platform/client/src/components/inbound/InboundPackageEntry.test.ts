@@ -123,16 +123,16 @@ describe("package entry actual components", () => {
     runtime.mutations.updateDetails = vi.fn().mockRejectedValue(new Error("模拟失败")); await renderEditor(packageRow()); await fill("整单打包总价", "150"); await fill("供应商联系人", "更改联系人"); await confirmEdit();
     expect(host.textContent).toContain("打包总价修订已成功，但其他修改未保存"); expect(button("保存修改").disabled).toBe(true); expect(runtime.mutations.updatePackageTotal).toHaveBeenCalledOnce();
   });
-  it("embedded importer updates the right-hand summary and blocks the manual save path", async () => {
+  it("always-mounted unified importer shares parent pricing, summary and the only save path", async () => {
     await renderEditor(null, createElement(BulkInboundForm, { buyerScope: scope, onSuccess: vi.fn() }));
-    const importButton = [...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes("Excel 导入 / 粘贴批量入库"))!;
-    await act(async () => importButton.click()); await click("整批打包价"); await fill("整批打包总价", "100"); await bulkRow(2);
-    const summary = host.querySelector(".i2-summary")!; expect(summary.textContent).toContain("¥100.00"); expect(summary.textContent).not.toContain("¥113.00"); expect(button("保存为在途").disabled).toBe(true);
+    expect(host.querySelector('[data-testid="inbound-bulk-form"]')).not.toBeNull();
+    await click("整单打包价"); await fill("整单打包总价", "100"); await bulkRow(2);
+    const summary = host.querySelector(".i2-summary")!; expect(summary.textContent).toContain("¥100.00"); expect(summary.textContent).not.toContain("¥113.00"); expect(button("保存为在途").disabled).toBe(false);
     expect(summary.textContent).toContain("整批货款（含税）");
-    const bulkExcluded = [...host.querySelectorAll<HTMLButtonElement>('[data-testid="inbound-bulk-form"] button')].find(b => b.textContent?.trim() === "未税")!;
-    await act(async () => bulkExcluded.click());
+    expect(host.querySelectorAll('[aria-label="税率"]')).toHaveLength(1);
+    await click("未税");
     expect(summary.textContent).toContain("整批货款（未税）");
-    await click("确认录入"); expect(runtime.mutate.mock.calls[0][0].packageTotalCost).toBe(100);
+    await click("保存为在途"); expect(runtime.mutations.bulkCreate.mock.calls[0][0].packageTotalCost).toBe(100); expect(runtime.mutate).not.toHaveBeenCalled();
   });
   it("package details remain editable without cost access and never send a price change", async () => {
     const row = packageRow(); for (const key of ["unitCostTaxIncluded", "costTotal", "packageTotalCostTaxIncluded", "packageTotalCostTaxExcluded"]) delete (row as any)[key];

@@ -7,6 +7,7 @@ import {
 } from "../../../../shared/inboundBulk";
 import { MAX_INBOUND_QTY } from "../../../../shared/inboundPayment";
 import { selectedProcurementBuyer } from "./procurementBuyerSelection";
+import { emptyInboundBulkRow } from "../../../../shared/inboundBulkImport";
 import { documentMembers, documentItemForm, documentEditRows, documentSuppliers, documentStatusLabel } from "../../lib/inboundLogicalDocument";
 import { AdminNewInformationRowBadge } from "../../../../../../components/admin/AdminNewInformationBadge";
 import { stableInboundDocuments } from "./inboundDocumentDraft";
@@ -337,6 +338,11 @@ function __i2_SupplierPicker(props: {
 function editingMembers(row: any): any[] { return row ? documentMembers(row) : []; }
 export function InboundOrderEditor(props: any) {
   const { form, setForm, row, draft, buyerScope, buyerError } = props;
+  const unified = !row && React.isValidElement(props.importer);
+  const [unifiedDrafts, setUnifiedDrafts] = React.useState<any[]>(() => [{ ...emptyInboundBulkRow(1), partNumber: form.partNumber, brand: form.brand, qty: form.qty, unitCost: form.unitCost, prodYear: form.prodYear, location: form.location, packageType: form.packageType, lotNumber: form.lotNumber, buyerUserId: form.buyerUserId, operator: form.operator, buyerInherited: true, pristinePlaceholder: true }]);
+  const [unifiedBusy, setUnifiedBusy] = React.useState(false);
+  const unifiedSubmit = React.useRef<(() => void) | null>(null);
+  const acceptedMissingPrices = React.useRef(false);
   const logicalDocument = Boolean(row?.documentKey);
   const members: any[] = editingMembers(row);
   const notifications = props.notifications || { getRow: () => ({ isNew: false, ref: undefined }) };
@@ -403,6 +409,7 @@ export function InboundOrderEditor(props: any) {
       : String(DEFAULT_INBOUND_TAX_RATE),
   );
   const [busy, setBusy] = React.useState<any>(false);
+  const saveInFlight = React.useRef(false);
   const [uncertain, setUncertain] = React.useState<any>(null);
   const [partial, setPartial] = React.useState<any>(false);
   const documentRequest = React.useRef<any>(null);
@@ -419,6 +426,18 @@ export function InboundOrderEditor(props: any) {
   );
   const live = React.useRef<any>(props);
   live.current = props;
+  React.useEffect(() => {
+    if (!unified || busy || uncertain) return;
+    const buyer = selectedProcurementBuyer(buyerScope, form.buyerUserId);
+    if (!buyer) return;
+    setUnifiedDrafts(rows => rows.some(item => item.buyerInherited && (item.buyerUserId !== String(buyer.userId) || item.operator !== buyer.name))
+      ? rows.map(item => item.buyerInherited ? { ...item, buyerUserId: String(buyer.userId), operator: buyer.name } : item)
+      : rows);
+  }, [unified, form.buyerUserId, buyerScope, busy, uncertain]);
+  React.useEffect(() => {
+    if (!unified) return;
+    (props.importer as React.ReactElement<any>).props.onBusyChange?.(unifiedBusy || busy || !!uncertain || draft.busy || !!props.photoBusy);
+  }, [unified, unifiedBusy, busy, uncertain, draft.busy, props.photoBusy]);
   React.useEffect(() => () => { supplierSelectionVersion.current++; }, []);
   React.useEffect(() => {
     if (received && form.qty !== original.current.qty)
@@ -435,11 +454,11 @@ export function InboundOrderEditor(props: any) {
   const usedFees = feeList.filter(
     (f: any) => f.amount.trim() !== "" || f.note.trim() !== "",
   );
-  const items = [form, ...additional];
+  const items = unified ? unifiedDrafts.map(item => ({ ...emptyForm(), ...item, qty: item.qty.replace(/,/g, ""), unitCost: item.unitCost.replace(/,/g, "") })) : [form, ...additional];
   const originalMembers = React.useRef<any[]>(logicalDocument ? [ { ...form }, ...members.slice(1).map(documentItemForm)] : []);
   const memberDetailsChanged = logicalDocument && additional.some((item: any, index: number) => ["partNumber", "brand", "prodYear", "qty", "packageType", "lotNumber", "location", "note"].some(key => item[key] !== originalMembers.current[index + 1]?.[key]));
   const figures = inboundEntryFigures(items, form.unitCostBasis, form.taxRate || "0", usedFees, packageMode ? "package" : "unit", form.packageTotalCost || "", packagePrimary);
-  const summaryFigures = importOpen && importSummary ? importSummary : figures;
+  const summaryFigures = !unified && importOpen && importSummary ? importSummary : figures;
   const oldQty = received
     ? String(row.actualQty ?? row.qty)
     : String(row?.qty ?? form.qty);
@@ -539,7 +558,7 @@ export function InboundOrderEditor(props: any) {
       JSON.stringify(stableInboundDocuments(draft.documents)) !==
         originalDoc.current);
   const set = (key: any, value: any) => {
-    if (uncertain || partial) return;
+    if (busy || unifiedBusy || uncertain || partial) return;
     setError("");
     setNotice("");
     revisionRequest.current = null;
@@ -558,6 +577,7 @@ export function InboundOrderEditor(props: any) {
         ));
   const feeEditable = (fee: any) => !logicalDocument || members.find(member => member.id === (fee.inboundOrderId ?? row.id))?.status === "in_transit";
   const setFee = (index: any, patch: any) => {
+    if (busy || unifiedBusy || uncertain || partial) return;
     if (!feeEditable(feeList[index])) return;
     setError("");
     setNotice("");
@@ -568,6 +588,7 @@ export function InboundOrderEditor(props: any) {
     );
   };
   const switchBasis = (value: any) => {
+    if (busy || unifiedBusy || uncertain || partial) return;
     if (value === form.unitCostBasis) return;
     if (form.unitCostBasis === CNY_TAX_INCLUDED) {
       lastIncludedTaxRate.current = inboundIncludedTaxRate(form.taxRate || "");
@@ -602,6 +623,8 @@ export function InboundOrderEditor(props: any) {
       const it = items[i],
         tag = "第" + (i + 1) + "行物料：";
       if (!it.partNumber.trim()) return fail(tag + "请输入料号/型号。");
+      if (unified && (!selectedProcurementBuyer(buyerScope, it.buyerUserId) || it.buyerImportError)) return fail(tag + (it.buyerImportError || "请选择当前可用范围内的采购员。"));
+      if (unified && [form.note.trim(), it.note.trim()].filter(Boolean).join("\n").length > 500) return fail(tag + "单据备注与物料备注合计不能超过500字。");
       if (
         !/^\d+$/.test(it.qty) ||
         BigInt(it.qty) < 1n ||
@@ -720,7 +743,8 @@ export function InboundOrderEditor(props: any) {
   );
   const indexSupplier = (it: any) => ({ name: (it === form ? form.supplierName : it.supplierName?.trim() || form.supplierName).trim(), contact: (it === form ? form.supplierContact : it.supplierContact?.trim() || form.supplierContact).trim() });
   const makePayload = (): any => {
-    const buyer = selectedProcurementBuyer(buyerScope, form.buyerUserId)!;
+    const buyer = selectedProcurementBuyer(buyerScope, unified && items.length === 1 ? items[0].buyerUserId : form.buyerUserId)!;
+    const first = items[0];
     const shared = {
       supplierName: form.supplierName.trim(),
       supplierContact: form.supplierContact.trim(),
@@ -747,15 +771,18 @@ export function InboundOrderEditor(props: any) {
     if (items.length === 1)
       return {
         ...shared,
+        ...(unified ? { supplierName: indexSupplier(first).name, supplierContact: indexSupplier(first).contact } : {}),
         status: form.status,
-        partNumber: uppercasePartNumber(form.partNumber).trim(),
-        brand: form.brand.trim() || undefined,
-        qty: Number(form.qty),
-        ...(packageMode ? { pricingMode: "package", packageTotalCost: Number(form.packageTotalCost), unitCostBasis: form.unitCostBasis, taxRate: Number(form.taxRate) } : { unitCost: form.unitCost.trim() ? Number(form.unitCost) : undefined, unitCostBasis: form.unitCost.trim() ? form.unitCostBasis : undefined, taxRate: form.unitCost.trim() ? Number(form.taxRate) : undefined }),
-        prodYear: form.prodYear.trim(),
-        packageType: form.packageType.trim() || undefined,
-        lotNumber: form.lotNumber.trim() || undefined,
-        location: form.location.trim() || undefined,
+        partNumber: uppercasePartNumber(first.partNumber).trim(),
+        brand: first.brand.trim() || undefined,
+        qty: Number(first.qty),
+        ...(packageMode ? { pricingMode: "package", packageTotalCost: Number(form.packageTotalCost), unitCostBasis: form.unitCostBasis, taxRate: Number(form.taxRate) } : { unitCost: first.unitCost.trim() ? Number(first.unitCost) : undefined, unitCostBasis: first.unitCost.trim() ? form.unitCostBasis : undefined, taxRate: first.unitCost.trim() ? Number(form.taxRate) : undefined }),
+        prodYear: first.prodYear.trim(),
+        packageType: first.packageType.trim() || undefined,
+        lotNumber: first.lotNumber.trim() || undefined,
+        location: first.location.trim() || undefined,
+        ...(unified ? { procurementRegion: first.procurementRegion || undefined } : {}),
+        note: unified ? [form.note.trim(), first.note.trim()].filter(Boolean).join("\n") : shared.note,
         inboundDate: form.inboundDate,
         clientRequestId: props.requestId,
         costs: costsPayload.length ? costsPayload : undefined,
@@ -773,24 +800,24 @@ export function InboundOrderEditor(props: any) {
       taxRate: Number(form.taxRate),
       pricingMode: packageMode ? "package" : "unit",
       ...(packageMode ? { packageTotalCost: Number(form.packageTotalCost) } : {}),
-      acceptMissingPrices: !packageMode && items.some((it: any) => !it.unitCost.trim()),
+      acceptMissingPrices: !packageMode && (unified ? acceptedMissingPrices.current : items.some((it: any) => !it.unitCost.trim())),
       clientRequestId: props.requestId,
       documents: stableInboundDocuments(draft.documents),
       costs: costsPayload.length ? costsPayload : undefined,
       rows: items.map((it: any, i: any) => ({
-        sourceRow: i + 1,
+        sourceRow: unified ? it.sourceRow : i + 1,
         partNumber: uppercasePartNumber(it.partNumber).trim(),
         brand: it.brand.trim(),
         qty: Number(it.qty),
         unitCost: !packageMode && it.unitCost.trim() ? Number(it.unitCost) : null,
         prodYear: it.prodYear.trim(),
-        buyerUserId: buyer.userId,
-        operator: buyer.name,
+        buyerUserId: unified ? selectedProcurementBuyer(buyerScope, it.buyerUserId)!.userId : buyer.userId,
+        operator: unified ? selectedProcurementBuyer(buyerScope, it.buyerUserId)!.name : buyer.name,
         supplierName: indexSupplier(it).name,
         supplierContact: indexSupplier(it).contact,
-        procurementRegion: "",
+        procurementRegion: it.procurementRegion || "",
         location: it.location.trim(),
-        note: form.note.trim(),
+        note: unified ? [form.note.trim(), it.note.trim()].filter(Boolean).join("\n") : form.note.trim(),
       })),
     };
   };
@@ -812,56 +839,61 @@ export function InboundOrderEditor(props: any) {
     ]);
   };
   const save = async () => {
-    if (busy || partial) return;
+    if (busy || saveInFlight.current || partial) return;
     if (!live.current.enabled || !live.current.isCurrentScope()) return fail("业务身份尚未核验，请稍后重试。");
     if (!uncertain && !validate()) return;
     if (editing && reviseNeeded && reason.trim().length < 2)
       return fail("请填写至少2个字的修改原因（最多200字）。");
+    saveInFlight.current = true;
+    supplierSelectionVersion.current++;
     setBusy(true);
     setError("");
     setNotice("");
     let revised = false;
+    let attemptedRequest = uncertain;
     try {
       if (!editing) {
         const request = uncertain || {
           kind: items.length === 1 ? "single" : "bulk",
           payload: makePayload(),
+          form: { ...form },
+          items: items.map((item: any) => ({ ...item })),
+          photos: photosPayload,
         };
+        attemptedRequest = request;
         const result = await (
           request.kind === "single" ? create : bulk
         ).mutateAsync(request.payload);
         if (request.kind === "bulk") {
-          const f = form;
+          const f = request.form;
+          const requestItems = request.items;
           const needsMetadata =
             f.supplierPhone.trim() ||
             f.supplierOrderNo.trim() ||
             f.photos.length ||
-            items.some(
+            requestItems.some(
               (it: any) => it.packageType.trim() || it.lotNumber.trim(),
             );
           if (needsMetadata) {
             try {
               for (const order of result.items || []) {
                 if (enriched.current.has(order.id)) continue;
-                const it = items[order.sourceRow - 1];
+                const savedRow = request.payload.rows.find((item: any) => item.sourceRow === order.sourceRow);
+                const it = requestItems.find((item: any, index: number) => (item.sourceRow ?? index + 1) === order.sourceRow);
+                if (!savedRow || !it) throw new Error("原请求物料映射无法确认，请保留表单重试原请求。");
                 const patch = {
                   id: order.id,
-                  supplierName: indexSupplier(it).name,
-                  supplierContact: indexSupplier(it).contact,
+                  supplierName: savedRow.supplierName,
+                  supplierContact: savedRow.supplierContact,
                   supplierPhone: f.supplierPhone.trim(),
                   supplierOrderNo: f.supplierOrderNo.trim(),
-                  operator: selectedProcurementBuyer(buyerScope, f.buyerUserId)!
-                    .name,
-                  buyerUserId: selectedProcurementBuyer(
-                    buyerScope,
-                    f.buyerUserId,
-                  )!.userId,
+                  operator: savedRow.operator,
+                  buyerUserId: savedRow.buyerUserId,
                   packageType: it.packageType.trim(),
                   lotNumber: it.lotNumber.trim(),
                   location: it.location.trim(),
-                  note: f.note.trim(),
-                  photos: photosPayload,
-                  documents: stableInboundDocuments(draft.documents),
+                  note: savedRow.note,
+                  photos: request.photos,
                 };
                 if (request.payload.status === "received")
                   await details.mutateAsync(patch);
@@ -872,7 +904,7 @@ export function InboundOrderEditor(props: any) {
                     partNumber: uppercasePartNumber(it.partNumber).trim(),
                     brand: it.brand.trim() || undefined,
                     qty: Number(it.qty),
-                    ...(!packageMode ? { unitCost: it.unitCost.trim() ? Number(it.unitCost) : undefined, unitCostBasis: it.unitCost.trim() ? f.unitCostBasis : undefined, taxRate: it.unitCost.trim() ? Number(f.taxRate) : undefined } : {}),
+                    ...(request.payload.pricingMode !== "package" ? { unitCost: it.unitCost.trim() ? Number(it.unitCost) : undefined, unitCostBasis: it.unitCost.trim() ? f.unitCostBasis : undefined, taxRate: it.unitCost.trim() ? Number(f.taxRate) : undefined } : {}),
                     prodYear: it.prodYear.trim(),
                     inboundDate: f.inboundDate,
                   };
@@ -975,7 +1007,7 @@ export function InboundOrderEditor(props: any) {
       await refresh();
       if (live.current.isCurrentScope()) props.onDone();
     } catch (err: any) {
-      const msg = __i2_error(err);
+      const msg = /批量入库单已创建，但/.test(String(err?.message)) ? String(err.message) : __i2_error(err);
       if (revised) {
         // Publish the partial-result notice before any query refresh. A denied
         // details call must not silently hide the successful revision notice.
@@ -988,24 +1020,15 @@ export function InboundOrderEditor(props: any) {
         );
         refresh().catch(() => {});
       } else {
-        if (
-          !editing &&
-          /网络|尚未确认|结果未确认|已创建，但采购费用未保存|已创建，但资料未保存/.test(
-            msg,
-          )
-        )
-          setUncertain(
-            uncertain || {
-              kind: items.length === 1 ? "single" : "bulk",
-              payload: makePayload(),
-            },
-          );
+        const code = err?.data?.code || err?.shape?.data?.code;
+        if (!editing && attemptedRequest && (uncertain || !["BAD_REQUEST", "CONFLICT", "FORBIDDEN", "UNAUTHORIZED", "NOT_FOUND", "TOO_MANY_REQUESTS", "UNPROCESSABLE_CONTENT"].includes(code) || /已创建，但/.test(msg))) setUncertain(attemptedRequest);
         if (logicalDocument && /网络|尚未确认|结果未确认/.test(msg) && documentRequest.current) setUncertain({ kind: "document", payload: documentRequest.current });
         fail(msg);
         if (err?.data?.code === "UNAUTHORIZED")
           props.onAuthorizationError?.(err);
       }
     } finally {
+      saveInFlight.current = false;
       setBusy(false);
     }
   };
@@ -1029,7 +1052,7 @@ export function InboundOrderEditor(props: any) {
     else save();
   };
   const close = () => {
-    if (busy || draft.busy || props.photoBusy) return;
+    if (busy || unifiedBusy || draft.busy || props.photoBusy) return;
     if (
       uncertain &&
       !window.confirm("保存结果尚未确认，建议重试原请求。仍要关闭？")
@@ -1048,7 +1071,7 @@ export function InboundOrderEditor(props: any) {
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [busy, confirmOpen, historyOpen, supplierCreateOpen, uncertain]);
+  }, [busy, unifiedBusy, confirmOpen, historyOpen, supplierCreateOpen, uncertain]);
   const h = (key: any, label: any, options: any = {}) => (
     <label className="i2-field">
       <span>
@@ -1105,7 +1128,7 @@ export function InboundOrderEditor(props: any) {
       </small>
     ) : null;
   const locked =
-    busy || !!uncertain || partial || cancelled || draft.documentsOnly;
+    busy || unifiedBusy || props.photoBusy || !!uncertain || partial || cancelled || draft.documentsOnly;
   const costEditable = !locked && !cancelled && (!editing || visibleMoney);
   const rowsDiff = [];
   const oldPayable =
@@ -1311,6 +1334,7 @@ export function InboundOrderEditor(props: any) {
                         value={form.buyerUserId}
                         disabled={locked || !buyerScope?.canChooseBuyer}
                         onChange={(ev: any) => {
+                          if (locked) return;
                           const buyer = selectedProcurementBuyer(
                             buyerScope,
                             ev.target.value,
@@ -1318,6 +1342,7 @@ export function InboundOrderEditor(props: any) {
                           if (buyer) {
                             set("buyerUserId", ev.target.value);
                             set("operator", buyer.name);
+                            if (unified) setUnifiedDrafts(rows => rows.map(item => item.buyerInherited ? { ...item, buyerUserId: String(buyer.userId), operator: buyer.name } : item));
                           }
                         }}
                       >
@@ -1368,6 +1393,22 @@ export function InboundOrderEditor(props: any) {
                       </>
                     )}
                   </div>}
+                  {unified ? React.cloneElement(props.importer as React.ReactElement<any>, {
+                    sharedSettings: { pricingMode: form.pricingMode, packageTotalCost: form.packageTotalCost, supplierName: form.supplierName, supplierContact: form.supplierContact, status: form.status, inboundDate: form.inboundDate, unitCostBasis: form.unitCostBasis, taxRate: form.taxRate, fees: usedFees },
+                    sharedRevision: JSON.stringify(form),
+                    draftRows: unifiedDrafts,
+                    onDraftRowsChange: setUnifiedDrafts,
+                    sharedDocuments: draft,
+                    externalLocked: busy || !!uncertain || partial || !!props.photoBusy,
+                    submitRef: unifiedSubmit,
+                    onValidateShared: validate,
+                    onSubmitShared: (accept: boolean) => { acceptedMissingPrices.current = accept; void save(); },
+                    defaultBuyerUserId: form.buyerUserId,
+                    defaultSupplierName: form.supplierName,
+                    defaultSupplierContact: form.supplierContact,
+                    embeddedSummary: true,
+                    onBusyChange: setUnifiedBusy,
+                  }) : <>
                   <table className={"i2-table i2-items" + (packageMode ? " i2-package-items" : "")}>
                     <colgroup>
                       <col style={{ width: packageMode ? "44%" : "24%" }} />
@@ -1615,6 +1656,7 @@ export function InboundOrderEditor(props: any) {
                     </button>
                   )}
                   {importOpen && React.isValidElement(props.importer) && React.cloneElement(props.importer as React.ReactElement<any>, { defaultSupplierName: form.supplierName, defaultSupplierContact: form.supplierContact, onSummaryChange: setImportSummary, embeddedSummary: true })}
+                  </>}
                 </>,
                 visibleMoney && (
                   <div className="i2-tax">
@@ -1890,7 +1932,7 @@ export function InboundOrderEditor(props: any) {
                     </label>
                     <InboundDocuments
                       draft={draft}
-                      disabled={busy || !props.enabled}
+                      disabled={busy || !!uncertain || partial || props.photoBusy || !props.enabled}
                       bulk={items.length > 1}
                     />
                   </>,
@@ -1899,7 +1941,7 @@ export function InboundOrderEditor(props: any) {
             <aside className="i2-summary">
               {visibleMoney &&
                 card(
-                  importOpen ? "本批成本与付款" : "成本汇总",
+                  !unified && importOpen ? "本批成本与付款" : "成本汇总",
                   <>
                     <div className="i2-srow">
                       <span>{inboundGoodsLabel(summaryFigures.unitCostBasis, summaryFigures.pricingMode === "package")}</span>
@@ -1997,6 +2039,7 @@ export function InboundOrderEditor(props: any) {
                                 className="crm-input i2-input"
                                 aria-label="付款比例"
                                 value={form.paymentPercent}
+                                disabled={locked}
                                 onChange={(ev: any) =>
                                   set("paymentPercent", ev.target.value)
                                 }
@@ -2066,7 +2109,7 @@ export function InboundOrderEditor(props: any) {
             </aside>
           </div>
           <footer className="i2-actions">
-            <button className="crm-btn" disabled={busy} onClick={close}>
+            <button className="crm-btn" disabled={busy || unifiedBusy || props.photoBusy} onClick={close}>
               {partial ? "关闭并重新打开" : "取消"}
             </button>
             <button
@@ -2077,12 +2120,13 @@ export function InboundOrderEditor(props: any) {
                 cancelled ||
                 draft.blocked ||
                 props.photoBusy ||
+                unifiedBusy ||
                 !props.enabled ||
-                importOpen ||
-                (!editing &&
+                (!unified && importOpen) ||
+                (!uncertain && !editing &&
                   !selectedProcurementBuyer(buyerScope, form.buyerUserId)!)
               }
-              onClick={uncertain ? save : trySave}
+              onClick={uncertain ? save : unified ? () => unifiedSubmit.current?.() : trySave}
             >
               {busy
                 ? "保存中…"

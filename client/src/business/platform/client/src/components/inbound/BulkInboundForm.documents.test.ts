@@ -49,10 +49,10 @@ describe("real bulk documents without transport/DB", () => {
     expect(fixture.mutate.mock.calls[1][0]).toBe(original); expect(upload).toHaveBeenCalledOnce();
     await render("account-a:enterprise-a:batch-a", team, false); expect(button("重试原请求").disabled).toBe(true);
   });
-  it("replacing the import source starts a new batch without old documents, preserving original paste parser", async () => {
+  it("appending an import source preserves manual rows, old documents and their upload-bound UUID", async () => {
     await render(); await manualRow(); await choose("合同", "old-contract.pdf", "application/pdf");
     await click("粘贴表格"); await fill("Excel TSV", "料号\t数量\t年份/DC\t采购单价\t采购员\t供应商\nNEWPART\t3\t2026\t1.25\tbuyer-a\t新供应商"); await click("读取粘贴"); await click("预览"); await click("确认录入");
-    const payload = fixture.mutate.mock.calls[0][0]; expect(payload.documents).toEqual([]); expect(payload.clientRequestId).not.toBe(upload.mock.calls[0][0].clientRequestId); expect(payload.rows[0]).toMatchObject({ partNumber: "NEWPART", qty: 3, unitCost: 1.25 });
+    const payload = fixture.mutate.mock.calls[0][0]; expect(payload.documents).toHaveLength(1); expect(payload.clientRequestId).toBe(upload.mock.calls[0][0].clientRequestId); expect(payload.rows).toMatchObject([{ partNumber: "STM32", qty: 50 }, { partNumber: "NEWPART", qty: 3, unitCost: 1.25 }]);
   });
   it("missing price acceptance includes only current batch documents and original 0-price confirmation", async () => {
     await render(); await manualRow(""); await choose("合同", "contract.pdf", "application/pdf"); await click("确认录入"); expect(host.querySelector('[role="alertdialog"]')).not.toBeNull(); await click("按 0 元录入");

@@ -50,7 +50,28 @@ type MissingPriceConfirmation = {
 type ProcurementBulkCreateInput = Omit<InboundBulkCreateInput, "rows"> & { rows: ProcurementBuyerInboundRow[]; documents?: InboundDocumentReference[] };
 type RequestState = "idle" | "saving" | "uncertain";
 
+export type InboundSharedSettings = {
+  pricingMode: InboundPricingMode;
+  packageTotalCost: string;
+  supplierName: string;
+  supplierContact: string;
+  status: InboundStatus;
+  inboundDate: string;
+  unitCostBasis: InboundPriceBasis;
+  taxRate: string;
+  fees: { title: string; payee: string; amount: string; note: string }[];
+};
+
 type BulkInboundFormProps = {
+  sharedSettings?: InboundSharedSettings;
+  sharedRevision?: string;
+  draftRows?: ProcurementBuyerDraftRow[];
+  onDraftRowsChange?: (rows: ProcurementBuyerDraftRow[]) => void;
+  sharedDocuments?: ReturnType<typeof useInboundDocumentDraft>;
+  externalLocked?: boolean;
+  submitRef?: { current: (() => void) | null };
+  onValidateShared?: () => boolean;
+  onSubmitShared?: (acceptMissingPrices: boolean) => void;
   defaultSupplierName?: string;
   defaultSupplierContact?: string;
   onSummaryChange?: (summary: InboundEntrySummary) => void;
@@ -74,7 +95,7 @@ type BulkInboundFormProps = {
 };
 
 const PRIORITY_FIELDS = new Set<InboundBulkField>([
-  "partNumber", "qty", "prodYear", "unitCost", "supplierName", "location",
+  "partNumber", "qty", "prodYear", "unitCost", "operator", "supplierName", "location",
 ]);
 const DETERMINISTIC_TRPC_CODES = new Set([
   "BAD_REQUEST",
@@ -119,7 +140,7 @@ function errorMessage(error: unknown) {
   return "保存失败，请检查后重试";
 }
 
-function fieldErrorKey(rowKey: string, field: InboundBulkField) {
+function fieldErrorKey(rowKey: string, field: string) {
   return `${rowKey}:${field}`;
 }
 
@@ -127,15 +148,21 @@ function fieldErrorKey(rowKey: string, field: InboundBulkField) {
  * Batch inbound entry content only. It is intentionally rendered inside the
  * existing inbound modal, rather than opening a second page-level dialog.
  */
-export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierContact = "", onSummaryChange, embeddedSummary = false, documentOwnerScope = "local-bulk-draft", documentResponseFence = "", documentEnabled = true, uploadDocument, accessDocument, onAuthorizationError, isCurrentDocumentScope, buyerScope, defaultBuyerUserId = "", buyerError = "", onRetryBuyers, buyerRetrying = false, onSuccess, onCancel, onDirtyChange, onBusyChange }: BulkInboundFormProps) {
-  const [pricingMode, setPricingMode] = useState<InboundPricingMode>("unit");
-  const [packageTotalCost, setPackageTotalCost] = useState("");
+export function BulkInboundForm({ sharedSettings, sharedRevision, draftRows, onDraftRowsChange, sharedDocuments, externalLocked = false, submitRef, onValidateShared, onSubmitShared, defaultSupplierName = "", defaultSupplierContact = "", onSummaryChange, embeddedSummary = false, documentOwnerScope = "local-bulk-draft", documentResponseFence = "", documentEnabled = true, uploadDocument, accessDocument, onAuthorizationError, isCurrentDocumentScope, buyerScope, defaultBuyerUserId = "", buyerError = "", onRetryBuyers, buyerRetrying = false, onSuccess, onCancel, onDirtyChange, onBusyChange }: BulkInboundFormProps) {
+  const [localPricingMode, setPricingMode] = useState<InboundPricingMode>("unit");
+  const [localPackageTotalCost, setPackageTotalCost] = useState("");
   const [supplierOverride, setSupplierName] = useState<string | null>(null);
-  const supplierName = supplierOverride ?? defaultSupplierName;
-  const [status, setStatus] = useState<InboundStatus>("in_transit");
-  const [inboundDate, setInboundDate] = useState(beijingToday);
-  const [unitCostBasis, setUnitCostBasis] = useState<InboundPriceBasis>(CNY_TAX_INCLUDED);
-  const [taxRate, setTaxRate] = useState(String(DEFAULT_INBOUND_TAX_RATE));
+  const pricingMode = sharedSettings?.pricingMode ?? localPricingMode;
+  const packageTotalCost = sharedSettings?.packageTotalCost ?? localPackageTotalCost;
+  const supplierName = sharedSettings?.supplierName ?? supplierOverride ?? defaultSupplierName;
+  const [localStatus, setStatus] = useState<InboundStatus>("in_transit");
+  const [localInboundDate, setInboundDate] = useState(beijingToday);
+  const [localUnitCostBasis, setUnitCostBasis] = useState<InboundPriceBasis>(CNY_TAX_INCLUDED);
+  const [localTaxRate, setTaxRate] = useState(String(DEFAULT_INBOUND_TAX_RATE));
+  const status = sharedSettings?.status ?? localStatus;
+  const inboundDate = sharedSettings?.inboundDate ?? localInboundDate;
+  const unitCostBasis = sharedSettings?.unitCostBasis ?? localUnitCostBasis;
+  const taxRate = sharedSettings?.taxRate ?? localTaxRate;
   const lastIncludedTaxRate = useRef(String(DEFAULT_INBOUND_TAX_RATE));
   const [showOptionalColumns, setShowOptionalColumns] = useState(false);
   const [mappingOpen, setMappingOpen] = useState(true);
@@ -143,8 +170,18 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
   const importGeneration = useRef(0);
   const everUncertain = useRef(false);
   const [source, setSource] = useState<ImportSource | null>(null);
-  const [mapping, setMapping] = useState<InboundBulkMapping>(() => ({ ...suggestInboundBulkMapping([]), operator: null }));
-  const [drafts, setDrafts] = useState<ProcurementBuyerDraftRow[]>([]);
+  const [mapping, setMapping] = useState<InboundBulkMapping>(() => suggestInboundBulkMapping([]));
+  const [localDrafts, setLocalDrafts] = useState<ProcurementBuyerDraftRow[]>([]);
+  const drafts = draftRows ?? localDrafts;
+  const setDrafts = (next: ProcurementBuyerDraftRow[] | ((rows: ProcurementBuyerDraftRow[]) => ProcurementBuyerDraftRow[])) => {
+    const rows = typeof next === "function" ? next(drafts) : next;
+    if (onDraftRowsChange) onDraftRowsChange(rows);
+    else setLocalDrafts(rows);
+  };
+  const [sourceImported, setSourceImported] = useState(false);
+  const importedSources = useRef(new Set<string>());
+  const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
+  const [batchLocation, setBatchLocation] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteValue, setPasteValue] = useState("");
   const [fileError, setFileError] = useState("");
@@ -167,20 +204,21 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
     () => selectedProcurementBuyer(buyerScope, defaultBuyerUserId) ?? defaultProcurementBuyer(buyerScope),
     [buyerScope, defaultBuyerUserId],
   );
-  const baseLocked = requestState !== "idle" || readingFile;
-  const documentDraft = useInboundDocumentDraft({
+  const baseLocked = externalLocked || requestState !== "idle" || readingFile;
+  const localDocumentDraft = useInboundDocumentDraft({
     ownerScope: documentOwnerScope,
     responseFence: `${documentResponseFence}:${clientRequestId}:${JSON.stringify(buyerScope)}:${batchBuyer?.userId ?? ""}`,
     clientRequestId,
-    enabled: documentEnabled && !!uploadDocument,
+    enabled: !sharedDocuments && documentEnabled && !!uploadDocument,
     upload: uploadDocument ?? (() => Promise.reject(new Error("附件上传服务暂不可用，请稍后重试"))),
     access: accessDocument,
     onAuthorizationError,
     isCurrentScope: isCurrentDocumentScope,
   });
+  const documentDraft = sharedDocuments ?? localDocumentDraft;
   const locked = baseLocked || documentDraft.busy || !documentEnabled;
   useEffect(() => {
-    if (documentDraft.documents.length || documentDraft.uploads.length) setIsDirty(true);
+    if (documentDraft.documents.length || documentDraft.uploads?.length) setIsDirty(true);
   }, [documentDraft.documents, documentDraft.uploads]);
   const nonBlankSourceRows = source?.rows.filter(isNonBlankRow).length ?? 0;
   const priceHeader = `采购单价（${unitCostBasis === CNY_TAX_INCLUDED ? "含税" : "未税"}）`;
@@ -189,27 +227,34 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
     [mapping, source],
   );
 
+  const callbacks = useRef({ onDirtyChange, onBusyChange });
+  callbacks.current = { onDirtyChange, onBusyChange };
+  useEffect(() => { callbacks.current.onDirtyChange?.(isDirty); }, [isDirty]);
+  const reportedBusy = requestState !== "idle" || readingFile || documentDraft.busy || !documentEnabled;
+  useEffect(() => { callbacks.current.onBusyChange?.(reportedBusy); }, [reportedBusy]);
+  const previousSettings = useRef(JSON.stringify({ sharedSettings, sharedRevision }));
+  const settingsSnapshot = JSON.stringify({ sharedSettings, sharedRevision });
   useEffect(() => {
-    onDirtyChange?.(isDirty);
-  }, [isDirty, onDirtyChange]);
-
-  useEffect(() => {
-    onBusyChange?.(locked);
-  }, [locked, onBusyChange]);
+    if (previousSettings.current !== settingsSnapshot) {
+      previousSettings.current = settingsSnapshot;
+      setIsDirty(true);
+      setConfirmation(null);
+    }
+  }, [settingsSnapshot]);
 
   useEffect(() => () => {
     importGeneration.current += 1;
-    onDirtyChange?.(false);
-    onBusyChange?.(false);
-  }, [onBusyChange, onDirtyChange]);
+    callbacks.current.onDirtyChange?.(false);
+    callbacks.current.onBusyChange?.(false);
+  }, []);
 
-  const snapshot = () => JSON.stringify({ pricingMode, packageTotalCost, supplierName, status, inboundDate, unitCostBasis, taxRate, drafts, buyerScope, batchBuyerId: batchBuyer?.userId ?? null, documents: stableInboundDocuments(documentDraft.documents) });
+  const snapshot = () => JSON.stringify({ sharedSettings, sharedRevision, pricingMode, packageTotalCost, supplierName, status, inboundDate, unitCostBasis, taxRate, drafts, buyerScope, batchBuyerId: batchBuyer?.userId ?? null, documents: stableInboundDocuments(documentDraft.documents) });
 
   const markChanged = () => {
     if (locked) return false;
     setIsDirty(true);
     // Uploaded references are bound to this exact bulk request UUID.
-    if (!documentDraft.documents.length && !documentDraft.uploads.length) setClientRequestId(newClientRequestId());
+    if (!sharedDocuments && !documentDraft.documents.length && !documentDraft.uploads?.length) setClientRequestId(newClientRequestId());
     setConfirmation(null);
     setShowMissingPriceFocus(false);
     setSaveError("");
@@ -219,12 +264,10 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
 
   const setImportSource = (next: ImportSource) => {
     if (!markChanged()) return;
-    documentDraft.reset();
-    setClientRequestId(newClientRequestId());
     setSource(next);
+    setSourceImported(false);
     setMappingOpen(true);
-    setMapping({ ...suggestInboundBulkMapping(next.headers), operator: null });
-    setDrafts([]);
+    setMapping(suggestInboundBulkMapping(next.headers));
     setCellErrors({});
     setFileError(next.rows.filter(isNonBlankRow).length > INBOUND_BULK_MAX_ROWS ? `导入内容有 ${next.rows.filter(isNonBlankRow).length} 行，单批最多 ${INBOUND_BULK_MAX_ROWS} 行；请拆分后再预览。` : "");
   };
@@ -242,10 +285,9 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
     const headers = headerRow.map((value,index)=>String(value??"").trim() || `第${index+1}列`);
     if (!headers.length || !rawRows.some(isNonBlankRow)) throw new Error("请上传含表头和数据的工作表");
       // Import commits once after parsing, while all editable controls are locked.
-      documentDraft.reset();
-      setIsDirty(true); setClientRequestId(newClientRequestId()); setConfirmation(null); setSaveError("");
+      setIsDirty(true); setConfirmation(null); setSaveError(""); setSourceImported(false);
       setSource({headers,rows:rawRows,name:"Excel",sheetName}); setMappingOpen(true);
-    setMapping({ ...suggestInboundBulkMapping(headers), operator: null });setDrafts([]);setCellErrors({});
+    setMapping(suggestInboundBulkMapping(headers));setCellErrors({});
     setFileError(rawRows.filter(isNonBlankRow).length > INBOUND_BULK_MAX_ROWS ? "每批最多200行，请拆分后上传" : "");
   };
   const selectFile = async (file: File | undefined) => {
@@ -285,8 +327,6 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
         return;
       }
       setImportSource({ headers: parsed.headers, rows: parsed.rows, name: "Excel 粘贴" });
-      setMapping({ ...suggestInboundBulkMapping(parsed.headers), operator: null });
-      setDrafts([]);
       setCellErrors({});
       setFileError(parsed.rows.filter(isNonBlankRow).length > INBOUND_BULK_MAX_ROWS ? `粘贴内容有 ${parsed.rows.filter(isNonBlankRow).length} 行，单批最多 ${INBOUND_BULK_MAX_ROWS} 行；请拆分后再预览。` : "");
     } catch (error) {
@@ -295,14 +335,14 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
   };
 
   const changeMapping = (field: InboundBulkField, selected: string) => {
+    if (sourceImported) return;
     if (!markChanged()) return;
     setMapping(current => ({ ...current, [field]: selected === "" ? null : Number(selected) }));
-    setDrafts([]);
     setCellErrors({});
   };
 
   const buildPreview = () => {
-    if (locked || !source) return;
+    if (locked || !source || sourceImported) return;
     if (nonBlankSourceRows > INBOUND_BULK_MAX_ROWS) {
       setFileError(`导入内容有 ${nonBlankSourceRows} 行，单批最多 ${INBOUND_BULK_MAX_ROWS} 行；没有跳过任何行。`);
       return;
@@ -316,14 +356,28 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
       setFileError("未读取到有效数据行");
       return;
     }
+    const sourceFingerprint = JSON.stringify({ headers: source.headers, rows: source.rows, mapping });
+    if (importedSources.current.has(sourceFingerprint)) {
+      setFileError("这份导入内容已追加到明细，未重复导入；请直接编辑下方明细。");
+      return;
+    }
+    // Remove only a completely untouched placeholder, never a row with a location or other input.
+    const retained = drafts.filter(row => !(row as any).pristinePlaceholder || [row.partNumber, row.qty, row.unitCost, row.location, row.brand, row.supplierName, row.supplierContact, row.note, row.procurementRegion, (row as any).packageType, (row as any).lotNumber].some(value => value?.trim()));
+    if (retained.length + next.length > INBOUND_BULK_MAX_ROWS) {
+      setFileError(`追加后超过 ${INBOUND_BULK_MAX_ROWS} 行；原明细未改动，请拆分导入。`);
+      return;
+    }
     if (!markChanged()) return;
-    const attributed = next.map(row => ({
-      ...row,
-      buyerUserId: batchBuyer ? String(batchBuyer.userId) : "",
-      operator: batchBuyer?.name ?? "",
-      buyerImportError: undefined,
-    }));
-    setDrafts(attributed);
+    const start = Math.max(1, ...drafts.map(row => row.sourceRow)) + 1;
+    const attributed = next.map((row, index) => {
+      const numbered = { ...row, sourceRow: start + index, rowKey: `row-${start + index}-${newClientRequestId()}` };
+      return mapping.operator != null ? attachImportedProcurementBuyer(numbered, buyerScope) : {
+        ...numbered, buyerUserId: batchBuyer ? String(batchBuyer.userId) : "", operator: batchBuyer?.name ?? "", buyerInherited: true,
+      };
+    });
+    setDrafts([...retained, ...attributed]);
+    importedSources.current.add(sourceFingerprint);
+    setSourceImported(true);
     setMappingOpen(false);
     setCellErrors({});
     setFileError("");
@@ -338,13 +392,14 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
     if (!markChanged()) return;
     const sourceRow = Math.max(1, ...drafts.map(row => row.sourceRow), ...(source?.rows.map((_, index) => index + 2) ?? [1])) + 1;
     const buyer = batchBuyer;
-    setDrafts(current => [...current, { ...emptyInboundBulkRow(sourceRow), buyerUserId: buyer ? String(buyer.userId) : "", operator: buyer?.name ?? "" }]);
+    const nextRow = { ...emptyInboundBulkRow(sourceRow), rowKey: `row-${sourceRow}-${newClientRequestId()}`, buyerUserId: buyer ? String(buyer.userId) : "", operator: buyer?.name ?? "", buyerInherited: true };
+    setDrafts(current => [...current, nextRow]);
     setCellErrors({});
   };
 
-  const updateDraft = (rowKey: string, field: InboundBulkField, value: string) => {
+  const updateDraft = (rowKey: string, field: InboundBulkField | "packageType" | "lotNumber", value: string) => {
     if (!markChanged()) return;
-    setDrafts(current => current.map(row => row.rowKey === rowKey ? { ...row, [field]: value } : row));
+    setDrafts(current => current.map(row => row.rowKey === rowKey ? { ...row, [field]: value, pristinePlaceholder: false } : row));
     setCellErrors(current => {
       const next = { ...current };
       delete next[fieldErrorKey(rowKey, field)];
@@ -355,14 +410,26 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
   const updateBuyer = (rowKey: string, userId: string) => {
     const buyer = selectedProcurementBuyer(buyerScope, userId);
     if (!buyer || !buyerScope?.canChooseBuyer || !markChanged()) return;
-    setDrafts(current => current.map(row => row.rowKey === rowKey ? { ...row, buyerUserId: String(buyer.userId), operator: buyer.name, buyerImportError: undefined } : row));
+    setDrafts(current => current.map(row => row.rowKey === rowKey ? { ...row, buyerUserId: String(buyer.userId), operator: buyer.name, buyerImportError: undefined, buyerInherited: false, pristinePlaceholder: false } : row));
     setCellErrors(current => { const next = { ...current }; delete next[fieldErrorKey(rowKey, "operator")]; return next; });
   };
 
   const removeDraft = (rowKey: string) => {
     if (!markChanged()) return;
     setDrafts(current => current.filter(row => row.rowKey !== rowKey));
+    setSelectedRows(current => { const next = new Set(current); next.delete(rowKey); return next; });
     setCellErrors(current => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${rowKey}:`))));
+  };
+
+  const applyLocation = (onlySelected: boolean, overwrite = false) => {
+    if (locked || !batchLocation.trim()) return;
+    const targets = drafts.filter(row => !onlySelected || selectedRows.has(row.rowKey));
+    if (!targets.length) { setFormError("请先选择需要应用库位的明细行"); return; }
+    if (overwrite && targets.some(row => row.location.trim()) && !window.confirm(`将覆盖 ${targets.filter(row => row.location.trim()).length} 行已有库房位置，确认继续？`)) return;
+    if (!markChanged()) return;
+    const keys = new Set(targets.map(row => row.rowKey));
+    setDrafts(current => current.map(row => keys.has(row.rowKey) && (overwrite || !row.location.trim()) ? { ...row, location: batchLocation.trim(), pristinePlaceholder: false } : row));
+    setCellErrors(current => Object.fromEntries(Object.entries(current).filter(([key]) => !targets.some(row => key === fieldErrorKey(row.rowKey, "location")))));
   };
 
   const validateBatchValues = () => {
@@ -390,17 +457,23 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
     }
     // The shared schema may strip unknown fields during a rolling release;
     // validate all existing fields, then explicitly attach trusted numeric IDs.
-    const normalized = drafts.map(row => ({ ...row, unitCost: pricingMode === "package" ? "" : row.unitCost, supplierName: row.supplierName.trim() || supplierName.trim(), supplierContact: row.supplierContact.trim() || defaultSupplierContact, buyerUserId: batchBuyer.userId, operator: batchBuyer.name }));
+    const normalized = drafts.map(row => ({ ...row, buyerUserId: selectedProcurementBuyer(buyerScope, row.buyerUserId)?.userId, unitCost: pricingMode === "package" ? "" : row.unitCost, supplierName: row.supplierName.trim() || supplierName.trim(), supplierContact: row.supplierContact.trim() || sharedSettings?.supplierContact || defaultSupplierContact }));
     const result = validateInboundBulkDraft(normalized as unknown as InboundBulkDraftRow[], status);
     const nextErrors: Record<string, string> = {};
     for (const error of result.errors) nextErrors[fieldErrorKey(error.rowKey, error.field)] = error.message;
+    for (const row of drafts) {
+      const error = procurementBuyerDraftError(row, buyerScope);
+      if (error) nextErrors[fieldErrorKey(row.rowKey, "operator")] = error;
+    }
     setCellErrors(nextErrors);
     if (Object.keys(nextErrors).length) {
       setFormError(`请修正 ${Object.keys(nextErrors).length} 处数据后再确认录入`);
       return null;
     }
     return { ...result, missingPriceRows: pricingMode === "package" ? [] : drafts.filter(row => !row.unitCost.trim()), rows: result.rows.map(row => {
-      return { ...row, buyerUserId: batchBuyer.userId, operator: batchBuyer.name };
+      const original = drafts.find(item => item.sourceRow === row.sourceRow)!;
+      const buyer = selectedProcurementBuyer(buyerScope, original.buyerUserId)!;
+      return { ...row, buyerUserId: buyer.userId, operator: buyer.name };
     }) };
   };
 
@@ -427,6 +500,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
   };
 
   const submitPayload = (payload: ProcurementBulkCreateInput) => {
+    if (onSubmitShared) { setConfirmation(null); onSubmitShared(payload.acceptMissingPrices); return; }
     setRequestState("saving");
     setSaveError("");
     bulkCreateMutation.mutate(payload as InboundBulkCreateInput, {
@@ -450,7 +524,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
   const requestSubmit = () => {
     if (locked || documentDraft.isBlocked() || !(isCurrentDocumentScope?.() ?? true)) return;
     const result = validateDrafts();
-    if (!result) return;
+    if (!result || onValidateShared?.() === false) return;
     const fingerprint = snapshot();
     if (result.missingPriceRows.length) {
       setConfirmation({ fingerprint, rows: result.rows, missingRows: result.missingPriceRows });
@@ -478,7 +552,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
       setFormError("录入内容已变化，请重新确认未填写价格的行");
       return;
     }
-    if (!validateDrafts()) { setConfirmation(null); return; }
+    if (!validateDrafts() || onValidateShared?.() === false) { setConfirmation(null); return; }
     submitPayload({
       clientRequestId,
       status,
@@ -515,8 +589,12 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
     setter(value);
   };
 
-  const visibleFields = INBOUND_BULK_FIELDS.filter(field => field.key !== "operator" && !(pricingMode === "package" && field.key === "unitCost") && (showOptionalColumns || PRIORITY_FIELDS.has(field.key)));
-  const summary = useMemo(() => inboundEntryFigures(drafts.map(row => ({ ...row, qty: row.qty.replace(/,/g, ""), unitCost: row.unitCost.replace(/,/g, "") })), unitCostBasis, taxRate, [], pricingMode, packageTotalCost), [drafts, unitCostBasis, taxRate, pricingMode, packageTotalCost]);
+  const visibleFields = [
+    ...INBOUND_BULK_FIELDS.filter(field => !(pricingMode === "package" && field.key === "unitCost") && (showOptionalColumns || PRIORITY_FIELDS.has(field.key))),
+    ...(sharedSettings && showOptionalColumns ? [{ key: "packageType" as const, label: "封装", required: false, maxLength: 64 }, { key: "lotNumber" as const, label: "批次 / Lot No.", required: false, maxLength: 64 }] : []),
+  ];
+  if (submitRef) submitRef.current = requestSubmit;
+  const summary = useMemo(() => inboundEntryFigures(drafts.map(row => ({ ...row, qty: row.qty.replace(/,/g, ""), unitCost: row.unitCost.replace(/,/g, "") })), unitCostBasis, taxRate, sharedSettings?.fees ?? [], pricingMode, packageTotalCost), [drafts, unitCostBasis, taxRate, pricingMode, packageTotalCost, sharedSettings?.fees]);
   useEffect(() => { onSummaryChange?.(summary); }, [summary, onSummaryChange]);
   const switchBasis = (value: InboundPriceBasis) => {
     if (value === unitCostBasis || !markChanged()) return;
@@ -533,7 +611,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
       <div className="inbound-bulk-main space-y-3">
       {buyerError && <ErpHelperText tone="danger">{buyerError}{onRetryBuyers && <> <button type="button" className="text-[#185FA5]" disabled={locked || buyerRetrying} onClick={onRetryBuyers}>重新获取</button></>}</ErpHelperText>}
       <div data-bulk-step="导入明细" className="inbound-entry-card">
-        <div className="inbound-entry-card-title">1. 导入明细</div>
+        <div className="inbound-entry-card-title">{sharedSettings ? "导入与追加明细" : "1. 导入明细"}</div>
         <div className="grid gap-3 px-3 pb-3 lg:grid-cols-[minmax(360px,1fr)_auto] lg:items-stretch">
           <label
             data-testid="inbound-bulk-dropzone"
@@ -554,7 +632,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
         {source && <div className="mx-3 mb-3 text-[12px] text-[#47637D]">已读取：{source.name}{source.sheetName ? ` · ${source.sheetName}` : ""} · {nonBlankSourceRows} 行</div>}
       </div>
 
-      <div data-bulk-step="本批设置" className="inbound-entry-card">
+      {!sharedSettings && <div data-bulk-step="本批设置" className="inbound-entry-card">
         <div className="inbound-entry-card-title">2. 本批设置</div>
         <div className="inbound-form-controls grid gap-3 px-3 pb-3 md:grid-cols-4">
           <div className="md:col-span-2">
@@ -616,7 +694,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
             />
           </label>
         </div>
-      </div>
+      </div>}
 
       {pasteOpen && <div className="inbound-entry-card inbound-form-controls p-3">
         <label className="erp-field-label mb-1.5 block">粘贴内容</label>
@@ -627,12 +705,12 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
       {source && <div className="inbound-entry-card p-3" data-testid="inbound-bulk-mapping">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="text-[13px] font-medium text-[#303642]">表头对应 <span className="font-normal text-[#8A94A3]">{source.name}{source.sheetName ? ` · ${source.sheetName}` : ""} · {nonBlankSourceRows} 行</span></div>
-          <div className="flex gap-2">{drafts.length > 0 && <button type="button" className="crm-btn crm-btn-sm" disabled={locked} onClick={() => setMappingOpen(value => !value)}>{mappingOpen ? "收起对应" : "修改对应"}</button>}{mappingOpen && <button type="button" className="crm-btn crm-btn-sm crm-btn-primary" disabled={locked || !buyerScope || nonBlankSourceRows > INBOUND_BULK_MAX_ROWS} onClick={buildPreview}>预览</button>}</div>
+          <div className="flex gap-2">{drafts.length > 0 && <button type="button" className="crm-btn crm-btn-sm" disabled={locked} onClick={() => setMappingOpen(value => !value)}>{mappingOpen ? "收起对应" : sourceImported ? "查看对应" : "修改对应"}</button>}{mappingOpen && <button type="button" className="crm-btn crm-btn-sm crm-btn-primary" disabled={locked || sourceImported || !buyerScope || nonBlankSourceRows > INBOUND_BULK_MAX_ROWS} onClick={buildPreview}>{sourceImported ? "已追加到明细" : "预览"}</button>}</div>
         </div>
         <div hidden={!mappingOpen} className={mappingOpen ? "grid gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-3" : "hidden"}>
-          {INBOUND_BULK_FIELDS.filter(field => field.key !== "operator" && !(pricingMode === "package" && field.key === "unitCost")).map(field => <label key={field.key} className="flex items-center gap-2 text-[12px] text-slate-600">
+          {INBOUND_BULK_FIELDS.filter(field => !(pricingMode === "package" && field.key === "unitCost")).map(field => <label key={field.key} className="flex items-center gap-2 text-[12px] text-slate-600">
             <span className="w-24 shrink-0 truncate">{field.label}{field.required ? " *" : ""}</span>
-            <select aria-label={`${field.label}对应列`} className={`crm-input h-8 min-w-0 flex-1 text-[12px] ${mappingErrors.some(error => error.includes(field.label)) ? "border-[#C63C3C]" : ""}`} disabled={locked} value={mapping[field.key] ?? ""} onChange={event => changeMapping(field.key, event.target.value)}>
+            <select aria-label={`${field.label}对应列`} className={`crm-input h-8 min-w-0 flex-1 text-[12px] ${mappingErrors.some(error => error.includes(field.label)) ? "border-[#C63C3C]" : ""}`} disabled={locked || sourceImported} value={mapping[field.key] ?? ""} onChange={event => changeMapping(field.key, event.target.value)}>
               <option value="">不导入</option>
               {source.headers.map((header, index) => <option key={`${header}-${index}`} value={index}>第{index + 1}列 · {header}</option>)}
             </select>
@@ -643,23 +721,30 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
 
       <div data-testid="inbound-bulk-preview" data-bulk-step="明细预览" className="inbound-entry-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E3E8EF] px-3 py-2">
-          <div className="text-[13px] font-semibold text-[#303642]">3. 明细预览 <span className="font-normal text-[#8A94A3]">{drafts.length} / {INBOUND_BULK_MAX_ROWS} 行</span></div>
+          <div className="text-[13px] font-semibold text-[#303642]">{sharedSettings ? "采购明细" : "3. 明细预览"} <span className="font-normal text-[#8A94A3]">{drafts.length} / {INBOUND_BULK_MAX_ROWS} 行</span></div>
           <div className="flex gap-2">
             <button type="button" className="crm-btn crm-btn-sm" aria-pressed={showOptionalColumns} onClick={() => setShowOptionalColumns(value => !value)}>{showOptionalColumns ? "收起更多字段" : "显示更多字段"}</button>
             <button type="button" className="crm-btn crm-btn-sm" disabled={locked || !buyerScope || drafts.length >= INBOUND_BULK_MAX_ROWS} onClick={addManualRow}>新增行</button>
           </div>
         </div>
+        <div className="inbound-bulk-location-tools">
+          <label>批量库房位置 <input className="crm-input" aria-label="批量库房位置" maxLength={64} value={batchLocation} disabled={locked} onChange={event => setBatchLocation(event.target.value)} placeholder="填写库位后选择应用范围" /></label>
+          <button type="button" className="crm-btn crm-btn-sm" disabled={locked || !batchLocation.trim()} onClick={() => applyLocation(false)}>填充空白库位</button>
+          <button type="button" className="crm-btn crm-btn-sm" disabled={locked || !batchLocation.trim() || !selectedRows.size} onClick={() => applyLocation(true)}>应用选中行（仅空白）</button>
+          <button type="button" className="crm-btn crm-btn-sm" disabled={locked || !batchLocation.trim() || !selectedRows.size} onClick={() => applyLocation(true, true)}>覆盖选中行库位…</button>
+          <small>默认保留已有库位；覆盖需再次确认。{status === "received" ? "直接入库每行必填。" : "在途可暂不填写。"}</small>
+        </div>
         <div className="inbound-bulk-table-scroll overflow-auto">
           <table className={`crm-table text-[12px] ${pricingMode === "package" ? "inbound-bulk-package-table" : ""} ${showOptionalColumns ? "min-w-[1480px]" : pricingMode === "package" ? "min-w-[880px]" : "min-w-[960px]"}`}>
             <thead><tr>
-              <th className="sticky left-0 z-30 w-[72px] min-w-[72px] bg-[#FAFAFA]">行</th>
+              <th className="sticky left-0 z-30 w-[72px] min-w-[72px] bg-[#FAFAFA]"><input type="checkbox" aria-label="选择全部明细" disabled={locked || !drafts.length} checked={!!drafts.length && drafts.every(row => selectedRows.has(row.rowKey))} onChange={event => setSelectedRows(event.target.checked ? new Set(drafts.map(row => row.rowKey)) : new Set())} /> 行</th>
               {visibleFields.map(field => <th key={field.key} className={field.key === "partNumber" ? "sticky left-[72px] z-20 min-w-[180px] bg-[#FAFAFA]" : undefined}>{field.key === "unitCost" ? priceHeader : field.label}{field.required || (field.key === "location" && status === "received") ? " *" : ""}</th>)}
               <th className="sticky right-0 z-20 bg-[#FAFAFA]">操作</th>
             </tr></thead>
             <tbody>
               {!drafts.length && <tr><td colSpan={visibleFields.length + 2} className="py-8 text-center text-[#8A94A3]">上传文件或新增行</td></tr>}
               {drafts.map(row => <tr key={row.rowKey}>
-                <td className="sticky left-0 z-20 w-[72px] min-w-[72px] whitespace-nowrap bg-white text-[12px] text-[#6B7280]">第{row.sourceRow}行</td>
+                <td className="sticky left-0 z-20 w-[72px] min-w-[72px] whitespace-nowrap bg-white text-[12px] text-[#6B7280]"><input type="checkbox" aria-label={`选择第${row.sourceRow}行`} disabled={locked} checked={selectedRows.has(row.rowKey)} onChange={event => setSelectedRows(current => { const next = new Set(current); if (event.target.checked) next.add(row.rowKey); else next.delete(row.rowKey); return next; })} /> 第{row.sourceRow}行</td>
                 {visibleFields.map(field => {
                   const error = field.key === "operator" ? procurementBuyerDraftError(row, buyerScope) || cellErrors[fieldErrorKey(row.rowKey, field.key)] : cellErrors[fieldErrorKey(row.rowKey, field.key)];
                   const missingPrice = field.key === "unitCost" && showMissingPriceFocus && !row.unitCost.trim();
@@ -677,7 +762,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
                       data-missing-price={missingPrice || undefined}
                       disabled={locked}
                       maxLength={field.maxLength}
-                      value={field.key === "supplierName" ? row.supplierName || supplierName : row[field.key]}
+                      value={field.key === "supplierName" ? row.supplierName || supplierName : (row as unknown as Record<string, string>)[field.key] ?? ""}
                       placeholder={field.key === "supplierName" ? "继承本批供应商；可单独覆盖" : undefined}
                       onChange={event => updateDraft(row.rowKey, field.key, event.target.value)}
                     />}
@@ -691,7 +776,7 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
         </div>
       </div>
 
-      <InboundDocuments draft={documentDraft} bulk disabled={baseLocked || !documentEnabled || !uploadDocument} />
+      {!sharedDocuments && <InboundDocuments draft={documentDraft} bulk disabled={baseLocked || !documentEnabled || !uploadDocument} />}
 
       {(fileError || formError || saveError) && <div role="alert" className="rounded-md border border-[#F1C7C7] bg-[#FFF8F8] px-3 py-2 text-[12px] text-[#B42318]">{saveError || formError || fileError}</div>}
 
@@ -712,10 +797,10 @@ export function BulkInboundForm({ defaultSupplierName = "", defaultSupplierConta
         <button type="button" className="crm-btn crm-btn-sm crm-btn-primary" disabled={!documentEnabled} onClick={() => documentEnabled && (isCurrentDocumentScope?.() ?? true) && uncertainPayload && submitPayload(uncertainPayload)}>重试原请求</button>
       </div>}
 
-      <div className="inbound-entry-actions">
+      {!onSubmitShared && <div className="inbound-entry-actions">
         {onCancel && <button type="button" className="crm-btn" disabled={locked} onClick={onCancel}>取消</button>}
         <button type="button" className="crm-btn crm-btn-primary" disabled={locked || documentDraft.blocked || !drafts.length || !buyerScope} onClick={requestSubmit}>{requestState === "saving" ? "录入中…" : "确认录入"}</button>
-      </div>
+      </div>}
       </div>
       {!embeddedSummary && <aside className="inbound-bulk-summary inbound-entry-card" aria-label="本批成本与付款汇总">
         <div className="inbound-entry-card-title">本批成本与付款</div>

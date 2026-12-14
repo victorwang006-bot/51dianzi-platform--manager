@@ -14,7 +14,7 @@ vi.mock("wouter", () => ({ useLocation: () => [runtime.location, vi.fn()] }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock("../../../../api/business-trpc", () => {
   const query = (name: string) => ({
-    useQuery: () => ({ data: name === "listDocuments" ? runtime.rows : name === "procurementBuyers" ? runtime.buyers : name === "photos" ? [] : name === "costs" ? {order: {revision: 0, costTotal: "6.78"}, costs: []} : name === "history" ? {events: []} : undefined, isLoading: false, isFetching: false, isError: false, isSuccess: true, refetch: vi.fn() }),
+    useQuery: (input: any) => ({ data: name === "context" ? { actorUserId: 201, salesOrderPicker: { scope: "team", teamId: 9 } } : name === "list" ? { items: [{ id: 99, name: input?.keyword || "合成供应商" }] } : name === "listDocuments" ? runtime.rows : name === "procurementBuyers" ? runtime.buyers : name === "photos" ? [] : name === "costs" ? {order: {revision: 0, costTotal: "6.78"}, costs: []} : name === "history" ? {events: []} : undefined, isLoading: false, isFetching: false, isError: false, isSuccess: true, refetch: vi.fn() }),
     useMutation: () => ({ mutate: runtime.mutations[name] ??= vi.fn(), mutateAsync: name === "uploadDocument" ? runtime.upload : (runtime.mutations[name] ??= vi.fn()), isPending: false }),
     invalidate: vi.fn(), cancel: vi.fn(),
     fetch: name === "getDocument" ? vi.fn(async ({ id }) => runtime.rows.find(row => row.id === id)) : name === "photos" ? runtime.photoRead : name === "documents" ? runtime.documentsRead : name === "documentAccess" ? runtime.access : vi.fn(),
@@ -47,9 +47,14 @@ function visibleSingle() { return form().querySelector<HTMLElement>('.i2-fields'
 function button(text: string, within: ParentNode = host) { const found = Array.from(within.querySelectorAll<HTMLButtonElement>("button")).find(node => node.textContent?.trim() === text); if (!found) throw new Error(`Missing ${text}`); return found; }
 async function click(text: string, within: ParentNode = host) { await act(async () => { button(text, within).click(); await wait(); }); }
 async function fill(label: string, value: string) {
-  const aliases: Record<string, string> = {"料号/型号": "物料1 料号/型号", "计划到货数量": "物料1 数量"};
+  const unified = !!form().querySelector('[data-testid="inbound-bulk-form"]');
+  const aliases: Record<string, string> = unified ? {"料号/型号": "第1行料号", "计划到货数量": "第1行数量", "物料1 单价": "第1行采购单价"} : {"料号/型号": "物料1 料号/型号", "计划到货数量": "物料1 数量"};
   const input = form().querySelector<HTMLInputElement>(`input[aria-label="${aliases[label] || label}"]`)!;
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); });
+  if (label === "供应商名称") {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)); });
+    await click(value, form());
+  }
 }
 async function choose(kind: string, name: string, type: string) {
   if (!form().querySelector(`[aria-label="选择${kind}"]`)) await click("照片与备注 · 单据附件展开 ↓", form());
@@ -89,10 +94,11 @@ describe("actual inbound documents UI, synthetic provider/transport only", () =>
     await act(async () => { host.querySelector<HTMLButtonElement>(`[aria-label="下载银行付款水单 ${receipt.name}"]`)!.click(); await wait(); }); expect(runtime.access).toHaveBeenCalledWith({ id: 1, key: receipt.key, mode: "download" }, { staleTime: 0 }); expect(anchorClick).toHaveBeenCalledTimes(2);
     await click("关闭", host.querySelector('[aria-label="入库单详情"]')!); await click("SYNTHETIC-ONLY-1"); expect(runtime.documentsRead).toHaveBeenCalledTimes(2);
   });
-  it("late upload after buyer/enterprise changes never associates the wrong draft; upload prevents submit/close", async () => {
+  it("late upload after authorization/enterprise changes never associates the wrong draft; upload prevents submit/close", async () => {
     const pending = deferred<any>(); runtime.upload.mockImplementation(() => pending.promise);
     await openCreate(); await validCreate(); await choose("合同", "contract.pdf", "application/pdf"); expect(button("保存为在途", form()).disabled).toBe(true); await act(async () => form().querySelector<HTMLButtonElement>('[aria-label="关闭入库单"]')!.click()); expect(form()).not.toBeNull();
-    await act(async () => { const buyer = form().querySelector<HTMLSelectElement>('select[aria-label="采购员"]')!; buyer.value = "202"; buyer.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(form().querySelector<HTMLSelectElement>('select[aria-label="采购员"]')!.disabled).toBe(true);
+    runtime.verified = false; await render();
     await act(async () => pending.resolve({ ...contract, name: "contract.pdf" })); expect(form().textContent).not.toContain("contract.pdf");
     runtime.activeStorage = "account-b:enterprise-b"; await render(); expect(button("保存为在途", form()).disabled).toBe(true);
   });
