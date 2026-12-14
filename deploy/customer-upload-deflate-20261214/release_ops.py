@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-OPS = Path('/opt/ops/customer-upload-deflate-20261214-HEtLx')
+OPS = Path('/opt/ops/customer-upload-deflate-20261214-HEtLx-r2')
 STAGE = OPS / 'stage'
 FRONT = Path('/opt/releases/20261110-customer-workbench-b7f3a2a7e317/front')
 ADMIN = FRONT.parent / 'admin'
@@ -124,12 +124,12 @@ def postcheck():
             assert new == old, 'UNRELATED_PROCESS_CHANGED ' + old['name']
     for host in ['admin.51dianzi.com', '51dianzi.com']:
         dest = OPS / (host + '-auth-health.json')
-        subprocess.run(['curl', '--retry', '3', '--retry-all-errors', '--max-time', '35', '-fsS',
+        subprocess.run(['curl', '-A', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36', '--retry', '3', '--retry-all-errors', '--max-time', '35', '-fsS',
                         'https://' + host + '/api/trpc/auth.me', '-o', str(dest)], check=True)
         data = json.loads(dest.read_text())
         assert 'result' in data and 'error' not in data, 'PUBLIC_HEALTH_FAILED ' + host
     dest = OPS / 'public-index.html'
-    subprocess.run(['curl', '--retry', '3', '--retry-all-errors', '--max-time', '35', '-fsS',
+    subprocess.run(['curl', '-A', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36', '--retry', '3', '--retry-all-errors', '--max-time', '35', '-fsS',
                     'https://admin.51dianzi.com/', '-o', str(dest)], check=True)
     assert digest(dest) == before['files'][str(PUBLIC / 'index.html')], 'PUBLIC_HTML_CHANGED'
     (OPS / 'process-reload-evidence.json').write_text(json.dumps(reloaded, indent=2) + '\n')

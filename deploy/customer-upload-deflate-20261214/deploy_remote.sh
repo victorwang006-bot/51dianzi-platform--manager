@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-OPS=/opt/ops/customer-upload-deflate-20261214-HEtLx
+OPS=/opt/ops/customer-upload-deflate-20261214-HEtLx-r2
 STAGE="$OPS/stage"
 ADMIN=/opt/releases/20261110-customer-workbench-b7f3a2a7e317/admin
 exec 9>/opt/ops/inbound-package-complete-20261210/deploy.lock
@@ -13,7 +13,7 @@ python3 "$STAGE/release_ops.py" backup
 cat > "$OPS/rollback.sh" <<'ROLLBACK'
 #!/usr/bin/env bash
 set -euo pipefail
-OPS=/opt/ops/customer-upload-deflate-20261214-HEtLx
+OPS=/opt/ops/customer-upload-deflate-20261214-HEtLx-r2
 if [ "${CUSTOMER_UPLOAD_LOCK_HELD:-0}" != 1 ]; then exec 9>/opt/ops/inbound-package-complete-20261210/deploy.lock; flock -n 9; fi
 python3 "$OPS/stage/release_ops.py" rollback
 ROLLBACK

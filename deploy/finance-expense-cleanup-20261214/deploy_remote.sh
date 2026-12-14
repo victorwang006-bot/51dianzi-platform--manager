@@ -73,8 +73,8 @@ assert h(p/'index.html')==m['newHtmlSha256']
 for f,v in before['files'].items():assert h(Path(f))==v,'PROTECTED_FILE_CHANGED '+f
 current=json.loads(subprocess.check_output(['pm2','jlist']));processes={str(x['pm_id']):{'name':x['name'],'pid':x['pid'],'status':x['pm2_env']['status']} for x in current};assert processes==before['processes'],'PROCESS_STATE_CHANGED'
 for url,wanted,name in [('https://admin.51dianzi.com/',m['newHtmlSha256'],'public-index.html'),('https://admin.51dianzi.com'+m['newUrl'],m['newAssetSha256'],'public-workbench.js')]:
- dest=o/name;subprocess.run(['curl','--retry','3','--retry-all-errors','--max-time','35','-fsS',url,'-o',str(dest)],check=True);assert h(dest)==wanted,'PUBLIC_BYTES_MISMATCH '+url
-subprocess.run(['curl','--retry','2','--max-time','25','-fsS','https://admin.51dianzi.com/api/trpc/auth.me','-o',str(o/'auth-health.json')],check=True);auth=json.loads((o/'auth-health.json').read_text());assert 'result' in auth and 'error' not in auth
+ dest=o/name;subprocess.run(['curl','-A','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36','--retry','3','--retry-all-errors','--max-time','35','-fsS',url,'-o',str(dest)],check=True);assert h(dest)==wanted,'PUBLIC_BYTES_MISMATCH '+url
+subprocess.run(['curl','-A','Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36','--retry','2','--max-time','25','-fsS','https://admin.51dianzi.com/api/trpc/auth.me','-o',str(o/'auth-health.json')],check=True);auth=json.loads((o/'auth-health.json').read_text());assert 'result' in auth and 'error' not in auth
 print('FINANCE_EXPENSE_CLEANUP_PUBLIC_HASHES_AND_ALL_PROTECTED_RUNTIME_PASS')
 PY
 trap - ERR INT TERM
