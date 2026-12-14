@@ -1,0 +1,206 @@
+{
+  "status": "deployed_and_verified",
+  "verifiedAtUtc": "2026-12-14T08:47:52.394916+00:00",
+  "target": "https://admin.51dianzi.com",
+  "existingSiteOnly": true,
+  "git": {
+    "managerBranch": "fix/finance-expense-cleanup-20261214",
+    "managerImplementationCommit": "7d0fbf687c5fad8e2afa3e593f23ea4a6db15ff7",
+    "platformBranch": "fix/customer-upload-deflate-20261214",
+    "platformImplementationCommit": "f48978c2d1ef7c026b3007a0c10116bb2ab83071",
+    "pushedWithoutMainMergeOrForce": true
+  },
+  "finance": {
+    "deployedAt": "2026-12-14T08:46:05Z",
+    "assetUrl": "/assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/OperationsFinance-expense-cleanup-20261214-2b0c59246769db7813605e18.js",
+    "assetSha256": "2b0c59246769db7813605e18c5791d5608421869e2f97c441a38567a6298a8ca",
+    "htmlSha256": "dc1562e17e6dff478dcf21fb8ebe3d78bb3ca5ce7d06f7a70a6ecde682760511",
+    "slots": 6,
+    "dependencyCount": 14,
+    "compiledDomChecks": 81,
+    "baselineDomChecks": 40,
+    "sourceUiTestsPassed": 52,
+    "sourceTypecheckPassed": true,
+    "noProcessReload": true,
+    "publicBytesExactlyMatchTestedCandidate": true,
+    "proofs": {
+      "exactInverse": true,
+      "allOutsideSlotsByteIdentical": true,
+      "onlyStaticAssetAndHtml": true,
+      "noBusinessWrites": true,
+      "noDatabaseMigration": true,
+      "noApiChanges": true,
+      "noProcessReload": true,
+      "noNewProvider": true,
+      "htmlExactInverse": true
+    },
+    "beforeAfterReadOnlySnapshots": [
+      {
+        "inboundDocuments": 12,
+        "procurementBuyerOptions": 5,
+        "financialRead": true,
+        "year": 2026,
+        "revision": 0,
+        "payrollRows": 0,
+        "employees": 10,
+        "monthlyRows": 12,
+        "businessOrders": 7,
+        "businessDetailsRead": true,
+        "notificationRead": true,
+        "platformOrders": 20,
+        "financialStateSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "financialAudit": {
+          "n": 0,
+          "lastId": "0"
+        },
+        "noBusinessWrites": true
+      },
+      {
+        "inboundDocuments": 12,
+        "procurementBuyerOptions": 5,
+        "financialRead": true,
+        "year": 2026,
+        "revision": 0,
+        "payrollRows": 0,
+        "employees": 10,
+        "monthlyRows": 12,
+        "businessOrders": 7,
+        "businessDetailsRead": true,
+        "notificationRead": true,
+        "platformOrders": 20,
+        "financialStateSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "financialAudit": {
+          "n": 0,
+          "lastId": "0"
+        },
+        "noBusinessWrites": true
+      }
+    ],
+    "rollback": "/opt/ops/finance-expense-cleanup-20261214-HEtLx/rollback.sh"
+  },
+  "upload": {
+    "deployedAt": "2026-12-14T08:45:39Z",
+    "oldFrontSha256": "9ec9be47190a57724ace68bb8b7d9461430f5e2e8e7934d9c9db21a15d2b3b05",
+    "newFrontSha256": "b6b8ae511fe76f4f0bbb929f49797b077f9c87c2b4352b0610a7df55d6195cba",
+    "unchangedAdminSha256": "254bf314a301dc19c027244e201bceded4873b6b78e6b46ec377d9b7eb19acfa",
+    "expression": "flags & ~(method === 8 ? 0x080e : 0x0808)",
+    "exactlyOneExpressionChanged": true,
+    "allOtherBundleBytesPreserved": true,
+    "flagMatrixValues": 65536,
+    "compressionMethodsChecked": [
+      0,
+      8
+    ],
+    "dedicatedTestsPassed": 78,
+    "existingSecurityTestsPassed": 66,
+    "existingManagerOnlyTestsSkipped": 111,
+    "adjacentTestsPassed": 18,
+    "adjacentPreExistingFailures": "server/hongKongLegacyUploadGuards.test.ts: two CN legacy license cases expect BAD_REQUEST but receive FORBIDDEN (current account lacks enterprise document management permission). Both fail identically with the pre-fix private-storage snapshot; no unrelated fix was attempted.",
+    "targetedTypecheckPassed": true,
+    "actualInstalledInspectorOriginalWorkbookCheck": {
+      "actualInstalledInspectorVerified": true,
+      "installedFrontSha256": "b6b8ae511fe76f4f0bbb929f49797b077f9c87c2b4352b0610a7df55d6195cba",
+      "inspectorSha256": "016cf65241dade36cce752e017b76d5b21b3d6dfb5cdd940597f6da6438573c4",
+      "originalWorkbookSha256": "b3620f8f292db7b459cf81031237b595bd6f6e4004b58a473129c89f65390e15",
+      "originalByteSize": 19856,
+      "originalFileUnchanged": true,
+      "originalWorkbookPass": true,
+      "sheetRowCounts": [
+        82,
+        42,
+        0
+      ],
+      "externalAccessAttempts": {
+        "filesystem": 0,
+        "network": 0,
+        "childProcess": 0
+      },
+      "businessWrites": 0,
+      "noCustomerWorkbookContentInGit": true
+    },
+    "beforeAfterReadOnlySnapshots": [
+      {
+        "inboundDocuments": 12,
+        "procurementBuyerOptions": 5,
+        "financialRead": true,
+        "year": 2026,
+        "revision": 0,
+        "payrollRows": 0,
+        "employees": 10,
+        "monthlyRows": 12,
+        "businessOrders": 7,
+        "businessDetailsRead": true,
+        "notificationRead": true,
+        "platformOrders": 20,
+        "financialStateSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "financialAudit": {
+          "n": 0,
+          "lastId": "0"
+        },
+        "noBusinessWrites": true
+      },
+      {
+        "inboundDocuments": 12,
+        "procurementBuyerOptions": 5,
+        "financialRead": true,
+        "year": 2026,
+        "revision": 0,
+        "payrollRows": 0,
+        "employees": 10,
+        "monthlyRows": 12,
+        "businessOrders": 7,
+        "businessDetailsRead": true,
+        "notificationRead": true,
+        "platformOrders": 20,
+        "financialStateSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "financialAudit": {
+          "n": 0,
+          "lastId": "0"
+        },
+        "noBusinessWrites": true
+      }
+    ],
+    "necessaryReloads": [
+      {
+        "id": "190",
+        "name": "dianzi51",
+        "oldPid": 2355649,
+        "newPid": 2355973
+      },
+      {
+        "id": "193",
+        "name": "dianzi51",
+        "oldPid": 2355650,
+        "newPid": 2355974
+      },
+      {
+        "id": "194",
+        "name": "dianzi51",
+        "oldPid": 2355679,
+        "newPid": 2356003
+      },
+      {
+        "id": "200",
+        "name": "dianzi51",
+        "oldPid": 2355686,
+        "newPid": 2356010
+      }
+    ],
+    "rollback": "/opt/ops/customer-upload-deflate-20261214-HEtLx-r2/rollback.sh",
+    "firstAttempt": {
+      "automaticallyRolledBack": true,
+      "reason": "Default command-line User-Agent rejected with HTTP 403 by main-site access protection; normal browser request returns HTTP 200. Retry changed only health-probe User-Agent and used a separate release directory.",
+      "failureLogSha256": "16f06ac40fc3b1078332c33eafa7291470b6ef20802acef835ac76868a079571",
+      "successLogSha256": "7fc2adbe645a93be87130afab316d29cd428b3b7095809c644ada50690805e93"
+    }
+  },
+  "scope": {
+    "noDatabaseMigration": true,
+    "noBusinessWrites": true,
+    "noTestMaterialImported": true,
+    "noUserWorkbookContentCommitted": true,
+    "noFinancialCalculationChanges": true,
+    "preservedPriorOrderAndProcurementFeatures": true,
+    "financialStateClaim": "Read-only verification snapshot and audit count unchanged for the verified scope, not an all-company audit."
+  }
+}
