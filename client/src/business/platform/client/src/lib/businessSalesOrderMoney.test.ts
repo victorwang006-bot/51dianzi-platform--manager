@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { __sv2_micro, __sv2_money, __sv2_totals, __sv2_localFinance, __sv2_payload, __sv2_validate, __sv2_error, __sv2_complete, __sv2_editPreview } from "./businessSalesOrderMoney";
+import { __sv2_micro, __sv2_money, __sv2_totals, __sv2_localFinance, __sv2_orderProfit, __sv2_payload, __sv2_validate, __sv2_error, __sv2_complete, __sv2_editPreview } from "./businessSalesOrderMoney";
 const form = () => ({ customerId: 9001, source: "company_stock", salesTaxMode: "tax_included", confirmationNote: "测试确认", customerConfirmed: true, dueDate: "2026-12-10", lines: [
   { partNumber: "PN", qty: "3", price: "26.1111", allocations: [{ lotId: 1, qty: "1", availableQty: 10 }, { lotId: 2, qty: "2", availableQty: 10 }] },
   { partNumber: "PN2", qty: "3", price: "31.2345", allocations: [{ lotId: 3, qty: "3", availableQty: 10 }] },
 ], expenses: [{ title: "运费", amount: "1.2345", note: "" }, { title: "返点", amount: "3.3333", note: "" }] });
 describe("销售 v2 上线金额与校验", () => {
-  it("逐行销售额、费用、净利润、佣金完全复用微单位算法", () => {
+  it("逐行销售额和费用后利润复用微单位算法，不计算提成", () => {
     const f = form(); const result = __sv2_totals(f);
     expect(result.sales).toBe(172036800n); expect(result.expense).toBe(4567800n);
     const finance = __sv2_localFinance({ profitBreakdown: { costAmount: "90.000000", netProfit: "66.804216" } }, f)!;
-    expect(finance.gross).toBe(71372016n); expect(finance.commissionBase).toBe(66804216n); expect(finance.com).toBe(10020000n); expect(finance.net).toBe(56784216n);
+    expect(finance.gross).toBe(71372016n); expect(finance.net).toBe(66804216n);
+    expect(finance).not.toHaveProperty("com"); expect(finance).not.toHaveProperty("rate");
   });
   it("大数与负数半分舍入", () => { expect(__sv2_micro("999999999999.9999")).toBe(999999999999999900n); expect(__sv2_money("-0.005000")).toBe("¥-0.01"); });
   it("成本字段缺失时不推算、利润面板数据返回 null", () => expect(__sv2_localFinance({}, form())).toBeNull());
@@ -17,9 +18,16 @@ describe("销售 v2 上线金额与校验", () => {
     const f = { ...form(), lines: [{ qty: "1", price: "0.0001" }], expenses: [] };
     expect(__sv2_localFinance({ profitBreakdown: { costAmount: "0.000050", netProfit: "0.000044" } }, f)!.net).toBe(44n);
   });
-  it.each([["50000", 15], ["50000.0001", 18], ["100000", 18], ["100000.0001", 20]])("整单未税净利润 %s 的档位", (amount, rate) => {
+  it.each(["50000", "50000.0001", "100000", "100000.0001"])("费用后利润 %s 不再依提成档位扣减", (amount) => {
     const f = { ...form(), salesTaxMode: "tax_excluded", lines: [{ qty: "1", price: amount }], expenses: [] };
-    expect(__sv2_localFinance({ profitBreakdown: { costAmount: "0", netProfit: amount } }, f)!.rate).toBe(rate);
+    expect(__sv2_localFinance({ profitBreakdown: { costAmount: "0", netProfit: amount } }, f)!.net).toBe(__sv2_micro(amount));
+  });
+  it("截图订单毛利55784.40，费用后利润50784.40，不扣9141.19提成", () => {
+    const o = { salesExpenses: "5000", profitBreakdown: { costAmount: "166280", netProfit: "50784.40" }, commissionPreview: { rate: 18, estimatedAmount: "9141.19" } };
+    const f = { ...form(), lines: [{ qty: "7680", price: "30" }], expenses: [{ title: "招待费", amount: "5000" }] };
+    const finance = __sv2_localFinance(o, f)!;
+    expect(finance.gross).toBe(__sv2_micro("55784.40")); expect(finance.net).toBe(__sv2_micro("50784.40"));
+    expect(__sv2_orderProfit(o)).toEqual({ gross: __sv2_micro("55784.40"), expense: __sv2_micro("5000"), net: __sv2_micro("50784.40") });
   });
   it("新建多物料多批次 payload 不改变现有接口能力", () => {
     const f = form(); expect(__sv2_validate(f, null)).toEqual([]);

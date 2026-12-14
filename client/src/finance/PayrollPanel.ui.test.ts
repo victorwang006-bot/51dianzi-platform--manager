@@ -1,0 +1,128 @@
+// @vitest-environment jsdom
+import * as React from "react";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import * as XLSX from "xlsx";
+import type { FinanceEntry, FinanceEquityWorkspace, FinanceProfit } from "@shared/financeEquity";
+import PayrollPanel from "./PayrollPanel";
+import type { FinancePanelProps } from "./ui";
+const zero: FinanceProfit = { income: 0, salesCost: 0, payroll: 0, expense: 0, incomeTax: 0, otherIncome: 0, otherExpense: 0, profitShare: 0, netProfitCents: 0, distributionBaseCents: 0, poolCents: 0 };
+function entry(id: string, employee: number, status: FinanceEntry["workflow"]["status"] = "draft", period = "2026-12"): FinanceEntry {
+  return { id, version: 2, data: { kind: "payroll", period, beneficiaryId: employee, grossCents: 100029, commissionCents: 10000, taxCents: 1000, personalDeductionsCents: 2000, employerCostCents: 30000, amountCents: 130029, paidCents: 0, sourceKey: `TEST-${id}`, description: "测试工资说明", proof: "测试凭证" }, workflow: { status, createdBy: 1, lastEditedBy: 1, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" } };
+}
+function workspace(entries: FinanceEntry[] = []): FinanceEquityWorkspace { return { companyId: "51dianzi-platform", year: 2026, revision: 1, store: { entries, years: [], templates: [] }, equity: { year: 2026, performanceRecords: [], allocationRecords: [], payments: [] }, profit: zero, totals: zero, cashInCents: 0, cashOutCents: 0, monthly: [] }; }
+let root: Root; let host: HTMLDivElement; let props: FinancePanelProps;
+async function render() { await act(async () => root.render(createElement(PayrollPanel, props))); }
+function button(label: string, exact = true): HTMLButtonElement { const found = Array.from(document.querySelectorAll("button")).find(item => exact ? item.textContent === label : item.textContent?.startsWith(label)); if (!found) throw new Error(`missing button ${label}`); return found; }
+async function click(label: string, exact = true) { await act(async () => button(label, exact).click()); }
+async function fill(label: string, value: string) {
+  const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`); if (!input) throw new Error(`missing input ${label}`);
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
+}
+async function month(value: string) { const select = document.querySelector<HTMLSelectElement>("#fc-payroll-month")!; await act(async () => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); }); }
+async function textarea(value: string) { const input = document.querySelector<HTMLTextAreaElement>("#fc-payroll-paste")!; await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); }); }
+function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { resolve, promise }; }
+async function file(buffer: Promise<ArrayBuffer>, name = "test.xlsx", size = 100) {
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="选择工资Excel文件"]')!;
+  const file = new File([], name); Object.defineProperty(file, "size", { value: size }); Object.defineProperty(file, "arrayBuffer", { value: () => buffer }); Object.defineProperty(input, "files", { configurable: true, value: [file] });
+  await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+}
+function excelBuffer() { const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["员工", "应发工资"], ["测试甲", 100]]), "工资表"); return XLSX.write(book, { type: "array", bookType: "xlsx" }) as ArrayBuffer; }
+beforeEach(() => {
+  Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true });
+  props = { workspace: workspace(), meta: { companyId: "51dianzi-platform", companyName: "测试账套", actorId: 1, canRead: true, canWrite: true, canReview: true, isSuper: false, employees: [{ id: 1, name: "测试甲", status: "active" }, { id: 2, name: "测试乙", status: "active" }, { id: 3, name: "测试丙", status: "active" }] }, send: vi.fn().mockResolvedValue(true), busy: false, onReturn: vi.fn() };
+  host = document.createElement("div"); document.body.append(host); root = createRoot(host); vi.spyOn(window, "confirm").mockReturnValue(true);
+});
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); });
+describe("PayrollPanel behavior", () => {
+  it("shows concise empty state, not old gross/source/version columns or fabricated employees", async () => {
+    await render(); expect(host.querySelector("h2")?.textContent).toMatch(/2026-\d{2}工资表/);
+    expect(host.textContent).toContain("本月尚未录入工资"); expect(host.textContent).not.toMatch(/草稿不计入核定利润|gross已含|暂无真实单据|来源编号|版本 \/ 状态/);
+    expect(host.querySelectorAll('[data-payroll-row]')).toHaveLength(0);
+  });
+  it("does not save a blank salary, but saves explicit zero as one atomic draft", async () => {
+    await render(); await month("12"); await click("新增员工工资"); await click("批量保存", false);
+    expect(props.send).not.toHaveBeenCalled(); expect(host.textContent).toContain("尚未录入");
+    await fill("测试甲应发工资", "0"); await click("批量保存", false);
+    expect(props.send).toHaveBeenCalledOnce(); expect(props.send).toHaveBeenCalledWith({ type: "payroll.save", rows: [expect.objectContaining({ data: expect.objectContaining({ grossCents: 0, amountCents: 0, paidCents: 0, sourceKey: expect.stringMatching(/^PAY-202612-1-/), description: "2026-12工资", proof: "未归档" }) })] });
+  });
+  it("preserves a draft id/source, computes net automatically and keeps employer costs separate", async () => {
+    props.workspace = workspace([entry("draft", 1)]); await render(); await month("12"); await fill("测试甲应发工资", "1200.29");
+    expect(host.querySelector('[data-payroll-row="draft"]')?.textContent).toContain("1,170.29"); await click("详情"); await fill("测试甲公司承担费用", "400");
+    expect(host.textContent).toContain("公司成本 1,600.29 元"); await click("批量保存", false);
+    expect(props.send).toHaveBeenCalledWith({ type: "payroll.save", rows: [{ id: "draft", data: expect.objectContaining({ sourceKey: "TEST-draft", grossCents: 120029, amountCents: 160029, employerCostCents: 40000, paidCents: 0 }) }] });
+  });
+  it("filters histories, locks confirmed/review rows, reuses workflows, and opens correction editor", async () => {
+    props.workspace = workspace([entry("confirmed", 1, "confirmed"), entry("review", 2, "review"), { ...entry("old", 3), supersededBy: "confirmed" }]);
+    await render(); await month("12"); expect(host.querySelectorAll('[data-payroll-row]')).toHaveLength(2); expect(host.querySelectorAll('.fc-payroll-money')).toHaveLength(0);
+    expect(host.textContent).not.toContain("TEST-confirmed"); await click("确认"); expect(props.send).toHaveBeenLastCalledWith({ type: "entry.approve", id: "review" });
+    await click("退回"); expect(props.onReturn).toHaveBeenCalled(); await click("更正版本");
+    expect(document.body.textContent).toContain("更正已确认工资");
+    const reason = document.getElementById("fc-entry-reason") as HTMLInputElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(reason, "测试更正原因"); reason.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => reason.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(props.send).toHaveBeenLastCalledWith({ type: "entry.correct", id: "confirmed", reason: "测试更正原因", data: expect.objectContaining({ sourceKey: "TEST-confirmed" }) });
+  });
+  it("warns on month switch, rejects leaving when cancelled and discards only when accepted", async () => {
+    await render(); await month("12"); await click("新增员工工资"); await fill("测试甲应发工资", "12.34");
+    vi.mocked(window.confirm).mockReturnValue(false); await month("11"); expect(document.querySelector<HTMLSelectElement>("#fc-payroll-month")!.value).toBe("12"); expect(document.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!.value).toBe("12.34");
+    expect(host.querySelector('[data-payroll-dirty="true"]')).not.toBeNull(); vi.mocked(window.confirm).mockReturnValue(true); await month("11");
+    expect(host.querySelectorAll('[data-payroll-row]')).toHaveLength(0); expect(props.send).not.toHaveBeenCalled();
+  });
+  it("renders twelve saved annual months with exact totals and opens a clicked month", async () => {
+    props.workspace = workspace([entry("nov", 1, "confirmed", "2026-11"), entry("dec", 2, "review")]); await render(); await click("年度视图");
+    expect(host.querySelectorAll('table[aria-label="年度工资汇总"] tbody tr')).toHaveLength(12); expect(host.querySelector("tfoot")?.textContent).toContain("2,000.58");
+    await click("11月"); expect(host.querySelector("h2")?.textContent).toBe("2026-11工资表"); expect(host.querySelectorAll('[data-payroll-row]')).toHaveLength(1);
+  });
+  it("copies only previous fixed wages and excludes employees already in the current month", async () => {
+    props.workspace = workspace([entry("prev-a", 1, "confirmed", "2026-11"), entry("prev-b", 2, "draft", "2026-11"), entry("current-b", 2)]); await render(); await month("12"); await click("复制上月固定工资");
+    expect(host.querySelectorAll('[data-payroll-row]')).toHaveLength(2); expect(document.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!.value).toBe("900.29");
+    await click("批量保存", false); const sent = vi.mocked(props.send).mock.calls[0][0]; expect(sent).toMatchObject({ type: "payroll.save", rows: [{ data: { grossCents: 90029, commissionCents: 0, taxCents: 0, personalDeductionsCents: 0, employerCostCents: 0, paidCents: 0 } }] });
+  });
+  it("previews Excel paste without writing, retains preview on failed save and never confirms import", async () => {
+    vi.mocked(props.send).mockResolvedValue(false); await render(); await month("12"); await click("Excel导入 / 粘贴"); await textarea("测试甲\t1000.29\t100\t10\t20\n测试乙\t0\t0\t0\t0"); await click("校验粘贴并预览");
+    expect(document.querySelectorAll('table[aria-label="工资导入预览"] tbody tr')).toHaveLength(2); expect(props.send).not.toHaveBeenCalled(); expect(document.body.textContent).toContain("实发合计 970.29 元");
+    await click("全量保存为草稿"); expect(document.body.textContent).toContain("输入已保留"); expect(document.querySelector('table[aria-label="工资导入预览"]')).not.toBeNull();
+    expect(props.send).toHaveBeenCalledWith({ type: "payroll.save", rows: expect.any(Array) }); vi.mocked(props.send).mockResolvedValue(true); await click("全量保存为草稿");
+    expect(document.querySelector('[role="dialog"]')).toBeNull(); expect(vi.mocked(props.send).mock.calls.every(([action]) => action.type === "payroll.save")).toBe(true);
+  });
+  it("blocks synchronous duplicate submits and keeps edits on failure", async () => {
+    const pending = deferred<boolean>(); vi.mocked(props.send).mockReturnValue(pending.promise); await render(); await month("12"); await click("新增员工工资"); await fill("测试甲应发工资", "10.29");
+    const save = button("批量保存", false); await act(async () => { save.click(); save.click(); }); expect(props.send).toHaveBeenCalledOnce(); expect(save.disabled).toBe(true);
+    await act(async () => pending.resolve(false)); expect(document.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!.value).toBe("10.29"); expect(host.textContent).toContain("输入已保留");
+  });
+  it("invalidates late file reads on close and on replacement file selection", async () => {
+    const old = deferred<ArrayBuffer>(); await render(); await month("12"); await click("Excel导入 / 粘贴"); await file(old.promise); await click("取消"); await click("Excel导入 / 粘贴");
+    await act(async () => old.resolve(excelBuffer())); expect(document.querySelector('table[aria-label="工资导入预览"]')).toBeNull();
+    const first = deferred<ArrayBuffer>(); await file(first.promise); await file(Promise.resolve(excelBuffer())); expect(document.querySelectorAll('table[aria-label="工资导入预览"] tbody tr')).toHaveLength(1);
+    await act(async () => first.resolve(new ArrayBuffer(0))); expect(document.body.textContent).not.toContain("缺少中文表头"); expect(document.querySelectorAll('table[aria-label="工资导入预览"] tbody tr')).toHaveLength(1);
+  });
+  it("rejects oversized files before reading and locked employee imports", async () => {
+    props.workspace = workspace([entry("confirmed", 1, "confirmed")]); await render(); await month("12"); await click("Excel导入 / 粘贴"); await file(Promise.resolve(excelBuffer()), "test.xlsx", 2 * 1024 * 1024 + 1);
+    expect(document.body.textContent).toContain("2MB"); await textarea("测试甲\t100"); await click("校验粘贴并预览"); expect(document.body.textContent).toContain("不能通过导入覆盖"); expect(props.send).not.toHaveBeenCalled();
+  });
+  it("allows native Tab navigation through row inputs in payroll order", async () => {
+    await render(); await month("12"); await click("新增员工工资"); const inputs = Array.from(host.querySelectorAll<HTMLInputElement>('[data-payroll-row] input'));
+    expect(inputs.map(input => input.getAttribute("aria-label"))).toEqual(["测试甲应发工资", "测试甲其中提成", "测试甲个税", "测试甲个人扣款"]);
+    const event = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }); inputs[0].focus(); inputs[0].dispatchEvent(event); expect(event.defaultPrevented).toBe(false); expect(inputs.every(input => input.tabIndex !== -1)).toBe(true);
+  });
+  it("pastes a numeric Excel block into editable cells without writing and rejects locked rows", async () => {
+    props.workspace = workspace([entry("draft", 1), entry("draft-b", 2)]); await render(); await month("12");
+    async function paste(text: string) {
+      const target = document.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!;
+      const event = new Event("paste", { bubbles: true, cancelable: true }); Object.defineProperty(event, "clipboardData", { value: { getData: () => text } });
+      await act(async () => target.dispatchEvent(event)); expect(event.defaultPrevented).toBe(true);
+    }
+    await paste("1500.29\t100\t10\t20\n600\t60\t6\t12");
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!.value).toBe("1500.29"); expect(document.querySelector<HTMLInputElement>('input[aria-label="测试乙应发工资"]')!.value).toBe("600.00"); expect(props.send).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    props.workspace = workspace([entry("draft", 1), entry("locked", 2, "confirmed")]); await render();
+    await paste("1000.29\t100\t10\t20\n500\t50\t5\t10");
+    expect(host.textContent).toContain("粘贴不能覆盖"); expect(document.querySelector<HTMLInputElement>('input[aria-label="测试甲应发工资"]')!.value).toBe("1500.29");
+  });
+  it("read-only permissions remove edits, imports and new employee controls", async () => {
+    props.meta.canWrite = false; props.meta.canReview = false; props.workspace = workspace([entry("draft", 1)]); await render(); await month("12");
+    expect(host.querySelectorAll('.fc-payroll-money')).toHaveLength(0); expect(host.textContent).not.toMatch(/新增员工工资|批量保存|Excel导入 \/ 粘贴|提交复核/); expect(host.textContent).toContain("导出全年");
+  });
+});

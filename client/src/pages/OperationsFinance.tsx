@@ -13,6 +13,7 @@ import type { FinanceEquityAction, FinanceEquityMutation } from "@shared/finance
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import EntriesPanel from "@/finance/EntriesPanel";
+import PayrollPanel from "@/finance/PayrollPanel";
 import OverviewPanel from "@/finance/OverviewPanel";
 import TemplatesPanel from "@/finance/TemplatesPanel";
 import EquityPanel from "@/finance/EquityPanel";
@@ -94,8 +95,16 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
     } catch (caught) { if (current() && selectionRef.current === token) setError(financeError(caught)); return false; }
     finally { lock.current = false; if (current()) setBusy(false); }
   }
+  function canLeavePayroll() {
+    return !document.querySelector('[data-payroll-dirty="true"]') || window.confirm("工资尚未保存，继续将放弃未保存输入，是否继续？");
+  }
+  function changeTab(next: FinanceTab) {
+    if (busy || next === tab || !canLeavePayroll()) return;
+    setTab(next);
+  }
   function changeYear(value: string) {
     const next = Number(value); if (!validFinanceYear(next) || next === year || busy) return;
+    if (!canLeavePayroll()) return;
     const nextEpoch = selectionEpoch + 1; selectionRef.current = `${next}:${nextEpoch}`;
     void queryClient.cancelQueries({ queryKey: [...prefix, "workspace"] }); queryClient.removeQueries({ queryKey: [...prefix, "workspace"] });
     pendingRequest.current = null;
@@ -103,12 +112,12 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
   }
   const panelProps = workspace && meta ? { workspace, meta, send, busy, onReturn: (action: (reason: string) => FinanceEquityAction) => { setReturnAction(() => action); setReturnReason(""); } } : null;
   const visibleTabs = [...TABS, { key: "equity", label: "权益管理" }];
-  const yearTools = <div className="fc-top-tools"><Label htmlFor="fc-year">年度</Label><Input id="fc-year" type="number" min={2000} max={2100} value={year} disabled={busy} onWheel={event => event.currentTarget.blur()} onChange={event => changeYear(event.target.value)} /><Button size="sm" variant="outline" disabled={busy || metaQuery.isFetching} onClick={() => { setError(null); void metaQuery.refetch(); if (meta?.canRead) void workspaceQuery.refetch(); }}>刷新</Button></div>;
+  const yearTools = <div className="fc-top-tools"><Label htmlFor="fc-year">年度</Label><Input id="fc-year" type="number" min={2000} max={2100} value={year} disabled={busy} onWheel={event => event.currentTarget.blur()} onChange={event => changeYear(event.target.value)} /><Button size="sm" variant="outline" disabled={busy || metaQuery.isFetching} onClick={() => { if (!canLeavePayroll()) return; setError(null); void metaQuery.refetch(); if (meta?.canRead) void workspaceQuery.refetch(); }}>刷新</Button></div>;
   const showTabs = !metaQuery.isFetching && !metaQuery.isPending && !metaQuery.isError && meta?.canRead === true;
   return <><div className={showTabs ? "fc-top-bar" : "fc-top-bar fc-top-bar--tools-only"}>
-    {showTabs && <div className="fc-tabs" role="tablist" aria-label="财务功能">{visibleTabs.map((item, index) => <button key={item.key} id={`fc-tab-${item.key}`} type="button" role="tab" aria-selected={tab === item.key} tabIndex={tab === item.key ? 0 : -1} aria-controls={`fc-panel-${item.key}`} onClick={() => setTab(item.key === "equity" ? item.key : TABS.find(candidate => candidate.key === item.key)?.key ?? "overview")} onKeyDown={event => {
+    {showTabs && <div className="fc-tabs" role="tablist" aria-label="财务功能">{visibleTabs.map((item, index) => <button key={item.key} id={`fc-tab-${item.key}`} type="button" role="tab" aria-selected={tab === item.key} tabIndex={tab === item.key ? 0 : -1} aria-controls={`fc-panel-${item.key}`} onClick={() => changeTab(item.key === "equity" ? item.key : TABS.find(candidate => candidate.key === item.key)?.key ?? "overview")} onKeyDown={event => {
       const next = event.key === "ArrowRight" ? (index + 1) % visibleTabs.length : event.key === "ArrowLeft" ? (index + visibleTabs.length - 1) % visibleTabs.length : event.key === "Home" ? 0 : event.key === "End" ? visibleTabs.length - 1 : null;
-      if (next === null) return; event.preventDefault(); const target = visibleTabs[next]; setTab(target.key === "equity" ? target.key : TABS.find(candidate => candidate.key === target.key)?.key ?? "overview"); document.getElementById(`fc-tab-${target.key}`)?.focus();
+      if (next === null) return; event.preventDefault(); const target = visibleTabs[next]; changeTab(target.key === "equity" ? target.key : TABS.find(candidate => candidate.key === target.key)?.key ?? "overview"); document.getElementById(`fc-tab-${target.key}`)?.focus();
     }}>{item.label}</button>)}</div>}
     {yearTools}
   </div>
@@ -118,7 +127,7 @@ function FinanceSession({ identity, actorId, isCurrent }: { identity: string; ac
         {workspaceQuery.isFetching || workspaceQuery.isPending ? <Loading /> : workspaceQuery.isError ? <Failure error={workspaceQuery.error} retry={() => { void workspaceQuery.refetch(); }} /> : panelProps ? <>
           {tab === "overview" && <OverviewPanel {...panelProps} />}
           {tab === "expense" && <><EntriesPanel {...panelProps} kinds={["expense", "otherExpense", "asset", "deposit", "prepayment"]} /><TemplatesPanel {...panelProps} /></>}
-          {tab === "payroll" && <EntriesPanel {...panelProps} kinds={["payroll"]} />}
+          {tab === "payroll" && <PayrollPanel {...panelProps} />}
           {tab === "equity" && <EquityPanel {...panelProps} />}
         </> : null}
       </div>

@@ -587,6 +587,45 @@ describe("financeEquity review, freezes, privacy and version correction", () => 
     expect(s.certifications[1].version).toBe(2);
     expect(s.certifications[0].snapshot).toEqual(snapshot);
   });
+  it("payroll.save invalidates frozen financial/allocation snapshots and respects annual review freezes", () => {
+    const state = ready();
+    const before = structuredClone(state);
+    const action = {
+      type: "payroll.save",
+      rows: [
+        {
+          data: {
+            ...baseEntry("monthly-payroll", 1300),
+            kind: "payroll",
+            beneficiaryId: 105,
+            grossCents: 1000,
+            commissionCents: 200,
+            employerCostCents: 300,
+            taxCents: 100,
+            personalDeductionsCents: 50,
+          },
+        },
+      ],
+    };
+    const changed = run(state, action);
+    expect(changed.certifications[0].stale).toBe(true);
+    expect(changed.allocationRecords[0].stale).toBe(true);
+    expect(changed.certifications[0].snapshot).toEqual(
+      before.certifications[0].snapshot
+    );
+    expect(state).toEqual(before);
+    let reviewing = run(state, {
+      type: "year.save",
+      data: { ...state.certifications[0].input, correctionReason: "核定更正" },
+    });
+    reviewing = run(reviewing, {
+      type: "year.submit",
+      id: reviewing.certifications[1].id,
+    });
+    const reviewBefore = structuredClone(reviewing);
+    expect(() => run(reviewing, action)).toThrow(/财务单据被冻结/);
+    expect(reviewing).toEqual(reviewBefore);
+  });
   it("locks source and allocation at payment review; reserves review plus confirmed gross", () => {
     let s = ready();
     s = run(s, payment(s, 1500));
@@ -595,6 +634,24 @@ describe("financeEquity review, freezes, privacy and version correction", () => 
     expect(() =>
       run(s, { type: "entry.save", data: baseEntry("new") })
     ).toThrow(/锁定/);
+    const payrollAction = {
+      type: "payroll.save",
+      rows: [
+        {
+          data: {
+            ...baseEntry("locked-payroll", 1300),
+            kind: "payroll",
+            beneficiaryId: 105,
+            grossCents: 1000,
+            commissionCents: 200,
+            employerCostCents: 300,
+            taxCents: 100,
+            personalDeductionsCents: 50,
+          },
+        },
+      ],
+    };
+    expect(() => run(s, payrollAction)).toThrow(/锁定/);
     expect(() =>
       run(s, {
         type: "allocation.save",
@@ -608,6 +665,7 @@ describe("financeEquity review, freezes, privacy and version correction", () => 
     );
     s = run(s, { type: "payment.approve", id: first }, 102);
     expect(s.payments[0].netCents).toBe(1490);
+    expect(() => run(s, payrollAction)).toThrow(/锁定/);
     expect(() =>
       run(s, {
         type: "year.save",

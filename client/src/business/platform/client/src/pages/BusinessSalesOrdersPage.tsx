@@ -102,7 +102,7 @@ function __sv2_Finance({ finance, totals, estimated }: any) {
     <section className="aui-data-panel __sv2_card">
       <div className="__sv2_heading">
         <strong>
-          {finance ? "订单利润" : "销售汇总"}
+          {finance ? "订单毛利" : "销售汇总"}
           {estimated && finance ? "（预估）" : ""}
         </strong>
       </div>
@@ -145,7 +145,7 @@ function __sv2_Finance({ finance, totals, estimated }: any) {
       {finance ? (
         <>
           <div className="__sv2_net">
-            <span>净利润</span>
+            <span>费用后利润</span>
             <b className={finance.net < 0n ? "__sv2_red" : ""}>
               {__sv2_money(finance.net)}
             </b>
@@ -2658,7 +2658,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                     return (
                       <p>
                         毛利 {__sv2_money(prevProfit?.gross)} →{" "}
-                        {finance ? __sv2_money(finance.gross) : "待核算"}；净利润{" "}
+                        {finance ? __sv2_money(finance.gross) : "待核算"}；费用后利润{" "}
                         {__sv2_money(prevProfit?.net)} →{" "}
                         {finance ? __sv2_money(finance.net) : "待核算"}
                       </p>

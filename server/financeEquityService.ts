@@ -355,6 +355,65 @@ function assertSourceUnique(
   )
     fail("单据来源重复，整批已拒绝", "CONFLICT");
 }
+interface EntryChange {
+  data: FinanceEntryInput;
+  /** 编辑时为自身；更正时为被更正的当前已审核版本。 */
+  previous?: FinanceEntry;
+}
+function payrollKey(data: FinanceEntryInput): string | undefined {
+  return data.kind === "payroll"
+    ? `${data.beneficiaryId}:${data.period}`
+    : undefined;
+}
+/** Only write-time checks: legacy duplicate rows must remain readable. */
+function assertPayrollUnique(
+  state: FinanceYearState,
+  changes: EntryChange[],
+  editedIds: Set<string> = new Set()
+): void {
+  const remaining = state.entries.filter(
+    entry => !entry.supersededBy && !editedIds.has(entry.id)
+  );
+  for (const change of changes) {
+    const key = payrollKey(change.data);
+    if (!key) continue;
+    // A pending correction deliberately coexists with its confirmed ancestors
+    // until independent approval; it reserves the month but is not a new claim.
+    const ancestors = new Set<string>();
+    let cursor = change.previous;
+    while (cursor && !ancestors.has(cursor.id)) {
+      ancestors.add(cursor.id);
+      const replacesId = cursor.replacesId;
+      cursor = state.entries.find(entry => entry.id === replacesId);
+    }
+    for (const entry of remaining) {
+      if (ancestors.has(entry.id) || payrollKey(entry.data) !== key) continue;
+      // Grandfather an unchanged pre-existing conflict, never a new claim or
+      // a move into an occupied month. This also permits correcting legacy rows.
+      if (change.previous && payrollKey(change.previous.data) === key) continue;
+      fail("同一员工同一月份工资记录重复，整批已拒绝", "CONFLICT");
+    }
+    for (const other of changes) {
+      if (other === change || payrollKey(other.data) !== key) continue;
+      if (
+        change.previous &&
+        other.previous &&
+        payrollKey(change.previous.data) === key &&
+        payrollKey(other.previous.data) === key
+      )
+        continue;
+      fail("同一员工同一月份工资记录重复，整批已拒绝", "CONFLICT");
+    }
+  }
+}
+function assertPayrollEdit(entry: FinanceEntry, data: FinanceEntryInput): void {
+  if (entry.supersededBy) fail("历史单据不可操作", "CONFLICT");
+  if (entry.data.kind !== data.kind) fail("工资编辑不得更换单据种类");
+  if (entry.replacesId && entry.data.beneficiaryId !== data.beneficiaryId)
+    fail("工资更正草稿不得更换受益人");
+  if (entry.data.sourceKey !== data.sourceKey)
+    fail("工资编辑或更正不得更换来源标识", "CONFLICT");
+}
 function checkAllEntriesReviewed(state: FinanceYearState): void {
   if (state.entries.some(e => e.workflow.status !== "confirmed"))
     fail("年度全部单据须已审核，不能核定含草稿或待审单据的年度", "CONFLICT");
@@ -575,16 +634,65 @@ export function applyFinanceAction(
     action.type.endsWith(".approve") || action.type.endsWith(".return");
   if (isReview ? !ctx.capabilities.canReview : !ctx.capabilities.canWrite)
     fail("无本模块经办/复核权限", "FORBIDDEN");
-  if (action.type.startsWith("entry.")) {
+  if (action.type === "payroll.save") {
+    invalidateFinance(state);
+    const editedIds = new Set<string>();
+    const changes: EntryChange[] = action.rows.map(row => {
+      validateEntryYear(row.data, state.year, ctx.employees);
+      const previous = row.id ? record(state.entries, row.id) : undefined;
+      if (previous) {
+        if (editedIds.has(previous.id)) fail("批次编辑记录id重复", "CONFLICT");
+        editedIds.add(previous.id);
+        assertPayrollEdit(previous, row.data);
+        if (previous.workflow.status !== "draft")
+          fail("仅草稿可编辑", "CONFLICT");
+      }
+      assertSourceUnique(
+        state,
+        row.data.sourceKey,
+        row.id,
+        previous?.replacesId
+      );
+      return { data: row.data, previous };
+    });
+    const sources = changes.map(change => change.data.sourceKey);
+    if (new Set(sources).size !== sources.length)
+      fail("批次来源重复", "CONFLICT");
+    assertPayrollUnique(state, changes, editedIds);
+    // All rows have passed validation before applying any row. The service
+    // persists this isolated clone and its single audit in the existing tx.
+    for (const { data, previous } of changes) {
+      if (previous) {
+        editWorkflow(previous.workflow, actorId, now);
+        previous.data = clone(data);
+      } else
+        state.entries.push({
+          id: newId(),
+          version: 1,
+          data: clone(data),
+          workflow: workflow(actorId, now),
+        });
+    }
+  } else if (action.type.startsWith("entry.")) {
     invalidateFinance(state);
     if (action.type === "entry.save") {
       validateEntryYear(action.data, state.year, ctx.employees);
       const entry = action.id ? record(state.entries, action.id) : undefined;
+      if (
+        entry &&
+        (entry.data.kind === "payroll" || action.data.kind === "payroll")
+      )
+        assertPayrollEdit(entry, action.data);
       assertSourceUnique(
         state,
         action.data.sourceKey,
         action.id,
         entry?.replacesId
+      );
+      assertPayrollUnique(
+        state,
+        [{ data: action.data, previous: entry }],
+        new Set(entry ? [entry.id] : [])
       );
       if (entry) {
         editWorkflow(entry.workflow, actorId, now);
@@ -610,7 +718,9 @@ export function applyFinanceAction(
         action.data.beneficiaryId !== old.data.beneficiaryId
       )
         fail("更正不得更换单据种类或工资受益人");
+      if (old.data.kind === "payroll") assertPayrollEdit(old, action.data);
       assertSourceUnique(state, action.data.sourceKey, undefined, old.id);
+      assertPayrollUnique(state, [{ data: action.data, previous: old }]);
       state.entries.push({
         id: newId(),
         version: old.version + 1,
@@ -627,6 +737,10 @@ export function applyFinanceAction(
         if (seen.has(row.sourceKey)) fail("批次来源重复");
         seen.add(row.sourceKey);
       }
+      assertPayrollUnique(
+        state,
+        action.rows.map(data => ({ data }))
+      );
       for (const row of action.rows)
         state.entries.push({
           id: newId(),
@@ -673,6 +787,7 @@ export function applyFinanceAction(
       const data = { ...clone(t.entry), period, sourceKey, paidCents: 0 };
       delete data.paidDate;
       validateEntryYear(data, state.year, ctx.employees);
+      assertPayrollUnique(state, [{ data }]);
       state.entries.push({
         id: newId(),
         version: 1,
@@ -1276,13 +1391,15 @@ async function assertGlobalSources(
   action: FinanceEquityAction
 ): Promise<void> {
   const sources =
-    action.type === "entry.import"
-      ? action.rows.map(r => r.sourceKey)
-      : action.type === "entry.save" || action.type === "entry.correct"
-        ? [action.data.sourceKey]
-        : action.type === "payment.save"
+    action.type === "payroll.save"
+      ? action.rows.map(r => r.data.sourceKey)
+      : action.type === "entry.import"
+        ? action.rows.map(r => r.sourceKey)
+        : action.type === "entry.save" || action.type === "entry.correct"
           ? [action.data.sourceKey]
-          : [];
+          : action.type === "payment.save"
+            ? [action.data.sourceKey]
+            : [];
   if (!sources.length) return;
   const others = await tx
     .select({ data: financeEquityYears.data })
@@ -1506,19 +1623,17 @@ export function createFinanceEquityService(database: FinanceDatabaseProvider) {
           .update(financeEquityYears)
           .set({ data: after, revision, updatedAt: new Date() })
           .where(eq(financeEquityYears.id, row.id));
-        await tx
-          .insert(financeEquityAudits)
-          .values({
-            companyId: COMPANY,
-            year: input.year,
-            actorId: actor.id,
-            requestId: input.requestId,
-            requestHash: hash,
-            action: input.action.type,
-            beforeData: { revision: row.revision, data: before },
-            afterData: { revision, data: after },
-            responseData: response,
-          });
+        await tx.insert(financeEquityAudits).values({
+          companyId: COMPANY,
+          year: input.year,
+          actorId: actor.id,
+          requestId: input.requestId,
+          requestHash: hash,
+          action: input.action.type,
+          beforeData: { revision: row.revision, data: before },
+          afterData: { revision, data: after },
+          responseData: response,
+        });
         return response;
       });
       const auto = await loadLiveFinanceAutoLedger(
@@ -1586,19 +1701,17 @@ export function createFinanceEquityService(database: FinanceDatabaseProvider) {
           .where(eq(financeEquityYears.id, control.id));
         const response = { revision, grants: await grants(tx) };
         assertAuditSize(before, response, response);
-        await tx
-          .insert(financeEquityAudits)
-          .values({
-            companyId: COMPANY,
-            year: 0,
-            actorId: actor.id,
-            requestId: input.requestId,
-            requestHash: hash,
-            action: "grant",
-            beforeData: { revision: control.revision, grants: before },
-            afterData: response,
-            responseData: response,
-          });
+        await tx.insert(financeEquityAudits).values({
+          companyId: COMPANY,
+          year: 0,
+          actorId: actor.id,
+          requestId: input.requestId,
+          requestHash: hash,
+          action: "grant",
+          beforeData: { revision: control.revision, grants: before },
+          afterData: response,
+          responseData: response,
+        });
         return response;
       });
     },

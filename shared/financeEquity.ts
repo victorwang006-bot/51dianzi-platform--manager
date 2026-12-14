@@ -366,6 +366,25 @@ export type FinanceYearState = z.infer<typeof financeYearStateSchema>;
 export const financeEquityActionSchema = z.discriminatedUnion("type", [
   z
     .object({
+      type: z.literal("payroll.save"),
+      rows: z
+        .array(
+          z
+            .object({
+              id: id.optional(),
+              data: financeEntryInputSchema.refine(
+                data => data.kind === "payroll",
+                "工资批量保存仅接受payroll单据"
+              ),
+            })
+            .strict()
+        )
+        .min(1)
+        .max(500),
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal("entry.save"),
       id: id.optional(),
       data: financeEntryInputSchema,
@@ -624,7 +643,9 @@ export interface FinanceEquityMine {
 /** meta(undefined), workspace({year}), mine({year}), mutate(envelope), grant(envelope).
  * 每次写入返回新 workspace；grant expectedRevision 使用 meta.grantsRevision（与年度 revision 独立）。
  * requestId 全模块全局唯一：相同操作者/规范化 payload 重放原结果，任何不同内容冲突。
- * CSV由前端解析后 entry.import；后端全量≤500行校验、原子写入、不执行任意CSV公式。
+ * CSV/Excel由前端解析后 entry.import 或 payroll.save；后端全量≤500行校验、原子写入，不执行任意公式。
+ * payroll.save rows={id?,data}：仅工资草稿可编辑，保留sourceKey；同员工月份不得新增活动记录冲突。
+ * 批量保存不替代entry.submit/approve/return或entry.correct；仍须独立双人复核。
  */
 export type FinanceEquityRpcContract = {
   meta: { input: undefined; output: FinanceEquityMeta };

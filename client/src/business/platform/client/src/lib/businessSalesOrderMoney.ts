@@ -242,31 +242,15 @@ export function __sv2_localFinance(base: any, f: any) {
       f.salesTaxMode === "tax_included" ? __sv2_div(margin * 13n, 100n) : 0n,
     grossNumerator = margin * (f.salesTaxMode === "tax_included" ? 87n : 100n),
     gross = __sv2_div(grossNumerator, 100n),
-    commissionBaseNumerator = grossNumerator - t.expense * 100n,
-    commissionBase = __sv2_div(commissionBaseNumerator, 100n),
-    rate =
-      commissionBaseNumerator <= 50000n * __sv2_SCALE * 100n
-        ? 15
-        : commissionBaseNumerator <= 100000n * __sv2_SCALE * 100n
-          ? 18
-          : 20,
-    com =
-      __sv2_div(
-        (commissionBaseNumerator > 0n ? commissionBaseNumerator : 0n) * BigInt(rate),
-        100n * 100n * 10000n,
-      ) * 10000n,
-    net = gross - t.expense - com;
+    net = gross - t.expense;
   return {
     sales: t.sales,
     cost,
     margin,
     tax,
     gross,
-    commissionBase,
     expense: t.expense,
     net,
-    rate,
-    com,
     goods: base.profitBreakdown.goodsAmount,
     procFee: base.profitBreakdown.procurementExpenseAmount,
   };
@@ -274,30 +258,9 @@ export function __sv2_localFinance(base: any, f: any) {
 export function __sv2_orderProfit(o: any) {
   if (!__sv2_known(o)) return null;
   const expense = __sv2_micro(o.salesExpenses ?? "0"),
-    commissionBase = __sv2_micro(o.profitBreakdown.netProfit),
-    gross = commissionBase + expense,
-    com =
-      o.commissionPreview?.estimatedAmount != null
-        ? __sv2_micro(o.commissionPreview.estimatedAmount)
-        : (() => {
-            const rate =
-              commissionBase <= 50000n * __sv2_SCALE
-                ? 15n
-                : commissionBase <= 100000n * __sv2_SCALE
-                  ? 18n
-                  : 20n;
-            const pos = commissionBase > 0n ? commissionBase : 0n;
-            return __sv2_div(pos * rate, 100n * 10000n) * 10000n;
-          })(),
-    rate =
-      o.commissionPreview?.rate ??
-      (commissionBase <= 50000n * __sv2_SCALE
-        ? 15
-        : commissionBase <= 100000n * __sv2_SCALE
-          ? 18
-          : 20),
-    net = gross - expense - com;
-  return { gross, expense, commissionBase, com, rate, net };
+    net = __sv2_micro(o.profitBreakdown.netProfit),
+    gross = net + expense;
+  return { gross, expense, net };
 }
 export function __sv2_payload(f: any, requestId: any) {
   const common = {
