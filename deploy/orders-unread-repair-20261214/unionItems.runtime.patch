@@ -1,0 +1,24 @@
+--- newInformation.admin.1239d4b93447da6dee2e949ea32293a199af59355728d26038cac36dc323f875.runtime.mjs
++++ newInformation.admin.1bf5690907fb3b578d246a0377be268c50fe4e2a87f7c3519de392691057f99e.runtime.mjs
+@@ -2494,7 +2494,7 @@
+ }
+ function unionItems(proven) {
+   const union = /* @__PURE__ */ new Map();
+-  for (const { facts } of proven) {
++  for (const { entry, facts } of proven) {
+     for (const row of facts.items) {
+       const key = JSON.stringify([row.id, row.version]);
+       const previous = union.get(key);
+@@ -2507,9 +2507,11 @@
+         countKey: row.countKey
+       };
+       if (previous && (previous.occurredAt !== normalized.occurredAt || previous.actorKey !== normalized.actorKey || previous.historical !== normalized.historical || previous.countKey !== normalized.countKey)) fail2();
++      const children = (row.children ?? []).map((child) =>
++        entry.sourceKind === "nativeOrders" && child === "mall" ? "platform" : child);
+       union.set(key, {
+         ...normalized,
+-        children: Array.from(/* @__PURE__ */ new Set([...previous?.children ?? [], ...row.children ?? []])).sort()
++        children: Array.from(/* @__PURE__ */ new Set([...previous?.children ?? [], ...children])).sort()
+       });
+     }
+   }

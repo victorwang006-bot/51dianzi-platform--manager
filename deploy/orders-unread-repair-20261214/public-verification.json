@@ -1,0 +1,31 @@
+[
+  {
+    "path": "/",
+    "status": 200,
+    "sha256": "9a541327e162994dfebad2099aa75c4116ffb5a087f2056bbb023319d085a5be",
+    "verified": true
+  },
+  {
+    "path": "/assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/Orders-orders-unread-20261214-ace91f37441078ec11ef344b.js",
+    "status": 200,
+    "sha256": "ace91f37441078ec11ef344bf1116a26366820d641481cacbf466928d7e81df5",
+    "verified": true
+  },
+  {
+    "path": "/assets/AdminNewInformation-orders-unread-20261214-028cdc59b8d671f3fa23bc0c.js",
+    "status": 200,
+    "sha256": "028cdc59b8d671f3fa23bc0c0a6feb423b35441ad04d95b69bd6706313313c47",
+    "verified": true
+  },
+  {
+    "path": "/assets/DashboardLayout-orders-unread-20261214-54f04c9129ec28edfae9ca10.js",
+    "status": 200,
+    "sha256": "54f04c9129ec28edfae9ca107373c35007a1976e739cd0da50fd7e7b9c99f118",
+    "verified": true
+  },
+  {
+    "path": "/api/trpc/newInformation.summary",
+    "status": 403,
+    "anonymousDenied": true
+  }
+]

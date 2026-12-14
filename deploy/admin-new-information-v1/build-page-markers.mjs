@@ -99,6 +99,15 @@ export async function build(){
    const safeRefs=family==='CrmSalesOrders'?`__niListReady?${rowRefs}:[]`:rowRefs;
    const prelude=`const ${business?'__niBusiness=__NIUseBusinessScope(),':''}__niPageRows=(${safeReceiver}??[]),__niListReady=Boolean(${ready}),__niRows=__NI.useAdminNewInformationContextRows({module:${JSON.stringify(module)},refs:${safeRefs},${scope||business?'scope:'+(scope??'String(__niBusiness.merchantId)')+',':''}listReady:__niListReady}),__niDisplayed=[...__niPageRows].sort((left,right)=>Number(__niRows.getRow(${JSON.stringify(prefix+':')}+right.id).isNew)-Number(__niRows.getRow(${JSON.stringify(prefix+':')}+left.id).isNew));\n`;
    patch(insert,insert,prelude,'shared native hook consumes actual current query/status/generation barrier');
+   if(family==='Orders'){
+    const shell=finalReturn.expression;assert(ts.isCallExpression(shell)&&shell.expression.getText(a)==='s.jsx'&&shell.arguments[0].getText(a)==='v','reviewed platform DashboardLayout shell');
+    const child=prop(shell.arguments[1],'children')?.initializer;assert(child,'platform shell content');
+    const contentName='__niOrdersListContent';
+    patch(fn.name.getStart(a),fn.name.end,contentName,'notification hook executes inside the existing Provider, not above it');
+    patch(shell.getStart(a),child.getStart(a),'','move original DashboardLayout to a hook-free parent wrapper');
+    patch(child.end,shell.end,'','preserve exact original list content');
+    patch(fn.end,fn.end,`\nfunction ${name}(){return s.jsx(v,{children:s.jsx(${contentName},{})});}\n`,'React renders content under exactly one original DashboardLayout');
+   }
    const rowPatches=patches.filter(p=>p.start>=rowArrow.getStart(a)&&p.end<=rowArrow.end).map(p=>({...p,start:p.start-rowArrow.getStart(a),end:p.end-rowArrow.getStart(a)}));
    const rowText=apply(rowArrow.getText(a),rowPatches);
    const fixture={family,url,function:name,functionStart:fn.getStart(a),module,prefix,prelude,ready,receiver:receiver.getText(a),rowRenderer:rowText,rowParameter:id,source:sources[R+'/client/src/'+sourcePaths[family]],bridge};fixtures.push(fixture);families.push({family,function:name,module,prefix,queryReady:ready,displayedReceiver:receiver.getText(a),realRowRef:true,actualFieldBadge:true,fixtureIndex:fixtures.length-1});seen.add(family);

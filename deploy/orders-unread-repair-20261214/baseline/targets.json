@@ -1,0 +1,30 @@
+[
+  {
+    "label": "nav",
+    "url": "/assets/DashboardLayout-sales-nav-20261211-02f2817610cd93709d00a12b.js",
+    "local": "/home/ubuntu/51-debug/production/nav.js",
+    "sha256": "02f2817610cd93709d00a12b66c497b1ee20139d4629ec7d497f8717d81e8f2e",
+    "bytes": 100316
+  },
+  {
+    "label": "workbench",
+    "url": "/assets/BusinessWorkbenchPage-sales-nav-20261211-25132668e24ca1a7394d6724.js",
+    "local": "/home/ubuntu/51-debug/production/workbench.js",
+    "sha256": "25132668e24ca1a7394d672449a69a7c27b117694b2253d8b90ec158a34d9bb3",
+    "bytes": 7521319
+  },
+  {
+    "label": "orders",
+    "url": "/assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/Orders-airy-8d47b5660895e1bffc7e1ac3.js",
+    "local": "/home/ubuntu/51-debug/production/orders.js",
+    "sha256": "8d47b5660895e1bffc7e1ac360269eff210a2e2be762789634aa66afaee1b507",
+    "bytes": 25168
+  },
+  {
+    "label": "runtime",
+    "url": "/assets/AdminNewInformation-unread-stable-20261124-7e021657b20ee32a94a00e9c52ab97cb23fe12a61a03fd2dd95632d56fb654e3.js",
+    "local": "/home/ubuntu/51-debug/production/runtime.js",
+    "sha256": "7e021657b20ee32a94a00e9c52ab97cb23fe12a61a03fd2dd95632d56fb654e3",
+    "bytes": 302974
+  }
+]

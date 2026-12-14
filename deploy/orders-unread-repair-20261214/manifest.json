@@ -1,0 +1,47 @@
+{
+  "status": "local_candidate_only_not_deployed",
+  "oldRuntimePath": "/home/ubuntu/manager/deploy/customer-unread-notification-repair-20261122-1724/runtime/newInformation.admin.1239d4b93447da6dee2e949ea32293a199af59355728d26038cac36dc323f875.runtime.mjs",
+  "oldRuntimeSha256": "1239d4b93447da6dee2e949ea32293a199af59355728d26038cac36dc323f875",
+  "oldRuntimeBytes": 119656,
+  "candidateFile": "newInformation.admin.1bf5690907fb3b578d246a0377be268c50fe4e2a87f7c3519de392691057f99e.runtime.mjs",
+  "candidateSha256": "1bf5690907fb3b578d246a0377be268c50fe4e2a87f7c3519de392691057f99e",
+  "candidateBytes": 119799,
+  "productionOldFileHashVerified": false,
+  "productionVerificationOwner": "requesting operator",
+  "patchScope": "unionItems only",
+  "outsideUnionItemsByteIdentical": true,
+  "oldFunction": {
+    "startLine": 2495,
+    "endLine": 2517,
+    "startByte": 106393,
+    "endByteExclusive": 107416,
+    "sha256": "d8acbbe7d84daa45953187fde20ffe1a5909e896ab0e222975e6585934463424"
+  },
+  "newFunction": {
+    "startLine": 2495,
+    "endLine": 2519,
+    "startByte": 106393,
+    "endByteExclusive": 107559,
+    "sha256": "7ea8ee35bdc982aade797eb07e5dffc2733d0a8723022e34bb9975f50f4caeb0"
+  },
+  "exactChanges": [
+    "Destructure entry alongside facts in proven iteration.",
+    "Map only nativeOrders source child mall to platform; preserve other children.",
+    "Merge normalized children into the existing physical id/version union."
+  ],
+  "unchanged": [
+    "physical id",
+    "version",
+    "occurredAt",
+    "actorKey",
+    "historical",
+    "countKey",
+    "physical dedup key",
+    "scope and snapshot hashing algorithms",
+    "authorization",
+    "account fence",
+    "seen state",
+    "sellerOrders mall child"
+  ],
+  "credentials": "No credential-pattern or sensitive-named literal found in static base-runtime scan; no credentials added."
+}

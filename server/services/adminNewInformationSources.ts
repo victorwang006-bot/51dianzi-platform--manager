@@ -132,7 +132,7 @@ function validFacts(raw: unknown, entry: Entry): NewInformationFactsResult {
 }
 function unionItems(proven: readonly ProvenEntry[]): AdminNewInformationEvent[] {
   const union = new Map<string, AdminNewInformationEvent>();
-  for (const { facts } of proven) {
+  for (const { entry, facts } of proven) {
     for (const row of facts.items) {
       const key = JSON.stringify([row.id, row.version]);
       const previous = union.get(key);
@@ -148,9 +148,11 @@ function unionItems(proven: readonly ProvenEntry[]): AdminNewInformationEvent[] 
       // Merge aliases only for the exact canonical physical record + immutable event.
       // No front creator ID is converted to an admin key. Only source-stored native
       // admin provenance can match the module scope's admin:<localId> for self-seen.
+      const children = (row.children ?? []).map(child =>
+        entry.sourceKind === "nativeOrders" && child === "mall" ? "platform" : child);
       union.set(key, {
         ...normalized,
-        children: Array.from(new Set([...(previous?.children ?? []), ...(row.children ?? [])])).sort(),
+        children: Array.from(new Set([...(previous?.children ?? []), ...children])).sort(),
       });
     }
   }

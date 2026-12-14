@@ -638,7 +638,7 @@ function DashboardLayoutContent({ children }: DashboardLayoutContentProps) {
   const newInformationCanRead = Object.values(newInformationModuleCanRead).some(Boolean);
   const renderBadge = (item: MenuItem, source?: SalesOrderSource) => {
     const module = adminNewInformationModuleForPath(item.path);
-    if (module) return <AdminNewInformationMenuBadge module={module} source={source ?? (item.path === "/orders" ? "mall" : undefined)} />;
+    if (module) return <AdminNewInformationMenuBadge module={module} source={source ?? (item.path === "/orders" ? "platform" : undefined)} />;
     const count =
       item.path === "/messages"
         ? unreadTotal

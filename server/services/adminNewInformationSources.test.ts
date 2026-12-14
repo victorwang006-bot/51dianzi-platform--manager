@@ -151,7 +151,71 @@ describe("local admin provider registry: authorized complete facts, no module re
     f.facts.set("native:orders", result("native-orders", [order]));
     const all = await available(f.list("sales"));
     expect(all.items.map(row => row.id)).toEqual(["crm-sales:17", "order:17"]);
-    expect(all.items.find(row => row.id === "order:17")?.children).toEqual(["mall", "outbound"]);
+    expect(all.items.find(row => row.id === "order:17")?.children).toEqual(["mall", "outbound", "platform"]);
+  });
+  it.each([
+    ["native-only", ["platform"]],
+    ["seller-only", ["mall"]],
+  ] as const)("routes %s sales children without changing physical metadata or facts", async (kind, children) => {
+    const f = fixture();
+    const order = event("order:90185", {
+      version: "cancel:2026-12-13T01:00:00.000Z", occurredAt: "2026-12-13T01:00:00.000Z",
+      actorKey: "front:458902", countKey: "order:90185", children: ["mall"],
+    });
+    if (kind === "native-only") {
+      f.permissions(["orders.read"]);
+      f.binding(null);
+      f.facts.set("native:orders", result("native-orders", [order]));
+    } else {
+      f.grant("orders");
+      f.set(11, methods.seller, [order]);
+    }
+    const all = await available(f.list("sales"));
+    expect(all.items).toEqual([{ ...order, children: [...children] }]);
+    expect((await available(f.lookup([order.id], undefined, "sales"))).items).toEqual(all.items);
+    expect((await available(f.list("sales"))).snapshot).toBe(all.snapshot);
+    expect(order.children).toEqual(["mall"]);
+    if (kind === "native-only") expect(f.reads.readBusinessFacts).not.toHaveBeenCalled();
+    else expect(f.reads.nativeOrderFacts).not.toHaveBeenCalled();
+  });
+  it("merges native and seller aliases into mall/platform once per physical order event", async () => {
+    const f = fixture();
+    f.grant("orders");
+    f.permissions(["orders.read"]);
+    const order = event("order:90185", { children: ["mall"] });
+    f.facts.set("native:orders", result("native-orders", [order, order]));
+    f.set(11, methods.seller, [order]);
+    f.set(12, methods.seller, [order]);
+    const all = await available(f.list("sales"));
+    expect(all.items).toEqual([{ ...order, actorKey: undefined, countKey: undefined, children: ["mall", "platform"] }]);
+    expect((await available(f.lookup([order.id], undefined, "sales"))).items).toEqual(all.items);
+    const nativeOnly = await available(f.lookup([order.id], "native:orders", "sales"));
+    const sellerOnly = await available(f.lookup([order.id], "merchant:11", "sales"));
+    expect(nativeOnly.items[0].children).toEqual(["platform"]);
+    expect(sellerOnly.items[0].children).toEqual(["mall"]);
+    expect(nativeOnly.scope).toEqual(all.scope);
+    expect(sellerOnly.scope).toEqual(all.scope);
+  });
+  it("keeps business sales children as business", async () => {
+    const f = fixture();
+    f.grant("orders");
+    const sale = event("crm-sales:90185", { children: ["business"] });
+    f.set(11, methods.crm, [sale]);
+    const all = await available(f.list("sales"));
+    expect(all.items).toEqual([{ ...sale, actorKey: undefined, countKey: undefined }]);
+    expect((await available(f.lookup([sale.id], undefined, "sales"))).items).toEqual(all.items);
+  });
+  it("preserves other native children and does not invent platform when mall is absent", async () => {
+    const f = fixture();
+    f.permissions(["orders.read"]);
+    f.binding(null);
+    f.facts.set("native:orders", result("native-orders", [
+      event("order:1", { children: ["mall", "business", "outbound", "platform"] }),
+      event("order:2", { children: ["outbound"] }), event("order:3"),
+    ]));
+    expect((await available(f.list("sales"))).items.map(row => row.children)).toEqual([
+      ["business", "outbound", "platform"], ["outbound"], [],
+    ]);
   });
   it("keeps several immutable inquiry events for one presentation record, never Map-last-wins", async () => {
     const f = fixture();
