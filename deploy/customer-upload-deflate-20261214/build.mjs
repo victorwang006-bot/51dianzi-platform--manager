@@ -1,0 +1,24 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';import ts from 'typescript';import vm from 'node:vm';import {createRequire} from 'node:module';import esbuild from 'esbuild';
+import {sha,parse,find,applyEdits,checkNewBindings} from '../orders-reliability-20261211/native_analysis.mjs';
+assert(process.argv.includes('--sources-ready'));
+const root='/home/ubuntu/work/material-upload-fix-20261214',out=root+'/output',file='/home/ubuntu/platform/server/services/customerUploadPrivateStorage.ts';
+const before=fs.readFileSync(root+'/baseline/front-index.js','utf8'),source=fs.readFileSync(file,'utf8'),a=parse(before),s=ts.createSourceFile('source.ts',source,99,true,ts.ScriptKind.TS);
+assert.equal(sha(before),'9ec9be47190a57724ace68bb8b7d9461430f5e2e8e7934d9c9db21a15d2b3b05');
+const one=(xs,label)=>{assert.equal(xs.length,1,label);return xs[0]};
+const zip=one(find(a,n=>ts.isFunctionDeclaration(n)&&n.name?.text==='checkedZip'),'production checkedZip');
+const mask=n=>ts.isBinaryExpression(n)&&n.operatorToken.kind===ts.SyntaxKind.AmpersandToken&&n.left.getText(n.getSourceFile())==='flags'&&ts.isPrefixUnaryExpression(n.right)&&n.right.operator===ts.SyntaxKind.TildeToken;
+const old=one(find(zip,mask),'old flags expression'),src=one(find(s,mask),'source flags expression');assert.equal(old.getText(a),'flags & ~2056');
+const transpiled=ts.transpileModule('const __value = '+src.getText(s)+';',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const expr=parse(transpiled).statements[0].declarationList.declarations[0].initializer.getText();assert(expr.includes('method')&&expr.includes('flags'),'Source must selectively allow method-specific flags');
+const edits=[{start:old.getStart(a),end:old.end,text:expr,label:'Allow only legal Deflate compression option flags'}],r=applyEdits(before,edits),candidate=r.output;parse(candidate);const binding=checkNewBindings(candidate,edits);
+const require=createRequire('/home/ubuntu/manager/package.json');
+const start=candidate.indexOf('// server/services/customerUploadPrivateStorage.ts'),end=candidate.indexOf('// server/services/',start+10);assert(start>=0&&end>start);
+const section=candidate.slice(start,end),code=esbuild.transformSync(section+'\nexport {inspectCustomerUploadFile};',{format:'cjs',target:'node22'}).code;
+const m={exports:{}},ctx={module:m,exports:m.exports,require:n=>{assert(['node:crypto','node:fs','node:fs/promises','node:path','node:os','node:zlib','xlsx'].includes(n));if(n==='node:fs/promises')return {__esModule:true};return require(n)},Buffer,TextDecoder,process:{env:{NODE_ENV:'test'}},console};vm.runInNewContext(code,ctx,{timeout:5000});
+const original='/home/ubuntu/upload/pasted_file_53DfsE_电子料清单_简单核价(1).xlsx',bytes=fs.readFileSync(original);const result=m.exports.inspectCustomerUploadFile({fileName:'电子料清单_简单核价(1).xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',base64:bytes.toString('base64')});assert.equal(result.byteSize,bytes.length);assert.equal(result.sha256,sha(bytes));assert.equal(result.manifest.sheets.length,3);
+const evaluateFlags=vm.runInNewContext('(flags,method)=>('+expr+')');
+for(const method of [0,8])for(let flags=0;flags<=0xffff;flags++){const oldReject=Boolean(flags&~0x0808),actual=Boolean(evaluateFlags(flags,method));const permitted=method===8?0x080e:0x0808;assert.equal(actual,Boolean(flags&~permitted));if(method===0)assert.equal(actual,oldReject);}
+assert.equal(sha(fs.readFileSync(file)),sha(source));fs.mkdirSync(out,{recursive:true});
+const manifest={scope:'customer-upload-deflate-20261214',builtAt:new Date().toISOString(),remotePath:'/opt/releases/20261110-customer-workbench-b7f3a2a7e317/front/dist/index.js',oldSha256:sha(before),newSha256:sha(candidate),sourceFile:file,sourceSha256:sha(source),edits:edits.map(e=>({start:e.start,end:e.end,oldSha256:sha(e.oldText),oldText:e.oldText,text:e.text})),sourceExpression:src.getText(s),proofs:{exactInverse:r.restoredByteEqual,allOutsideSlotsByteIdentical:true,noDatabaseMigration:true,noBusinessDataWrites:true,noAdminChanges:true,full65536FlagsMatrixForBothMethods:true},binding,unchangedSegments:r.unchanged,originalWorkbook:{sha256:sha(bytes),bytes:bytes.length,inspectedUsingActualCandidate:true,sheets:result.manifest.sheets.map(v=>({name:v.sheetName,rows:v.rows.length}))},reloadRequired:['dianzi51']};
+fs.writeFileSync(out+'/front-index.js',candidate);fs.writeFileSync(out+'/manifest.json',JSON.stringify(manifest,null,2)+'\n');
+console.log('CUSTOMER_UPLOAD_DEFLATE_CANDIDATE_PASS',JSON.stringify({old:manifest.oldSha256,new:manifest.newSha256,slots:1,sourceExpression:manifest.sourceExpression,originalWorkbookPass:true,originalBytes:bytes.length,noBusinessWrites:true}));

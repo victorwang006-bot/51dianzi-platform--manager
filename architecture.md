@@ -24,6 +24,14 @@ InboundOrderEditor/BulkInboundForm 上轮统一明细结构、库位操作、计
 
 采购供应商修改继续使用原inbound.updateDocument完整事务，只提交成员id/revision及必要supplierName/note，并使用整单版本和固定UUID。保留原recordDocumentPayment收款方、金额校验及付款历史；本轮不修改已校正业务资料。
 
+## 费用页与物料上传
+
+EntriesPanel以kinds包含expense仅在费用页隐藏标题统计、长说明和CSV入口及弹窗；共享收入/销售成本面板仍保留CSV。TemplatesPanel只删除空模板长说明。费用表、手工操作、模板生成及工资Excel导出保持原链路，不改算法、后端权限或历史记录。生产只替换实际财务资源的六个JSX槽位，克隆原importmap scope并保留全部依赖；真实编译组件覆盖空态、有数据、只读与共享面板的DOM回归。
+
+platform原生customerUploadPrivateStorage.checkedZip对Deflate(method=8)使用0x080e白名单，stored(method=0)保持0x0808，纠正把合法压缩选项bits1/2误判为危险条目的问题。加密、Zip64、CRC、本地头一致性、路径、宏/外链、解压限额仍按原规则拒绝。appendFile及storage.put继续共用同一inspectCustomerUploadFile，不绕过二次校验。原Excel仅在隔离检查器离线验收，不提交到Git或导入真实物料。
+
+上传后端以实时front/dist/index.js为基线，只替换一个白名单表达式，其余字节经逆恢复证明不变。先以同一发布锁、SHA守卫、私有备份和原子替换上线，只滚动加载dianzi51，不重载admin；只读健康和业务验收通过后，再独立切换费用静态资源，第二步不重启任何进程。两个发布不并行，不全量构建覆盖其他热修复，不执行数据库迁移或业务写入。
+
 ## 发布策略
 
 以2026-12-14采购付款入口上线后的实时HTML/工作台、实际主资源和front/admin API文件作为哈希基线。前端仅替换订单、客户选择、提示相关实际块，原生React、tRPC、QueryClient和通知注册保持同一个实例；其余字节通过逆恢复及未变分段证明保留。克隆新资源importmap scope并校验每条依赖解析。

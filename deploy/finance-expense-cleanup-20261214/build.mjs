@@ -1,0 +1,32 @@
+import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';import ts from 'typescript';
+import {sha,parse,find,applyEdits,checkNewBindings} from '../orders-reliability-20261211/native_analysis.mjs';
+assert(process.argv.includes('--sources-ready'));
+const root='/home/ubuntu/work/finance-expense-cleanup-20261214',base=root+'/baseline',out=root+'/output';
+const metadata=JSON.parse(fs.readFileSync(base+'/baseline.json')),oldUrl=metadata.urls[0],before=fs.readFileSync(base+'/finance-0.js','utf8'),html=fs.readFileSync(base+'/index.html','utf8'),ast=parse(before);
+assert.equal(metadata.urls.length,1);assert.equal(sha(before),metadata[oldUrl].sha256);assert.equal(sha(html),metadata.htmlSha256);
+const one=(xs,label)=>{assert.equal(xs.length,1,label);return xs[0]};
+const ancestor=(n,p)=>{for(let a=n;a;a=a.parent)if(p(a))return a;throw Error('Missing ancestor')};
+const literal=text=>one(find(ast,n=>ts.isStringLiteral(n)&&n.text===text),text);
+const call=n=>ancestor(n,ts.isCallExpression);
+const empty=literal('暂无真实单据。录入并复核后才参与年度核定。'),entryFn=ancestor(empty,ts.isFunctionDeclaration);
+const kinds=one(entryFn.parameters[0].name.elements.filter(e=>e.propertyName?.getText(ast)==='kinds'||!e.propertyName&&e.name.getText(ast)==='kinds'),'kinds binding').name.getText(ast);
+const gate=n=>`(${kinds}.includes("expense")?null:(${n.getText(ast)}))`;
+const stats=call(one(find(entryFn,n=>(ts.isTemplateTail(n)||ts.isNoSubstitutionTemplateLiteral(n))&&n.text.includes('草稿不计入核定利润')),'statistics'));
+const csv=one(find(entryFn,n=>ts.isCallExpression(n)&&n.arguments.some(a=>ts.isObjectLiteralExpression(a)&&a.properties.some(p=>ts.isPropertyAssignment(p)&&p.name.getText(ast)==='children'&&ts.isStringLiteral(p.initializer)&&p.initializer.text==='CSV全量导入草稿')&&a.properties.some(p=>ts.isPropertyAssignment(p)&&p.name.getText(ast)==='onClick'))),'CSV button');
+const dialog=ancestor(literalIn(entryFn,'CSV全量导入草稿',csv),n=>ts.isCallExpression(n)&&n.arguments.some(a=>ts.isObjectLiteralExpression(a)&&a.properties.some(p=>ts.isPropertyAssignment(p)&&p.name.getText(ast)==='open')));
+function literalIn(fn,text,excluded){return one(find(fn,n=>ts.isStringLiteral(n)&&n.text===text&&!ancestor(n,ts.isCallExpression).getText(ast).includes('onClick')),'dialog title');}
+const note=call(literal('资产、押金和预付款保留独立记录，不直接扣利润。固定月度费用请在下方模板中配置，再按月份生成草稿。'));
+const template=call(literal('暂无固定费用模板。可录入房租、物业、通讯、软件服务等真实月度费用；生成单据后仍须逐笔提交复核。'));
+const edits=[[stats,gate(stats),'Expense header statistics'],[csv,gate(csv),'Expense CSV button'],[note,'null','Expense explanatory note'],[call(empty),gate(call(empty)),'Expense empty explanation'],[dialog,gate(dialog),'Expense CSV dialog'],[template,'null','Template empty explanation']].map(([n,text,label])=>({start:n.getStart(ast),end:n.end,text,label}));
+assert.equal(edits.length,6);const result=applyEdits(before,edits),finance=result.output;parse(finance);const binding=checkNewBindings(finance,edits);
+const newUrl=path.posix.dirname(oldUrl)+'/OperationsFinance-expense-cleanup-20261214-'+sha(finance).slice(0,24)+'.js';
+const match=html.match(/<script[^>]*type="importmap"[^>]*>([\s\S]*?)<\/script>/),map=JSON.parse(match[1]),nm=structuredClone(map);
+for(const table of [nm.imports,...Object.values(nm.scopes||{})])for(const [k,v]of Object.entries(table))if(v===oldUrl)table[k]=newUrl;
+if(map.scopes?.[oldUrl])nm.scopes[newUrl]=structuredClone(nm.scopes[oldUrl]);
+const resolve=(spec,from,m)=>{const key=/^[./]/.test(spec)?new URL(spec,'https://admin.51dianzi.com'+from).pathname:spec;for(const table of [...Object.keys(m.scopes||{}).filter(k=>from.startsWith(k)).sort((a,b)=>b.length-a.length).map(k=>m.scopes[k]),m.imports]){if(Object.hasOwn(table,key))return table[key];if(Object.hasOwn(table,spec))return table[spec];}return key;};
+let dependencyCount=0;for(const n of find(ast,n=>ts.isImportDeclaration(n)||ts.isExportDeclaration(n)&&n.moduleSpecifier||ts.isCallExpression(n)&&n.expression.kind===ts.SyntaxKind.ImportKeyword)){const s=n.moduleSpecifier||n.arguments?.[0];if(!s||!ts.isStringLiteral(s))continue;assert.equal(resolve(s.text,newUrl,nm),resolve(s.text,oldUrl,map));dependencyCount++;}
+const nextHtml=html.replace(match[1],JSON.stringify(nm));assert.equal(nextHtml.replace(JSON.stringify(nm),match[1]),html);
+const sourceHashes=Object.fromEntries(['EntriesPanel.tsx','TemplatesPanel.tsx'].map(n=>{const p='/home/ubuntu/manager/client/src/finance/'+n;return[p,sha(fs.readFileSync(p))]}));
+const manifest={scope:'finance-expense-cleanup-20261214',builtAt:new Date().toISOString(),oldHtmlSha256:sha(html),newHtmlSha256:sha(nextHtml),oldUrl,newUrl,oldAssetSha256:sha(before),newAssetSha256:sha(finance),sourceHashes,dependencyCount,patches:edits.map(e=>({start:e.start,end:e.end,oldSha256:sha(e.oldText),text:e.text,label:e.label})),binding,unchangedSegments:result.unchanged,proofs:{exactInverse:result.restoredByteEqual,allOutsideSlotsByteIdentical:true,onlyStaticAssetAndHtml:true,noBusinessWrites:true,noDatabaseMigration:true,noApiChanges:true,noProcessReload:true,noNewProvider:true,htmlExactInverse:true}};
+fs.mkdirSync(out,{recursive:true});for(const[n,s]of Object.entries({'finance.js':finance,'workbench.js':finance,'index.html':nextHtml,'manifest.json':JSON.stringify(manifest,null,2)+'\n'}))fs.writeFileSync(out+'/'+n,s);
+console.log('FINANCE_EXPENSE_NARROW_BUILD_PASS',JSON.stringify({newUrl,sha256:sha(finance),htmlSha256:sha(nextHtml),slots:6,dependencyCount,entryFunction:entryFn.name.text}));
