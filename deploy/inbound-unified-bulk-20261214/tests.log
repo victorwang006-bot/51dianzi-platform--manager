@@ -1,0 +1,43 @@
+[WARN] The "pnpm" field in package.json is no longer read by pnpm. The following keys were ignored: "pnpm.patchedDependencies", "pnpm.overrides". See https://pnpm.io/settings for the new home of each setting.
+
+ RUN  v2.1.9 /home/ubuntu/manager
+
+ ✓ client/src/business/platform/client/src/pages/InboundManagement.logicalDocuments.test.ts (23 tests) 2997ms
+   ✓ 逻辑入库单实际render（纯合成API，无生产写入） > 主RK为2而服务端items为[1,2]时，真实编辑保存全成员一次且主物料正确 311ms
+   ✓ 逻辑入库单实际render（纯合成API，无生产写入） > 打包成本4000只计一次；费用保留原RK归属，改价独立且明确其他资料未保存 324ms
+ ✓ client/src/business/platform/client/src/components/inbound/InboundSupplierDropdown.test.ts (34 tests) 2372ms
+ ✓ client/src/business/platform/client/src/components/inbound/InboundUnifiedEntry.test.ts (17 tests) 5455ms
+   ✓ 真实父编辑器 + 统一采购明细表（无网络/数据库写入） > 手工 → 粘贴 → Excel追加到同表，保留原库位、附件UUID和手工修改，重复预览不重复导入 691ms
+   ✓ 真实父编辑器 + 统一采购明细表（无网络/数据库写入） > 填空白/选中行默认保留已有值，覆盖必须明确二次确认 570ms
+   ✓ 真实父编辑器 + 统一采购明细表（无网络/数据库写入） > 打包总价仅填一次，税切换与父汇总/费用/批量payload一致 469ms
+   ✓ 真实父编辑器 + 统一采购明细表（无网络/数据库写入） > 顶部采购员修改作用于默认行，明确导入采购员不被顶部默认静默覆盖 334ms
+   ✓ 真实父编辑器 + 统一采购明细表（无网络/数据库写入） > 多行资料补充失败冻结完整快照，重试使用原采购员并不重写已成功资料 349ms
+   ✓ 真实父编辑器 + 统一采购明细表（无网络/数据库写入） > 附件上传期间锁顶部和提交，完成后同一父请求可保存 302ms
+   ✓ 真实父编辑器 + 统一采购明细表（无网络/数据库写入） > 统一表更多字段保留封装批次并进入原资料补充接口，不丢单据及行备注 422ms
+   ✓ 真实父编辑器 + 统一采购明细表（无网络/数据库写入） > 父owner变化对迟到附件做fencing，不把旧附件带入新归属的提交 315ms
+ ✓ client/src/business/platform/client/src/pages/InboundManagement.documents.test.ts (13 tests) 5801ms
+   ✓ actual inbound documents UI, synthetic provider/transport only > new create uploads bind the original UUID and submit stable refs without changing unpaid/amount fields 1100ms
+   ✓ actual inbound documents UI, synthetic provider/transport only > optional attachments allow ordinary create, and a failed/unknown create retains its UUID 669ms
+   ✓ actual inbound documents UI, synthetic provider/transport only > late upload after authorization/enterprise changes never associates the wrong draft; upload prevents submit/close 798ms
+   ✓ v2 server-authorized documents-only legacy edit > online v2 flag discovered after editing switches to strict documents-only payload (previous metadata is not sent) 596ms
+   ✓ v2 server-authorized documents-only legacy edit > server access flag can select documents-only without propagating mode/flag/url into save refs 323ms
+   ✓ v2 server-authorized documents-only legacy edit > buyerless or flagged-false row never locally infers documents-only, modern original transaction stays intact 520ms
+ ✓ client/src/business/platform/client/src/components/inbound/InboundPackageEntry.test.ts (12 tests) 1987ms
+   ✓ package entry actual components > bulk package rows inherit supplier, allow overrides, omit row prices and submit one total 424ms
+ ✓ client/src/business/platform/client/src/components/inbound/InboundDocuments.test.ts (23 tests) 728ms
+ ✓ client/src/business/platform/client/src/components/inbound/InboundDocuments.v2.test.ts (22 tests) 895ms
+ ✓ client/src/business/platform/client/src/components/inbound/BulkInboundForm.buyers.test.ts (14 tests) 2115ms
+ ✓ client/src/business/platform/client/src/components/inbound/BulkInboundForm.documents.test.ts (6 tests) 1633ms
+   ✓ real bulk documents without transport/DB > shares optional batch docs at top-level and preserves upload-bound UUID through quantity and buyer edits 428ms
+ ✓ client/src/business/platform/client/src/components/inbound/InboundOrderEditor.test.ts (7 tests) 917ms
+ ↓ client/src/business/platform/client/src/components/inbound/InboundPackageNative.test.ts (2 tests | 2 skipped)
+ ✓ client/src/business/platform/client/src/components/inbound/procurementBuyerSelection.test.ts (8 tests) 10ms
+ ✓ client/src/business/platform/client/src/lib/inboundPackagePricing.test.ts (13 tests) 12ms
+ ✓ client/src/business/platform/client/src/components/inbound/InboundOrderMoney.test.ts (13 tests) 11ms
+ ✓ client/src/business/platform/client/src/lib/inboundEntryTax.test.ts (3 tests) 6ms
+
+ Test Files  14 passed | 1 skipped (15)
+      Tests  208 passed | 2 skipped (210)
+   Start at  06:28:57
+   Duration  55.69s (transform 1.25s, setup 0ms, collect 20.98s, tests 24.94s, environment 5.24s, prepare 1.18s)
+

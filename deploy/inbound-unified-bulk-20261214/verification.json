@@ -1,0 +1,47 @@
+{
+  "scope": "inbound-unified-bulk-20261214",
+  "sourceRegression": {
+    "passedFiles": 14,
+    "passedTests": 208,
+    "skippedFiles": 1,
+    "skippedTests": 2,
+    "skippedReason": "Historical InboundPackageNative baseline file was absent; replaced for this release by current production candidate AST, same-provider and compiled parent-plus-Bulk rendering checks.",
+    "newParentBulkIntegrationTests": 17,
+    "typescriptNoEmit": "passed",
+    "gitDiffCheck": "passed",
+    "allRepositoryTestsClaimed": false
+  },
+  "candidate": {
+    "exactlyReplacedNativeFunctions": 2,
+    "directDependencyResolutionsPreserved": 66,
+    "providerSmokesPassed": 3,
+    "compiledParentAndBulkIntegrated": true,
+    "unrelatedBundleBytesIdentical": true,
+    "inverseRestoreVerified": true,
+    "newAssetSha256": "ea08ac7aaaba098f14309ae17c7bb5b381df8bad50e8149c7cdf70afc510be59",
+    "newHtmlSha256": "4bb74707e9f3f9940d224bfe6d97c99ef6308fdeec540178a964342f204e1a48"
+  },
+  "independentReview": {
+    "newP0P1BlockersFound": 0,
+    "essentialIntegrationTestsRepeated": 4,
+    "readOnly": true
+  },
+  "productionPreflight": {
+    "inboundDocumentsRead": 11,
+    "procurementBuyerOptionsRead": 5,
+    "businessOrdersRead": 6,
+    "platformOrdersRead": 20,
+    "monthlyRowsRead": 12,
+    "employeeCountRead": 10,
+    "financialStateUnchanged": true,
+    "bulkInputSchemaParsers": 1,
+    "bulkCostsRetainedByActualProductionParser": true,
+    "schemaProbeExecutedMutation": false
+  },
+  "validationLimits": {
+    "productionBusinessWrites": false,
+    "productionTestOrdersCreated": false,
+    "productionBrowserLoginPerformed": false,
+    "authenticatedProductionBrowserVisualCheck": false
+  }
+}
