@@ -1,0 +1,38 @@
+{
+  "scope": "profile-payroll-20261215",
+  "builtAt": "2026-12-15T08:15:59.181Z",
+  "oldHtmlSha256": "8ffb3d105a4befd62ec81f065e78da7668130d4c83696bae7555da28a6456e0a",
+  "newHtmlSha256": "789ec27afd036605b3666ef8e097920a204355f2019053002198738be3ef3ca5",
+  "htmlProfileUrlRewrites": 9,
+  "frontendAssets": [
+    {
+      "name": "profile.js",
+      "oldUrl": "/assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/Profile-order-detail-fix-20261215-ec44f2f55a33b6e529f59506.js",
+      "oldSha256": "ec44f2f55a33b6e529f5950695d5d91e9b251abe92992fd3fa645c388738f8ca",
+      "newUrl": "/assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/Profile-payroll-20261215-4adb9a31b8829e69ba07e9f6.js",
+      "newSha256": "4adb9a31b8829e69ba07e9f64fe70c7f17df92958af9625d123851913309dd1d",
+      "bytes": 86089
+    },
+    {
+      "name": "profile-payroll.css",
+      "oldUrl": null,
+      "oldSha256": null,
+      "newUrl": "/assets/profile-payroll-20261215-32460fc12d6e02b5aa1888d4.css",
+      "newSha256": "32460fc12d6e02b5aa1888d4e6c97d6a53a2360628a70386ac6a39fc6f8eb2a1",
+      "bytes": 1916
+    }
+  ],
+  "backend": {
+    "expectedAdminIndexSha": "42f8f0ec73be46f882ee1358622cb81d11b07f858b22ab510e81d70563b9a37e",
+    "oldRuntimeName": "finance-equity-payroll-procurement-policy-20261214-bc20ff2a9817acc5deaf754c.mjs",
+    "oldRuntimeSha": "bc20ff2a9817acc5deaf754cbfacfba3f462f77ddb2382750ff8ba810533ee3a",
+    "noDatabaseMigration": true,
+    "noBusinessDataWrites": true,
+    "selfIsolatedReadOnly": true
+  },
+  "proofs": {
+    "profileExactInverse": true,
+    "htmlExactInverse": true,
+    "unboundIdentifiers": []
+  }
+}

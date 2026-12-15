@@ -17,6 +17,7 @@ import { useProfileBusinessQuery } from "./profileBusinessQuery";
 import { ProfileCommissionDrawer } from "./ProfileCommissionDrawer";
 import { ProfileCommissionResults } from "./ProfileCommissionResults";
 import { ProfilePerformanceResults, type DetailTypeFilter } from "./ProfilePerformanceResults";
+import { ProfilePayrollStrip } from "./ProfilePayrollStrip";
 import { commissionYuan, isPositiveDecimal, sumDecimalStrings } from "./commissionPresentation";
 import "./ProfileBusiness.css";
 
@@ -74,9 +75,16 @@ function BusinessFailure({ label, retry, fetching, unavailable }: {
   </Button></div>;
 }
 
-export default function ProfileBusinessPanel({ prefix, isCurrent }: {
+export default function ProfileBusinessPanel({
+  prefix,
+  isCurrent,
+  nativeAccount,
+  actorId,
+}: {
   prefix: readonly unknown[];
   isCurrent(): boolean;
+  nativeAccount?: boolean;
+  actorId?: number;
 }) {
   // Use the same bound client as the profile/security operations, not a new RPC client.
   const rpc = trpc.useUtils().client.personalCenter;
@@ -290,6 +298,15 @@ export default function ProfileBusinessPanel({ prefix, isCurrent }: {
         <span className="pc-v2-tz-hint">北京时间 · 人民币原口径</span>
       </div>
     </div>
+
+    <ProfilePayrollStrip
+      month={selection.month}
+      refreshRevision={selection.groupRevision}
+      prefix={businessPrefix}
+      isCurrent={current}
+      nativeAccount={nativeAccount}
+      actorId={actorId}
+    />
 
     {companiesQuery.isFetching ? <BusinessLoading label="授权公司" /> : companiesQuery.isError ? (
       <BusinessFailure label="授权公司" retry={() => { void companiesQuery.refetch(); }} fetching={companiesQuery.isFetching} />

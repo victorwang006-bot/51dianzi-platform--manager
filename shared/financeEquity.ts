@@ -115,6 +115,7 @@ export const financeEntryInputSchema = z
     commissionCents: financeMoneySchema.optional(),
     employerCostCents: financeMoneySchema.optional(),
     taxCents: financeMoneySchema.optional(),
+    personalSocialInsuranceCents: financeMoneySchema.optional(),
     personalDeductionsCents: financeMoneySchema.optional(),
     // 必须保持optional，不默认补空数组/字符串，避免改变历史JSON与请求哈希。
     payrollOtherItems: financePayrollOtherItemsSchema.optional(),
@@ -133,6 +134,7 @@ export const financeEntryInputSchema = z
       v.commissionCents,
       v.employerCostCents,
       v.taxCents,
+      v.personalSocialInsuranceCents,
       v.personalDeductionsCents,
     ];
     if (v.kind !== "payroll") {
@@ -171,7 +173,9 @@ export const financeEntryInputSchema = z
     if (v.payrollCommissionSources !== undefined && v.payrollCommissionSources.reduce((sum, item) => sum + BigInt(item.amountCents), 0n) !== commission)
       ctx.addIssue({ code: "custom", message: "关联来源合计必须等于提成，不能手工覆盖" });
     if (
-      BigInt(v.taxCents ?? 0) + BigInt(v.personalDeductionsCents ?? 0) >
+      BigInt(v.taxCents ?? 0) +
+        BigInt(v.personalSocialInsuranceCents ?? 0) +
+        BigInt(v.personalDeductionsCents ?? 0) >
       gross
     )
       ctx.addIssue({ code: "custom", message: "个人净工资不得为负" });
@@ -710,6 +714,40 @@ export interface FinanceEquityMine {
   }>;
   pending: boolean;
 }
+/** 个人中心工资条只读返回，严格按当前登录员工隔离，不含公司成本、财务内部备注或他人信息。 */
+export interface FinanceMyPayrollOtherItem {
+  id: string;
+  kind: "reimbursement" | "bonus" | "extra";
+  label: string;
+  amountCents: number;
+}
+export interface FinanceMyPayrollCommissionSource {
+  key: string;
+  kind: "sales" | "procurement";
+  orderNo: string;
+  amountCents: number;
+}
+export interface FinanceMyPayrollRecord {
+  id: string;
+  period: string;
+  status: "draft" | "review" | "confirmed";
+  fixedCents: number;
+  grossCents: number;
+  commissionCents: number;
+  commissionLinked: boolean;
+  commissionSources: FinanceMyPayrollCommissionSource[];
+  personalSocialInsuranceCents: number;
+  personalDeductionsCents: number;
+  taxCents: number;
+  otherTotalCents: number;
+  otherItems: FinanceMyPayrollOtherItem[];
+  netCents: number;
+}
+export interface FinanceMyPayroll {
+  year: number;
+  actorId: number;
+  records: FinanceMyPayrollRecord[];
+}
 /** meta(undefined), workspace({year}), mine({year}), mutate(envelope), grant(envelope).
  * 每次写入返回新 workspace；grant expectedRevision 使用 meta.grantsRevision（与年度 revision 独立）。
  * requestId 全模块全局唯一：相同操作者/规范化 payload 重放原结果，任何不同内容冲突。
@@ -721,6 +759,7 @@ export type FinanceEquityRpcContract = {
   meta: { input: undefined; output: FinanceEquityMeta };
   workspace: { input: { year: number }; output: FinanceEquityWorkspace };
   mine: { input: { year: number }; output: FinanceEquityMine };
+  myPayroll?: { input: { year: number }; output: FinanceMyPayroll };
   payrollSources?: { input: FinancePayrollSourcesInput; output: FinancePayrollSources };
   mutate: { input: FinanceEquityMutation; output: FinanceEquityWorkspace };
   grant: {

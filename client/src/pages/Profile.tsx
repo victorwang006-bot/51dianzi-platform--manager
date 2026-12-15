@@ -457,7 +457,7 @@ function ProfileSession({ identity, epoch, refresh, logout, loginMethod, nativeF
 
       {relogin && <p className="pc-state" role="status">安全设置已更新，正在退出并前往登录页…</p>}
 
-      {tab === "performance" && <ProfileBusinessPanel prefix={prefix} isCurrent={currentSession} />}
+      {tab === "performance" && <ProfileBusinessPanel prefix={prefix} isCurrent={currentSession} nativeAccount={nativeFinanceAccount} actorId={actorId} />}
       {tab === "equity" && <ProfileEquityPanel prefix={prefix} isCurrent={currentSession} nativeAccount={nativeFinanceAccount} actorId={actorId} />}
     </div>
 

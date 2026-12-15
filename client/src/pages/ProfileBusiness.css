@@ -223,6 +223,67 @@
   font-weight: 500;
   white-space: nowrap;
 }
+.personal-center .pc-kpi-badge-linked {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #ecfdf5;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.personal-center .pc-kpi-strip.pc-kpi-strip--payroll {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.personal-center .pc-kpi-strip--payroll-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 10px 14px;
+}
+.personal-center .pc-kpi-value-btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+}
+.personal-center .pc-kpi-value-btn:hover {
+  text-decoration: underline;
+}
+.personal-center .pc-kpi-value-btn:focus-visible,
+.personal-center .pc-payroll-mask-btn:focus-visible {
+  outline: 2px solid #185fa5;
+  outline-offset: 2px;
+}
+.personal-center .pc-payroll-mask-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.personal-center .pc-payroll-mask-btn:hover {
+  border-color: #185fa5;
+  color: #185fa5;
+}
 .personal-center .pc-business-commission-help {
   display: inline-flex;
   align-items: center;
@@ -823,6 +884,15 @@
   .personal-center .pc-kpi-cell:nth-child(5) {
     border-top: 1px solid #f1f5f9;
   }
+  .personal-center .pc-kpi-strip.pc-kpi-strip--payroll {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .personal-center .pc-kpi-strip--payroll .pc-kpi-cell:nth-child(4) {
+    border-left: 0;
+  }
+  .personal-center .pc-kpi-strip--payroll .pc-kpi-cell:nth-child(n + 4) {
+    border-top: 1px solid #f1f5f9;
+  }
 }
 
 @media (max-width: 767px) {
@@ -833,6 +903,18 @@
     border-left: 0;
   }
   .personal-center .pc-kpi-cell:nth-child(n + 3) {
+    border-top: 1px solid #f1f5f9;
+  }
+  .personal-center .pc-kpi-strip.pc-kpi-strip--payroll {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .personal-center .pc-kpi-strip--payroll .pc-kpi-cell:nth-child(4) {
+    border-left: 1px solid #f1f5f9;
+  }
+  .personal-center .pc-kpi-strip--payroll .pc-kpi-cell:nth-child(odd) {
+    border-left: 0;
+  }
+  .personal-center .pc-kpi-strip--payroll .pc-kpi-cell:nth-child(n + 3) {
     border-top: 1px solid #f1f5f9;
   }
   .personal-center .pc-v2-card-bar {

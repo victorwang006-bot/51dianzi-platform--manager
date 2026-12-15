@@ -58,6 +58,9 @@ export function createFinanceEquityRouter({
     mine: procedure
       .input(financeEquityQuerySchema)
       .query(({ ctx, input }) => service.mine(proof(ctx), input.year)),
+    myPayroll: procedure
+      .input(financeEquityQuerySchema)
+      .query(({ ctx, input }) => service.myPayroll(proof(ctx), input.year)),
     mutate: procedure
       .input(financeEquityMutationSchema)
       .mutation(({ ctx, input }) => service.mutate(proof(ctx), input)),

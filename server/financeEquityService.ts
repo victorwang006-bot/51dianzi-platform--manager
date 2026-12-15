@@ -19,8 +19,9 @@ import {
   type FinancePayrollSources,
   type FinanceEquityMutation,
   type FinanceEquityGrantInput,
-  type FinanceEquityAction,
-  type FinanceEquityMeta,
+  type FinanceEquityMine,
+  type FinanceMyPayroll,
+  type FinanceEquityMutation,
   type FinanceEquityWorkspace,
   type FinanceEquityMine,
   type FinanceYearState,
@@ -1259,6 +1260,7 @@ export function financeMine(
         netCents: money(
           BigInt(e.data.grossCents ?? 0) -
             BigInt(e.data.taxCents ?? 0) -
+            BigInt(e.data.personalSocialInsuranceCents ?? 0) -
             BigInt(e.data.personalDeductionsCents ?? 0) +
             (e.data.payrollOtherItems ?? []).reduce(
               (sum, item) => sum + (item.kind === "reimbursement" ? BigInt(item.amountCents) : 0n),
@@ -1287,6 +1289,89 @@ export function financeMine(
       safe.payments.some(
         p => p.data.adminUserId === actorId && p.workflow.status === "review"
       ),
+  };
+}
+export function financeMyPayroll(
+  state: FinanceYearState,
+  actorId: number
+): FinanceMyPayroll {
+  const safe = validateFinanceYear(state);
+  const yearPrefix = `${safe.year}-`;
+  const records = safe.entries
+    .filter(
+      e =>
+        e.data.kind === "payroll" &&
+        e.data.beneficiaryId === actorId &&
+        !e.supersededBy &&
+        e.data.period.startsWith(yearPrefix)
+    )
+    .map(e => {
+      const grossCents = e.data.grossCents ?? 0;
+      const commissionCents = e.data.commissionCents ?? 0;
+      const taxCents = e.data.taxCents ?? 0;
+      const personalSocialInsuranceCents =
+        e.data.personalSocialInsuranceCents ?? 0;
+      const personalDeductionsCents = e.data.personalDeductionsCents ?? 0;
+      const rawOther = Array.isArray(e.data.payrollOtherItems)
+        ? e.data.payrollOtherItems
+        : [];
+      let reimbursement = 0n;
+      let taxableOther = 0n;
+      const otherItems = rawOther.map(item => {
+        if (item.kind === "reimbursement") {
+          reimbursement += BigInt(item.amountCents);
+        } else {
+          taxableOther += BigInt(item.amountCents);
+        }
+        return {
+          id: item.id,
+          kind: item.kind,
+          label: item.label,
+          amountCents: item.amountCents,
+        };
+      });
+      const rawFixed =
+        BigInt(grossCents) - BigInt(commissionCents) - taxableOther;
+      const fixedCents = money(rawFixed > 0n ? rawFixed : 0n);
+      const otherTotalCents = money(reimbursement + taxableOther);
+      const netCents = money(
+        BigInt(grossCents) +
+          reimbursement -
+          BigInt(taxCents) -
+          BigInt(personalSocialInsuranceCents) -
+          BigInt(personalDeductionsCents)
+      );
+      const commissionLinked = Array.isArray(e.data.payrollCommissionSources);
+      const commissionSources = commissionLinked
+        ? e.data.payrollCommissionSources!.map(src => ({
+            key: src.key,
+            kind: src.kind,
+            orderNo: src.orderNo,
+            amountCents: src.amountCents,
+          }))
+        : [];
+      return {
+        id: e.id,
+        period: e.data.period,
+        status: e.workflow.status,
+        fixedCents,
+        grossCents,
+        commissionCents,
+        commissionLinked,
+        commissionSources,
+        personalSocialInsuranceCents,
+        personalDeductionsCents,
+        taxCents,
+        otherTotalCents,
+        otherItems,
+        netCents,
+      };
+    })
+    .sort((a, b) => a.period.localeCompare(b.period));
+  return {
+    year: safe.year,
+    actorId,
+    records,
   };
 }
 
@@ -1735,6 +1820,18 @@ export function createFinanceEquityService(database: FinanceDatabaseProvider) {
         const actor = await lockActor(tx, proof);
         const row = await loadYear(tx, year, false);
         return financeMine(stateFromRow(row, year), actor.id);
+      });
+    },
+    async myPayroll(
+      proof: FinanceActorSession,
+      year: number
+    ): Promise<FinanceMyPayroll> {
+      financeYearSchema.parse(year);
+      return transact(async tx => {
+        await loadYear(tx, 0, false);
+        const actor = await lockActor(tx, proof);
+        const row = await loadYear(tx, year, false);
+        return financeMyPayroll(stateFromRow(row, year), actor.id);
       });
     },
     async mutate(
