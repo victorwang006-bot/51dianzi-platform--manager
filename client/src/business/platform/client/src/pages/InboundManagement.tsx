@@ -2931,173 +2931,387 @@ export default function InboundManagement() {
         )}
 
         {detailRow && (
-          <Modal
+          <InboundOrderDetailModal
+            detailRow={detailRow}
+            merchantId={merchantId}
+            storageScope={storageScope}
+            authorizationVersion={contextVerification.authorizationVersion}
+            enabled={activeInboundIdentity}
+            inboundUtils={inboundUtils}
+            onAuthorizationError={onAuthorizationError}
+            detailPhotos={detailPhotos}
+            detailPhotosLoading={detailPhotosLoading}
             onClose={() => setDetailRow(null)}
-            width="650px"
-            label="入库单详情"
-          >
-            <div className="flex justify-between">
-              <h3 className="text-[18px] font-semibold">入库单详情</h3>
-              <span
-                className={`rounded px-2 py-1 text-[12px] ${statusMeta[detailRow.status].className}`}
-              >
-                {documentStatusLabel(detailRow)}
-              </span>
+            onOpenPayment={(row) => {
+              setDetailRow(null);
+              openPayment(row);
+            }}
+            onOpenReceive={(row) => {
+              setDetailRow(null);
+              openReceive(row);
+            }}
+            onRequestCancel={(row) => {
+              setDetailRow(null);
+              requestCancel(row);
+            }}
+          />
+        )}
+
+      </AdminPage>
+    </PlatformLayout>
+  );
+}
+
+function InboundOrderDetailModal({
+  detailRow,
+  merchantId,
+  storageScope,
+  authorizationVersion,
+  enabled,
+  inboundUtils,
+  onAuthorizationError,
+  detailPhotos,
+  detailPhotosLoading,
+  readOnly = false,
+  onClose,
+  onOpenPayment,
+  onOpenReceive,
+  onRequestCancel,
+}: {
+  detailRow: InboundRow;
+  merchantId: number;
+  storageScope: string;
+  authorizationVersion: string;
+  enabled: boolean;
+  inboundUtils: any;
+  onAuthorizationError: (error: unknown) => void;
+  detailPhotos: InboundPhoto[];
+  detailPhotosLoading: boolean;
+  readOnly?: boolean;
+  onClose: () => void;
+  onOpenPayment?: (row: InboundRow) => void;
+  onOpenReceive?: (row: InboundRow) => void;
+  onRequestCancel?: (row: InboundRow) => void;
+}) {
+  const statusStyle =
+    statusMeta[detailRow.status] ?? {
+      label: detailRow.status,
+      className: "bg-[#F4F5F7] text-[#5F6B7A]",
+    };
+  return (
+    <Modal onClose={onClose} width="650px" label="入库单详情">
+      <div className="flex justify-between">
+        <h3 className="text-[18px] font-semibold">入库单详情</h3>
+        <span
+          className={`rounded px-2 py-1 text-[12px] ${statusStyle.className}`}
+        >
+          {documentStatusLabel(detailRow)}
+        </span>
+      </div>
+      <table className="crm-detail-table mt-4">
+        <tbody>
+          <tr>
+            <td className="label-cell">入库单号</td>
+            <td className="text-[#185FA5]">{detailRow.slipNo}</td>
+            <td className="label-cell">预计到货</td>
+            <td>{fmtDate(detailRow.inboundDate)}</td>
+          </tr>
+          <tr>
+            <td className="label-cell">料号/型号</td>
+            <td>{detailRow.partNumber}</td>
+            <td className="label-cell">品牌</td>
+            <td>{detailRow.brand || "-"}</td>
+          </tr>
+          <tr>
+            <td className="label-cell">计划数量</td>
+            <td className="inbound-numeric">{fmtQty(detailRow.qty)}</td>
+            <td className="label-cell">入库数量</td>
+            <td className="inbound-numeric">
+              {detailRow.actualQty ? fmtQty(detailRow.actualQty) : "-"}
+            </td>
+          </tr>
+          <tr>
+            <td className="label-cell">入库日期</td>
+            <td>{fmtDate(detailRow.actualInboundDate) || "-"}</td>
+            <td className="label-cell">年份/DC</td>
+            <td>{detailRow.prodYear || "-"}</td>
+          </tr>
+          <InboundPricingRows row={detailRow} />
+          <InboundPaymentRows row={detailRow} />
+          <tr>
+            <td className="label-cell">库房位置</td>
+            <td>{detailRow.location || "-"}</td>
+            <td className="label-cell">供应商</td>
+            <td>{detailRow.supplierName || "-"}</td>
+          </tr>
+          <tr>
+            <td className="label-cell">仓库地址</td>
+            <td>{detailRow.warehouseAddress || "-"}</td>
+            <td className="label-cell">采购地区</td>
+            <td>{detailRow.procurementRegion || "-"}</td>
+          </tr>
+          <tr>
+            <td className="label-cell">采购员</td>
+            <td>{detailRow.operator || "-"}</td>
+            <td className="label-cell">供应商联系人</td>
+            <td>{detailRow.supplierContact || "-"}</td>
+          </tr>
+          <tr>
+            <td className="label-cell">封装</td>
+            <td>{detailRow.packageType || "-"}</td>
+            <td className="label-cell">批次/Lot</td>
+            <td>{detailRow.lotNumber || "-"}</td>
+          </tr>
+          <tr>
+            <td className="label-cell">备注</td>
+            <td colSpan={3}>{detailRow.note || "-"}</td>
+          </tr>
+          {detailRow.cancelReason && (
+            <tr>
+              <td className="label-cell">作废原因</td>
+              <td colSpan={3}>{detailRow.cancelReason}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {detailRow.documentKey && (
+        <>
+          <p className="mt-3">
+            {detailRow.documentItemCount} 种物料 · 合计{" "}
+            {detailRow.documentTotalQty} 件 · 采购总成本{" "}
+            {detailRow.documentCostTotal == null
+              ? "—"
+              : "¥" + __i2_fmt(detailRow.documentCostTotal)}
+          </p>
+          <InboundLogicalDocumentMembers
+            document={detailRow}
+            scope={merchantId}
+            storageScope={`${storageScope}:${authorizationVersion}`}
+            enabled={enabled}
+            isCurrentScope={() => businessStorageScope() === storageScope}
+            utils={inboundUtils}
+            onAuthorizationError={onAuthorizationError}
+          />
+        </>
+      )}
+      {documentMembers(detailRow)
+        .slice(1)
+        .map((member) => (
+          <InboundLogicalDocumentMembers
+            key={member.id}
+            document={member}
+            scope={merchantId}
+            storageScope={`${storageScope}:${authorizationVersion}`}
+            enabled={enabled}
+            isCurrentScope={() => businessStorageScope() === storageScope}
+            utils={inboundUtils}
+            onAuthorizationError={onAuthorizationError}
+            attachments
+          />
+        ))}
+      <InboundDocumentDetails
+        key={`${storageScope}:${detailRow.id}`}
+        id={detailRow.id}
+        scope={`${storageScope}:${authorizationVersion}`}
+        enabled={enabled}
+        isCurrentScope={() => businessStorageScope() === storageScope}
+        load={(id) => inboundUtils.documents.fetch({ id }, { staleTime: 0 })}
+        access={(id, key, mode) =>
+          inboundUtils.documentAccess.fetch({ id, key, mode }, { staleTime: 0 })
+        }
+        onAuthorizationError={onAuthorizationError}
+      />
+      {detailPhotosLoading ? (
+        <div className="mt-4 text-[12px] text-[#999]">照片加载中…</div>
+      ) : (
+        detailPhotos.length > 0 && (
+          <div className="mt-4">
+            <div className="text-[12px] text-[#666] mb-2">入库实拍照片</div>
+            <div className="grid grid-cols-5 gap-2">
+              {detailPhotos.map((photo, index) => (
+                <a
+                  key={photo.key}
+                  href={photo.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="aspect-square overflow-hidden rounded-md border bg-[#f7f7f7]"
+                >
+                  <img
+                    src={photo.url}
+                    alt={`入库实拍${index + 1}`}
+                    className="h-full w-full object-cover"
+                  />
+                </a>
+              ))}
             </div>
-            <table className="crm-detail-table mt-4">
-              <tbody>
-                <tr>
-                  <td className="label-cell">入库单号</td>
-                  <td className="text-[#185FA5]">{detailRow.slipNo}</td>
-                  <td className="label-cell">预计到货</td>
-                  <td>{fmtDate(detailRow.inboundDate)}</td>
-                </tr>
-                <tr>
-                  <td className="label-cell">料号/型号</td>
-                  <td>{detailRow.partNumber}</td>
-                  <td className="label-cell">品牌</td>
-                  <td>{detailRow.brand || "-"}</td>
-                </tr>
-                <tr>
-                  <td className="label-cell">计划数量</td>
-                  <td className="inbound-numeric">{fmtQty(detailRow.qty)}</td>
-                  <td className="label-cell">入库数量</td>
-                  <td className="inbound-numeric">
-                    {detailRow.actualQty ? fmtQty(detailRow.actualQty) : "-"}
-                  </td>
-                </tr>
-                <tr>
-                  <td className="label-cell">入库日期</td>
-                  <td>{fmtDate(detailRow.actualInboundDate) || "-"}</td>
-                  <td className="label-cell">年份/DC</td>
-                  <td>{detailRow.prodYear || "-"}</td>
-                </tr>
-                <InboundPricingRows row={detailRow} />
-                <InboundPaymentRows row={detailRow} />
-                <tr>
-                  <td className="label-cell">库房位置</td>
-                  <td>{detailRow.location || "-"}</td>
-                  <td className="label-cell">供应商</td>
-                  <td>{detailRow.supplierName || "-"}</td>
-                </tr>
-                <tr>
-                  <td className="label-cell">仓库地址</td>
-                  <td>{detailRow.warehouseAddress || "-"}</td>
-                  <td className="label-cell">采购地区</td>
-                  <td>{detailRow.procurementRegion || "-"}</td>
-                </tr>
-                <tr>
-                  <td className="label-cell">采购员</td>
-                  <td>{detailRow.operator || "-"}</td>
-                  <td className="label-cell">供应商联系人</td>
-                  <td>{detailRow.supplierContact || "-"}</td>
-                </tr>
-                <tr>
-                  <td className="label-cell">封装</td>
-                  <td>{detailRow.packageType || "-"}</td>
-                  <td className="label-cell">批次/Lot</td>
-                  <td>{detailRow.lotNumber || "-"}</td>
-                </tr>
-                <tr>
-                  <td className="label-cell">备注</td>
-                  <td colSpan={3}>{detailRow.note || "-"}</td>
-                </tr>
-                {detailRow.cancelReason && (
-                  <tr>
-                    <td className="label-cell">作废原因</td>
-                    <td colSpan={3}>{detailRow.cancelReason}</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-            {detailRow.documentKey && <><p className="mt-3">{detailRow.documentItemCount} 种物料 · 合计 {detailRow.documentTotalQty} 件 · 采购总成本 {detailRow.documentCostTotal == null ? "—" : "¥" + __i2_fmt(detailRow.documentCostTotal)}</p><InboundLogicalDocumentMembers document={detailRow} scope={merchantId} storageScope={`${storageScope}:${contextVerification.authorizationVersion}`} enabled={activeInboundIdentity} isCurrentScope={() => businessStorageScope() === storageScope} utils={inboundUtils} onAuthorizationError={onAuthorizationError} /></>}
-            {documentMembers(detailRow).slice(1).map(member => <InboundLogicalDocumentMembers key={member.id} document={member} scope={merchantId} storageScope={`${storageScope}:${contextVerification.authorizationVersion}`} enabled={activeInboundIdentity} isCurrentScope={() => businessStorageScope() === storageScope} utils={inboundUtils} onAuthorizationError={onAuthorizationError} attachments />)}
-            <InboundDocumentDetails
-              key={`${storageScope}:${detailRow.id}`}
-              id={detailRow.id}
-              scope={`${storageScope}:${contextVerification.authorizationVersion}`}
-              enabled={activeInboundIdentity}
-              isCurrentScope={() => businessStorageScope() === storageScope}
-              load={(id) =>
-                inboundUtils.documents.fetch({ id }, { staleTime: 0 })
-              }
-              access={(id, key, mode) =>
-                inboundUtils.documentAccess.fetch(
-                  { id, key, mode },
-                  { staleTime: 0 },
-                )
-              }
-              onAuthorizationError={onAuthorizationError}
-            />
-            {detailPhotosLoading ? (
-              <div className="mt-4 text-[12px] text-[#999]">照片加载中…</div>
-            ) : (
-              detailPhotos.length > 0 && (
-                <div className="mt-4">
-                  <div className="text-[12px] text-[#666] mb-2">
-                    入库实拍照片
-                  </div>
-                  <div className="grid grid-cols-5 gap-2">
-                    {detailPhotos.map((photo, index) => (
-                      <a
-                        key={photo.key}
-                        href={photo.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="aspect-square overflow-hidden rounded-md border bg-[#f7f7f7]"
-                      >
-                        <img
-                          src={photo.url}
-                          alt={`入库实拍${index + 1}`}
-                          className="h-full w-full object-cover"
-                        />
-                      </a>
-                    ))}
-                  </div>
-                </div>
-              )
+          </div>
+        )
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 mt-5">
+        <span className="text-[12px] text-[#64748b]">
+          {readOnly ? "只读查看" : ""}
+        </span>
+        <div className="flex flex-wrap justify-end gap-2.5">
+          {!readOnly && onOpenPayment && (
+            <button
+              className="crm-btn"
+              onClick={() => onOpenPayment(detailRow)}
+            >
+              登记付款
+            </button>
+          )}
+          {!readOnly &&
+            onOpenReceive &&
+            detailRow.status === "in_transit" && (
+              <button
+                className="crm-btn crm-btn-primary"
+                onClick={() => onOpenReceive(detailRow)}
+              >
+                确认入库
+              </button>
             )}
-            <div className="flex flex-wrap justify-end gap-2.5 mt-5">
+          {!readOnly &&
+            onRequestCancel &&
+            detailRow.status !== "cancelled" && (
               <button
                 className="crm-btn"
-                onClick={() => {
-                  setDetailRow(null);
-                  openPayment(detailRow);
-                }}
+                onClick={() => onRequestCancel(detailRow)}
               >
-                登记付款
+                作废
               </button>
-              {detailRow.status === "in_transit" && (
-                <button
-                  className="crm-btn crm-btn-primary"
-                  onClick={() => {
-                    setDetailRow(null);
-                    openReceive(detailRow);
-                  }}
-                >
-                  确认入库
-                </button>
-              )}
-              {detailRow.status !== "cancelled" && (
-                <button
-                  className="crm-btn"
-                  onClick={() => {
-                    setDetailRow(null);
-                    requestCancel(detailRow);
-                  }}
-                >
-                  作废
-                </button>
-              )}
-              <button className="crm-btn" onClick={() => setDetailRow(null)}>
+            )}
+          <button type="button" className="crm-btn" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Read-only procurement inbound detail modal fetched by order id (used from Personal Center). */
+export function InboundOrderDetailModalById({
+  id,
+  slipNo,
+  onClose,
+}: {
+  id: number;
+  slipNo?: string;
+  onClose: () => void;
+}) {
+  const {
+    merchantId,
+    storageScope,
+    frontUser,
+    staffPrincipal,
+    contextVerification,
+    onAuthorizationError,
+  } = useBusinessScope();
+  const inboundApi = trpc.inbound as any;
+  const inboundUtils = trpc.useUtils().inbound as any;
+  const activeReadIdentity =
+    contextVerification.state === "verified" &&
+    contextVerification.identity === storageScope &&
+    businessStorageScope() === storageScope &&
+    staffPrincipal.frontendUserId === frontUser.id;
+
+  const docQuery = inboundApi.getDocument.useQuery(
+    { id },
+    {
+      enabled: activeReadIdentity && id > 0,
+      retry: false,
+      staleTime: 0,
+      refetchOnMount: "always",
+    },
+  ) as {
+    data?: any;
+    isLoading: boolean;
+    isFetching: boolean;
+    isError: boolean;
+    error?: { message?: string } | null;
+    refetch: () => Promise<unknown>;
+  };
+
+  const detailRow = useMemo(
+    () =>
+      docQuery.data ? (presentInboundDocument(docQuery.data) as InboundRow) : null,
+    [docQuery.data],
+  );
+
+  const { data: detailPhotos = [], isFetching: detailPhotosLoading } =
+    inboundApi.photos.useQuery(
+      { id: detailRow?.id ?? 0 },
+      { enabled: activeReadIdentity && detailRow != null },
+    ) as { data?: InboundPhoto[]; isFetching: boolean };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div className="business-native-content">
+      <div className="aui-page erp-ui inbound-management-page">
+        {detailRow ? (
+          <InboundOrderDetailModal
+            detailRow={detailRow}
+            merchantId={merchantId}
+            storageScope={storageScope}
+            authorizationVersion={contextVerification.authorizationVersion}
+            enabled={activeReadIdentity}
+            inboundUtils={inboundUtils}
+            onAuthorizationError={onAuthorizationError}
+            detailPhotos={detailPhotos}
+            detailPhotosLoading={detailPhotosLoading}
+            readOnly
+            onClose={onClose}
+          />
+        ) : docQuery.isError ? (
+          <Modal onClose={onClose} width="520px" label="入库单详情">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[18px] font-semibold">
+                {slipNo ? `入库单详情 · ${slipNo}` : "入库单详情"}
+              </h3>
+            </div>
+            <p className="mt-4 text-[13px] text-[#b91c1c] leading-6">
+              {docQuery.error?.message || "读取采购入库单详情失败，请稍后重试。"}
+            </p>
+            <div className="flex justify-end gap-2.5 mt-5">
+              <button
+                type="button"
+                className="crm-btn"
+                disabled={docQuery.isFetching}
+                onClick={() => void docQuery.refetch()}
+              >
+                重新读取
+              </button>
+              <button type="button" className="crm-btn" onClick={onClose}>
+                关闭
+              </button>
+            </div>
+          </Modal>
+        ) : (
+          <Modal onClose={onClose} width="520px" label="入库单详情">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[18px] font-semibold">
+                {slipNo ? `入库单详情 · ${slipNo}` : "入库单详情"}
+              </h3>
+            </div>
+            <p className="mt-4 text-[13px] text-[#64748b]">
+              正在读取采购入库单详情…
+            </p>
+            <div className="flex justify-end gap-2.5 mt-5">
+              <button type="button" className="crm-btn" onClick={onClose}>
                 关闭
               </button>
             </div>
           </Modal>
         )}
-
-      </AdminPage>
-    </PlatformLayout>
+      </div>
+    </div>
   );
 }
 
@@ -3214,7 +3428,10 @@ function InboundPricingRows({ row }: { row: InboundRow }) {
   );
 }
 function InboundPaymentRows({ row }: { row: InboundRow }) {
-  const meta = paymentMeta[row.paymentCategory];
+  const meta = paymentMeta[row.paymentCategory] ?? {
+    label: "—",
+    className: "bg-[#F4F5F7] text-[#5F6B7A]",
+  };
   return (
     <>
       <tr>

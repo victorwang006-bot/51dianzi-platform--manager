@@ -127,6 +127,8 @@ export function AdminWorkspaceLocation<T extends AdminWorkspaceNavigationItem>({
   // Customer details already own a compact customer header and back action.
   // Remove this redundant full location row, not the top-level customer entry.
   if (/^\/workbench\/customers\/[^/?#]+(?:[/?#]|$)/.test(location)) return null;
+  // Personal center renders its own top tab strip; hide the redundant "个人中心 > 个人中心" row.
+  if (/^\/profile(?:[/?#]|$)/.test(location)) return null;
   const salesContext = getSalesOrderNavigationContext(items, location);
   if (!salesContext.active && (!activeWorkspace || !activeItem)) return null;
   if (/^\/workbench\/(?:orders|sales-orders|outbound)(?:[/?#]|$)/.test(location) && !salesContext.active) return null;

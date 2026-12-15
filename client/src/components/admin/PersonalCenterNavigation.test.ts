@@ -64,7 +64,9 @@ describe("个人中心独立导航及客户详情紧凑位置", () => {
     expect(host.querySelector('[data-admin-navigation="current-location"]')?.textContent).toContain("客户列表");
     await act(async () => root.render(React.createElement(AdminWorkspaceLocation, { items, location: "/analytics" })));
     expect(host.querySelector('[data-admin-navigation="current-location"]')?.textContent).toContain("平台运营");
-    await act(async () => root.render(React.createElement(AdminWorkspaceLocation, { items, location: "/profile" })));
-    expect(host.querySelector('[data-admin-navigation="current-location"]')?.textContent).toContain("个人中心");
+    for (const location of ["/profile", "/profile?tab=business"]) {
+      await act(async () => root.render(React.createElement(AdminWorkspaceLocation, { items, location })));
+      expect(host.querySelector('[data-admin-navigation="current-location"]')).toBeNull();
+    }
   });
 });

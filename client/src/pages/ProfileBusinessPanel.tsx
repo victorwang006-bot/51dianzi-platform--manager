@@ -10,7 +10,8 @@ import type {
   PersonalReadErrorCategory,
 } from "@shared/personalCommission";
 import { RefreshCw } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { ProfileOrderDetailTarget } from "@/business/BusinessWorkbenchPage";
 import { currentShanghaiMonth, validMonth } from "./profileModel";
 import { useProfileBusinessQuery } from "./profileBusinessQuery";
 import { ProfileCommissionDrawer } from "./ProfileCommissionDrawer";
@@ -30,6 +31,17 @@ type ActiveView = "orders" | "commission";
 type DrawerSelection =
   | { kind: "sales"; id: number; token: string }
   | { kind: "procurement"; id: number; token: string };
+
+type OrderDetailSelection = {
+  merchantId: number;
+  target: ProfileOrderDetailTarget;
+};
+
+const LazyBusinessProfileOrderDetailModal = lazy(() =>
+  import("@/business/BusinessWorkbenchPage").then(mod => ({
+    default: mod.BusinessProfileOrderDetailModal,
+  }))
+);
 
 function requestToken(value: Selection, kind: "performance" | "commission") {
   return `${value.groupRevision}:${value.month}:${value.merchantId}:${kind === "performance" ? value.performancePage : value.commissionPage}:${kind === "performance" ? value.performanceRevision : value.commissionRevision}`;
@@ -81,7 +93,9 @@ export default function ProfileBusinessPanel({ prefix, isCurrent }: {
   const [helpOpen, setHelpOpen] = useState(false);
   const helpId = useId();
   const [drawerSel, setDrawerSel] = useState<DrawerSelection | null>(null);
+  const [orderDetailSel, setOrderDetailSel] = useState<OrderDetailSelection | null>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
+  const detailReturnFocus = useRef<HTMLButtonElement | null>(null);
 
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
@@ -143,6 +157,7 @@ export default function ProfileBusinessPanel({ prefix, isCurrent }: {
     if (!validMonth(month) || month === selectionRef.current.month) return;
     const previous = selectionRef.current;
     setDrawerSel(null);
+    setOrderDetailSel(null);
     setHelpOpen(false);
     select({ ...previous, month, performancePage: 1, commissionPage: 1, groupRevision: previous.groupRevision + 1 });
   }
@@ -152,12 +167,14 @@ export default function ProfileBusinessPanel({ prefix, isCurrent }: {
     selectedCompanyRef.current = company.merchantId;
     const previous = selectionRef.current;
     setDrawerSel(null);
+    setOrderDetailSel(null);
     setHelpOpen(false);
     select({ ...previous, merchantId: company.merchantId, performancePage: 1, commissionPage: 1, groupRevision: previous.groupRevision + 1 });
   }
   function changePage(kind: "performance" | "commission", page: number) {
     const previous = selectionRef.current;
     setDrawerSel(null);
+    setOrderDetailSel(null);
     select(kind === "performance"
       ? { ...previous, performancePage: page, performanceRevision: previous.performanceRevision + 1 }
       : { ...previous, commissionPage: page, commissionRevision: previous.commissionRevision + 1 });
@@ -165,6 +182,7 @@ export default function ProfileBusinessPanel({ prefix, isCurrent }: {
   function refreshAll() {
     const previous = selectionRef.current;
     setDrawerSel(null);
+    setOrderDetailSel(null);
     select({
       ...previous,
       groupRevision: previous.groupRevision + 1,
@@ -183,6 +201,10 @@ export default function ProfileBusinessPanel({ prefix, isCurrent }: {
     setHelpOpen(false);
   }, [commissionToken]);
 
+  useEffect(() => {
+    setOrderDetailSel(null);
+  }, [performanceToken]);
+
   const selectedSalesOrder: PersonalCommissionOrder | undefined = useMemo(() => {
     if (!commAvail || !drawerSel || drawerSel.kind !== "sales" || drawerSel.token !== commissionToken) return undefined;
     return commAvail.items.find(item => item.id === drawerSel.id);
@@ -193,10 +215,20 @@ export default function ProfileBusinessPanel({ prefix, isCurrent }: {
     return (commAvail.procurementItems ?? []).find(item => item.id === drawerSel.id);
   }, [commAvail, drawerSel, commissionToken]);
 
-  function openCommissionTarget(target: { kind: "sales" | "procurement"; id: number }, trigger: HTMLButtonElement) {
-    returnFocus.current = trigger;
-    setDrawerSel({ kind: target.kind, id: target.id, token: commissionToken });
+  function openOrderDetailTarget(target: ProfileOrderDetailTarget, trigger: HTMLButtonElement) {
+    if (merchantId === null) return;
+    detailReturnFocus.current = trigger;
+    setOrderDetailSel({ merchantId, target });
   }
+
+  const closeOrderDetailModal = useCallback(() => {
+    setOrderDetailSel(null);
+    const trigger = detailReturnFocus.current;
+    detailReturnFocus.current = null;
+    if (trigger && trigger.isConnected) {
+      queueMicrotask(() => trigger.focus());
+    }
+  }, []);
 
   const perfSalesCount = perfAvail?.orderCount ?? 0;
   const perfProcCount = perfAvail?.procurementOrderCount ?? perfAvail?.procurementItems?.length ?? 0;
@@ -447,7 +479,7 @@ export default function ProfileBusinessPanel({ prefix, isCurrent }: {
               onPage={page => changePage("performance", page)}
               typeFilter={orderTypeFilter}
               onTypeFilterChange={setOrderTypeFilter}
-              onInspectOrder={commAvail ? openCommissionTarget : undefined}
+              onInspectOrder={merchantId !== null ? openOrderDetailTarget : undefined}
               embedded
             />
           ) : (
@@ -486,6 +518,28 @@ export default function ProfileBusinessPanel({ prefix, isCurrent }: {
           returnFocus={returnFocus}
           onClose={() => setDrawerSel(null)}
         />
+      )}
+      {orderDetailSel && (
+        <Suspense
+          fallback={
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label="正在加载单据详情"
+            >
+              <div className="rounded-lg bg-white px-6 py-4 text-sm text-slate-600 shadow-lg">
+                正在加载单据详情…
+              </div>
+            </div>
+          }
+        >
+          <LazyBusinessProfileOrderDetailModal
+            merchantId={orderDetailSel.merchantId}
+            target={orderDetailSel.target}
+            onClose={closeOrderDetailModal}
+          />
+        </Suspense>
       )}
     </>}
   </div>;

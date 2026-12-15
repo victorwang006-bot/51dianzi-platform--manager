@@ -178,5 +178,42 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
     await act(async () => root.render(createElement(BusinessSalesOrdersPage, { ready: true, state: {} })));
     expect(host.textContent).not.toContain("打包"); expect(host.textContent).not.toContain("混合"); expect(host.textContent).not.toContain("回本进度");
   });
+  it("readOnlyView 模式下隐藏取消/保存/收款/出货/更换等写按钮，保留已收齐/已出齐状态且关联入库单号不跳转页面", async () => {
+    runtime.order = order();
+    runtime.order.status = "completed";
+    runtime.order.shippedQty = 3;
+    runtime.order.items[0].shippedQty = 3;
+    runtime.order.items[0].inboundSlipNo = "RK202612140015";
+    runtime.order.items[0].inboundOrderId = 502;
+    runtime.order.paidAmount = "37.0200";
+    const onInspectInbound = vi.fn();
+    await act(async () =>
+      root.render(
+        createElement(__sv2_Editor, {
+          session: { id: 11 },
+          enabled: true,
+          writeReady: false,
+          readOnlyView: true,
+          onInspectInbound,
+          onClose: vi.fn(),
+          onChanged: vi.fn(),
+        })
+      )
+    );
+    expect(button("取消订单")).toBeUndefined();
+    expect(button("保存修改")).toBeUndefined();
+    expect(button("收款")).toBeUndefined();
+    expect(button("出货")).toBeUndefined();
+    expect(button("更换")).toBeUndefined();
+    expect(button("关闭")).toBeDefined();
+    expect(host.textContent).toContain("已收齐");
+    expect(host.textContent).toContain("已出齐");
+    expect(host.textContent).toContain("只读查看");
+    expect(host.querySelector("a.__sv2_slip_link")).toBeNull();
+    const slipBtn = host.querySelector<HTMLButtonElement>("button.__sv2_slip_link");
+    expect(slipBtn?.textContent).toContain("RK202612140015");
+    await act(async () => slipBtn!.click());
+    expect(onInspectInbound).toHaveBeenCalledWith(502, "RK202612140015");
+  });
 
 });

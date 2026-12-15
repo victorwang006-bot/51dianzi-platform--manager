@@ -40,7 +40,12 @@ export function ProfilePerformanceResults({
   onPage(page: number): void;
   typeFilter?: DetailTypeFilter;
   onTypeFilterChange?(next: DetailTypeFilter): void;
-  onInspectOrder?(target: { kind: "sales" | "procurement"; id: number }, trigger: HTMLButtonElement): void;
+  onInspectOrder?(
+    target:
+      | { kind: "sales"; id: number; orderNumber: string }
+      | { kind: "procurement"; id: number; slipNo: string },
+    trigger: HTMLButtonElement
+  ): void;
   embedded?: boolean;
 }) {
   const procurementItems = result.procurementItems ?? [];
@@ -127,7 +132,8 @@ export function ProfilePerformanceResults({
                     {onInspectOrder ? (
                       <button type="button" className="pc-business-commission-order"
                         disabled={fetching}
-                        onClick={e => onInspectOrder({ kind: "sales", id: o.id }, e.currentTarget)}>
+                        aria-label={`查看销售订单 ${o.orderNumber} 详情`}
+                        onClick={e => onInspectOrder({ kind: "sales", id: o.id, orderNumber: o.orderNumber }, e.currentTarget)}>
                         {o.orderNumber}
                       </button>
                     ) : (
@@ -175,7 +181,8 @@ export function ProfilePerformanceResults({
                   {onInspectOrder ? (
                     <button type="button" className="pc-business-commission-order"
                       disabled={fetching}
-                      onClick={e => onInspectOrder({ kind: "procurement", id: p.id }, e.currentTarget)}>
+                      aria-label={`查看采购入库单 ${p.slipNo} 详情`}
+                      onClick={e => onInspectOrder({ kind: "procurement", id: p.id, slipNo: p.slipNo }, e.currentTarget)}>
                       {p.slipNo}
                     </button>
                   ) : (

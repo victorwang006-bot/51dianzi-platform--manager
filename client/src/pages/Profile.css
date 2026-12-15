@@ -5,6 +5,14 @@
   min-width: 0;
   color: #334155;
 }
+.admin-workspace-shell__main:has(.personal-center) {
+  padding-top: 12px;
+}
+@media (max-width: 767px) {
+  .admin-workspace-shell__main:has(.personal-center) {
+    padding-top: 10px;
+  }
+}
 .personal-center .pc-tabs {
   display: flex;
   flex-wrap: wrap;

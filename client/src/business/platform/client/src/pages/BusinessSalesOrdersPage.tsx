@@ -849,7 +849,16 @@ export function BusinessSalesOrdersPage({ ready, state, embedded }: any) {
     </div>
   );
 }
-export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded, onClose, onChanged }: any) {
+export function __sv2_Editor({
+  session,
+  enabled,
+  writeReady = enabled,
+  readOnlyView = false,
+  onInspectInbound,
+  embedded,
+  onClose,
+  onChanged,
+}: any) {
   const identity = useCompanyStockScope(),
     auth = useAuth(),
     businessScope = useBusinessScope(),
@@ -1008,7 +1017,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
           .map((x: any) => [x.id, String(x.reservedQty)])) }));
     }
   }, [read.data, read.isFetching, read.isError, read.isPlaceholderData, orderId, enabled, currentIdentity, order]);
-  const readonly = !isNew && order?.status === "cancelled",
+  const readonly = !isNew && (readOnlyView || order?.status === "cancelled"),
     locked = busy || !!pending || !enabled || !writeReady || !currentIdentity || read.isError || readonly,
     customerLocked = false,
     totals = __sv2_totals(form),
@@ -2002,23 +2011,47 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                                     ) : (
                                       <div className="__sv2_slip_inline">
                                         {l.inboundSlipNo ? (
-                                          <a
-                                            href={__sv2_inboundHref(
-                                              l.inboundSlipNo,
-                                            )}
-                                            className="__sv2_slip_link"
-                                            onClick={(e: any) =>
-                                              __sv2_openInboundSlip(
+                                          readOnlyView ? (
+                                            onInspectInbound && l.inboundOrderId ? (
+                                              <button
+                                                type="button"
+                                                className="__sv2_slip_link"
+                                                onClick={() =>
+                                                  onInspectInbound(
+                                                    l.inboundOrderId,
+                                                    l.inboundSlipNo,
+                                                  )
+                                                }
+                                                title={
+                                                  "查看入库单 " + l.inboundSlipNo
+                                                }
+                                              >
+                                                {l.inboundSlipNo}
+                                              </button>
+                                            ) : (
+                                              <span className="__sv2_slip_link">
+                                                {l.inboundSlipNo}
+                                              </span>
+                                            )
+                                          ) : (
+                                            <a
+                                              href={__sv2_inboundHref(
                                                 l.inboundSlipNo,
-                                                e,
-                                              )
-                                            }
-                                            title={
-                                              "查看入库单 " + l.inboundSlipNo
-                                            }
-                                          >
-                                            {l.inboundSlipNo}
-                                          </a>
+                                              )}
+                                              className="__sv2_slip_link"
+                                              onClick={(e: any) =>
+                                                __sv2_openInboundSlip(
+                                                  l.inboundSlipNo,
+                                                  e,
+                                                )
+                                              }
+                                              title={
+                                                "查看入库单 " + l.inboundSlipNo
+                                              }
+                                            >
+                                              {l.inboundSlipNo}
+                                            </a>
+                                          )
                                         ) : (
                                           <span className="__sv2_slip_unlinked">
                                             未关联
@@ -2278,7 +2311,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                 <section className="aui-data-panel __sv2_card">
                   <div className="__sv2_heading __sv2_registration_heading">
                     <strong>收款</strong>
-                    {order && !readonly && __sv2_micro(order.totalAmount) > 0n && __sv2_due(order) === 0n ? (
+                    {order && order.status !== "cancelled" && __sv2_micro(order.totalAmount) > 0n && __sv2_due(order) === 0n ? (
                       <span className="__sv2_complete_label">已收齐</span>
                     ) : null}
                     {!readonly ? (
@@ -2422,7 +2455,7 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                 <section className="aui-data-panel __sv2_card">
                   <div className="__sv2_heading __sv2_registration_heading">
                     <strong>出货</strong>
-                    {order && !readonly && order.orderedQty > 0 && order.shippedQty >= order.orderedQty ? (
+                    {order && order.status !== "cancelled" && order.orderedQty > 0 && order.shippedQty >= order.orderedQty ? (
                       <span className="__sv2_complete_label">已出齐</span>
                     ) : null}
                     {!readonly ? (
@@ -2634,7 +2667,9 @@ export function __sv2_Editor({ session, enabled, writeReady = enabled, embedded,
                 {error}
               </div>
             ) : readonly ? (
-              "订单" + __sv2_status(order) + "，仅可查看"
+              readOnlyView
+                ? "只读查看"
+                : "订单" + __sv2_status(order) + "，仅可查看"
             ) : errors.length ? (
               errors[0]
             ) : diffs.length ? (

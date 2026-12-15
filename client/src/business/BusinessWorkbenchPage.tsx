@@ -10,10 +10,20 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type ReactNode,
 } from "react";
 import { Route, Router, Switch, useLocation, useSearch } from "wouter";
 import DashboardLayout from "../components/DashboardLayout";
+import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
+import { BUSINESS_PORTAL_ROOT_ID } from "./BusinessPortal";
 import BusinessUserRecordsPage from "./BusinessUserRecordsPage";
 import BusinessContentFrame from "./BusinessContentFrame";
 import SalesOrderWorkspace, { LegacyOutboundRoute } from "./SalesOrderWorkspace";
@@ -62,7 +72,10 @@ import CustomerList from "./platform/client/src/pages/CustomerList";
 import DemandQuotes from "./platform/client/src/pages/DemandQuotes";
 import EditInventory from "./platform/client/src/pages/EditInventory";
 import EnterpriseInquiryInbox from "./platform/client/src/pages/EnterpriseInquiryInbox";
-import InboundManagement from "./platform/client/src/pages/InboundManagement";
+import InboundManagement, {
+  InboundOrderDetailModalById,
+} from "./platform/client/src/pages/InboundManagement";
+import { __sv2_Editor } from "./platform/client/src/pages/BusinessSalesOrdersPage";
 import MyInventory from "./platform/client/src/pages/MyInventory";
 import OutboundManagement from "./platform/client/src/pages/OutboundManagement";
 import ProcurementDemands from "./platform/client/src/pages/ProcurementDemands";
@@ -79,6 +92,142 @@ export type BusinessWorkbenchPageProps = {
 
 const OFFICIAL_ZHIJIE_MERCHANT_ID = 30061;
 const ReceptionObserverContext = createContext(false);
+
+export type ProfileOrderDetailTarget =
+  | { kind: "sales"; id: number; orderNumber?: string }
+  | { kind: "procurement"; id: number; slipNo?: string };
+
+type ProfileOrderDetailContextValue = {
+  target: ProfileOrderDetailTarget;
+  onClose: () => void;
+  onSelectTarget: (next: ProfileOrderDetailTarget) => void;
+};
+
+const ProfileOrderDetailContext =
+  createContext<ProfileOrderDetailContextValue | null>(null);
+
+function profileOrderDetailTitle(target: ProfileOrderDetailTarget) {
+  if (target.kind === "sales") {
+    return target.orderNumber
+      ? `销售订单详情 · ${target.orderNumber}`
+      : "销售订单详情";
+  }
+  return target.slipNo ? `入库单详情 · ${target.slipNo}` : "入库单详情";
+}
+
+function ProfileOrderDetailStatusDialog({
+  title,
+  detail,
+  loading = false,
+  retrying = false,
+  onRetry,
+  onClose,
+}: {
+  title: string;
+  detail?: string;
+  loading?: boolean;
+  retrying?: boolean;
+  onRetry?: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open
+      onOpenChange={open => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            {detail || (loading ? "正在核验业务上下文并读取单据详情…" : "")}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="mt-2 flex justify-end gap-2">
+          {onRetry ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={retrying}
+              onClick={onRetry}
+            >
+              {retrying ? "正在重试…" : "重新核验"}
+            </Button>
+          ) : null}
+          <Button type="button" size="sm" variant="outline" onClick={onClose}>
+            关闭
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ProfileOrderDetailModalBody({
+  merchantId,
+  workbenchCapabilities,
+  detailModal,
+}: {
+  merchantId: number;
+  workbenchCapabilities: unknown;
+  detailModal: ProfileOrderDetailContextValue;
+}) {
+  const { target, onClose, onSelectTarget } = detailModal;
+  if (target.kind === "sales") {
+    if (!hasExactCapability(workbenchCapabilities, "crm.sales_orders")) {
+      return (
+        <ProfileOrderDetailStatusDialog
+          title={profileOrderDetailTitle(target)}
+          detail="当前账号未开通业务订单详情查看权限。"
+          onClose={onClose}
+        />
+      );
+    }
+    return (
+      <__sv2_Editor
+        session={{
+          id: target.id,
+          key: `profile-readonly:${merchantId}:${target.id}`,
+        }}
+        enabled={true}
+        writeReady={false}
+        readOnlyView={true}
+        onInspectInbound={(inboundOrderId: number, slipNo: string) =>
+          onSelectTarget({
+            kind: "procurement",
+            id: inboundOrderId,
+            slipNo,
+          })
+        }
+        onClose={onClose}
+        onChanged={() => {}}
+      />
+    );
+  }
+
+  if (
+    !hasExactCapability(workbenchCapabilities, "inventory.inbound") &&
+    !hasExactCapability(workbenchCapabilities, "inventory.read")
+  ) {
+    return (
+      <ProfileOrderDetailStatusDialog
+        title={profileOrderDetailTitle(target)}
+        detail="当前账号未开通采购入库详情查看权限。"
+        onClose={onClose}
+      />
+    );
+  }
+
+  return (
+    <InboundOrderDetailModalById
+      id={target.id}
+      slipNo={target.slipNo}
+      onClose={onClose}
+    />
+  );
+}
 
 export function __resetBusinessAuthorizationMemoryForTests() {
   resetBusinessWorkbenchSessionsForTests();
@@ -552,7 +701,8 @@ export function BusinessContextVerificationBoundary({
   children: ReactNode;
 }) {
   const observerOnly = useContext(ReceptionObserverContext);
-  if (observerOnly) return <>{children}</>;
+  const detailModal = useContext(ProfileOrderDetailContext);
+  if (observerOnly || detailModal) return <>{children}</>;
   const revalidating = verificationState === "revalidating";
   return (
     <section
@@ -587,6 +737,7 @@ function VerifiedBusinessWorkbench({
   authorization: string;
 }) {
   const domainScope = businessDomainScope(merchantId, principal);
+  const detailModal = useContext(ProfileOrderDetailContext);
   const resources = session.domainResources(authorization);
   const queryClient = resources.client;
   const reportAuthorizationError = useMemo(
@@ -671,7 +822,30 @@ function VerifiedBusinessWorkbench({
                 hook={useBusinessLocation}
                 hrefs={businessNavigationHrefs}
               >
-                {receptionObserver ? (hasExactCapability(rawContext.workbenchCapabilities, "inquiry.receive") ? <ReceptionNavigationUnread /> : null) : <BusinessRoutes canReply={rawContext.merchant?.canWrite === true && hasExactCapability(rawContext.writeCapabilities, "inquiry.receive")} />}
+                {detailModal ? (
+                  <ProfileOrderDetailModalBody
+                    merchantId={merchantId}
+                    workbenchCapabilities={rawContext.workbenchCapabilities}
+                    detailModal={detailModal}
+                  />
+                ) : receptionObserver ? (
+                  hasExactCapability(
+                    rawContext.workbenchCapabilities,
+                    "inquiry.receive"
+                  ) ? (
+                    <ReceptionNavigationUnread />
+                  ) : null
+                ) : (
+                  <BusinessRoutes
+                    canReply={
+                      rawContext.merchant?.canWrite === true &&
+                      hasExactCapability(
+                        rawContext.writeCapabilities,
+                        "inquiry.receive"
+                      )
+                    }
+                  />
+                )}
               </Router>
             </BusinessWorkbenchAccessProvider>
           </BusinessContextVerificationBoundary>
@@ -695,6 +869,7 @@ function BusinessContextGate({
   scopeRevalidating?: boolean;
   session: BusinessWorkbenchSession;
 }) {
+  const detailModal = useContext(ProfileOrderDetailContext);
   const contextQuery = businessScopeTrpc.context.useQuery(undefined, {
     staleTime: BUSINESS_CONTEXT_STALE_TIME,
     gcTime: Infinity,
@@ -766,6 +941,15 @@ function BusinessContextGate({
   }
 
   if (contextQuery.isLoading) {
+    if (detailModal) {
+      return (
+        <ProfileOrderDetailStatusDialog
+          title={profileOrderDetailTitle(detailModal.target)}
+          loading
+          onClose={detailModal.onClose}
+        />
+      );
+    }
     return (
       <BusinessLoadingState
         label="正在加载业务工作台…"
@@ -800,6 +984,15 @@ function BusinessContextGate({
         />
       );
     }
+    if (detailModal) {
+      return (
+        <ProfileOrderDetailStatusDialog
+          title={profileOrderDetailTitle(detailModal.target)}
+          loading
+          onClose={detailModal.onClose}
+        />
+      );
+    }
     return (
       <BusinessLoadingState
         label="正在加载业务工作台…"
@@ -808,6 +1001,25 @@ function BusinessContextGate({
     );
   }
   if (contextQuery.isError) {
+    if (detailModal) {
+      return (
+        <ProfileOrderDetailStatusDialog
+          title={
+            isBusinessAuthorizationError(contextQuery.error)
+              ? "业务访问授权已失效"
+              : isBusinessSecurityError(contextQuery.error)
+                ? "业务请求安全核验未通过"
+                : "业务上下文暂时无法核验"
+          }
+          detail={
+            contextQuery.error.message || "当前商户和工作人员会话未能通过核验。"
+          }
+          retrying={verificationInFlight}
+          onRetry={revalidate}
+          onClose={detailModal.onClose}
+        />
+      );
+    }
     return (
       <AccessState
         title={
@@ -830,6 +1042,15 @@ function BusinessContextGate({
     !rawContext ||
     principal.adminAccountId !== session.adminAccountId
   ) {
+    if (detailModal) {
+      return (
+        <ProfileOrderDetailStatusDialog
+          title="未绑定前台业务主体"
+          detail="当前后台工作人员尚未获得与该商户匹配的真实前台员工身份，无法查看单据详情。"
+          onClose={detailModal.onClose}
+        />
+      );
+    }
     return (
       <AccessState
         title="未绑定前台业务主体"
@@ -838,6 +1059,16 @@ function BusinessContextGate({
     );
   }
   if (!businessContextMatchesMerchant(merchantId, contextMerchant)) {
+    if (detailModal) {
+      return (
+        <ProfileOrderDetailStatusDialog
+          title="业务上下文与当前商户不一致"
+          detail="当前商户上下文核验不一致，请关闭后重试。"
+          onRetry={revalidate}
+          onClose={detailModal.onClose}
+        />
+      );
+    }
     return (
       <AccessState
         title="业务上下文与当前商户不一致"
@@ -849,6 +1080,16 @@ function BusinessContextGate({
     // `principal` and selected merchant checks above make this unreachable in
     // normal operation. Keep a fail-closed branch for malformed partial BFF
     // responses rather than reviving a cached business tree.
+    if (detailModal) {
+      return (
+        <ProfileOrderDetailStatusDialog
+          title="业务上下文不可用"
+          detail="当前商户和工作人员会话未能通过核验。"
+          onRetry={revalidate}
+          onClose={detailModal.onClose}
+        />
+      );
+    }
     return (
       <AccessState
         title="业务上下文不可用"
@@ -1122,4 +1363,104 @@ export default function BusinessWorkbenchPage(
 /** Mount only beneath root admin auth and the parent-authorized inquiry item. */
 export function BusinessReceptionNavigationBadge() {
   return <ReceptionObserverContext.Provider value={true}><BusinessWorkbenchContent receptionObserver /></ReceptionObserverContext.Provider>;
+}
+
+function ProfileOrderDetailSessionHost({
+  merchantId,
+  detailModal,
+}: {
+  merchantId: number;
+  detailModal: ProfileOrderDetailContextValue;
+}) {
+  const { session, retrySession } = useBusinessWorkbenchSession();
+  if (!session) {
+    return (
+      <ProfileOrderDetailStatusDialog
+        title={profileOrderDetailTitle(detailModal.target)}
+        loading
+        onClose={detailModal.onClose}
+      />
+    );
+  }
+  if (session.denied) {
+    return (
+      <ProfileOrderDetailStatusDialog
+        title={
+          session.denialKind === "session-invalid"
+            ? "业务访问授权已失效"
+            : "业务请求安全核验未通过"
+        }
+        detail={
+          session.denialKind === "session-invalid"
+            ? "服务端已确认当前登录、员工绑定或企业授权失效，请重新核验。"
+            : "服务端拒绝了当前安全核验，请重新核验后查看详情。"
+        }
+        onRetry={retrySession}
+        onClose={detailModal.onClose}
+      />
+    );
+  }
+  return (
+    <ScopedBusinessWorkbench
+      key={`${session.adminAccountId}:${merchantId}`}
+      merchantId={merchantId}
+      routeBase="/workbench"
+      scopeRevalidating={false}
+      session={session}
+    />
+  );
+}
+
+/** Mount on demand from Personal Center to display read-only sales/procurement order details in a modal. */
+export function BusinessProfileOrderDetailModal({
+  merchantId,
+  target,
+  onClose,
+}: {
+  merchantId: number;
+  target: ProfileOrderDetailTarget;
+  onClose: () => void;
+}) {
+  const [activeTarget, setActiveTarget] =
+    useState<ProfileOrderDetailTarget>(target);
+  const [ownPortalRoot] = useState(
+    () =>
+      typeof document !== "undefined" &&
+      !document.getElementById(BUSINESS_PORTAL_ROOT_ID)
+  );
+
+  useEffect(() => {
+    setActiveTarget(target);
+  }, [target]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const prev = document.body.dataset.businessNativeFonts;
+    document.body.dataset.businessNativeFonts = "true";
+    return () => {
+      if (prev === undefined) delete document.body.dataset.businessNativeFonts;
+      else document.body.dataset.businessNativeFonts = prev;
+    };
+  }, []);
+
+  const detailModal = useMemo<ProfileOrderDetailContextValue>(
+    () => ({
+      target: activeTarget,
+      onClose,
+      onSelectTarget: setActiveTarget,
+    }),
+    [activeTarget, onClose]
+  );
+
+  return (
+    <ProfileOrderDetailContext.Provider value={detailModal}>
+      {ownPortalRoot ? (
+        <div id={BUSINESS_PORTAL_ROOT_ID} className="business-native-portals" />
+      ) : null}
+      <ProfileOrderDetailSessionHost
+        merchantId={merchantId}
+        detailModal={detailModal}
+      />
+    </ProfileOrderDetailContext.Provider>
+  );
 }
