@@ -1,0 +1,438 @@
+{
+  "scope": "profile-order-detail-20261215",
+  "builtAt": "2026-12-15T07:06:59.707Z",
+  "oldHtmlSha256": "4058a195cd606fec29dbe30e8d21049d733e66a9a40fdf7b3af19759ecee2c42",
+  "newHtmlSha256": "f212b477510e1a5a7156b94ad68b836a0caa7ef07b09568f8d94afbfb3f89865",
+  "assets": [
+    {
+      "name": "dashboard.js",
+      "oldUrl": "/assets/DashboardLayout-orders-unread-20261214-54f04c9129ec28edfae9ca10.js",
+      "newUrl": "/assets/DashboardLayout-profile-order-detail-20261215-4dc0e8a7481ee169cfcb5e98.js",
+      "oldSha256": "54f04c9129ec28edfae9ca107373c35007a1976e739cd0da50fd7e7b9c99f118",
+      "newSha256": "4dc0e8a7481ee169cfcb5e98d7e7ecdb7272e7d099d6d5c2fddaf9727f25da11",
+      "patches": 1
+    },
+    {
+      "name": "profile.css",
+      "oldUrl": "/assets/profile-compact-20261210-f75942fa00161a20f22f319f3117a82014a6137782fd64f5b6275ed4008f2424.css",
+      "newUrl": "/assets/profile-order-detail-20261215-49bd1f1084215c06f2011fde.css",
+      "oldSha256": "f75942fa00161a20f22f319f3117a82014a6137782fd64f5b6275ed4008f2424",
+      "newSha256": "49bd1f1084215c06f2011fde6858c74553764aec00a6097d9fe9b44887ea4e0e",
+      "patches": 1
+    },
+    {
+      "name": "profile.js",
+      "oldUrl": "/assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/Profile-compact-20261210-8d93b18268b2bff9d49988f377b8cba664c2ca1b05a3fd8c4e84e138a5fad835.js",
+      "newUrl": "/assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/Profile-order-detail-20261215-7c2eb97d71d7b6b72819b5ca.js",
+      "oldSha256": "8d93b18268b2bff9d49988f377b8cba664c2ca1b05a3fd8c4e84e138a5fad835",
+      "newSha256": "7c2eb97d71d7b6b72819b5cabc45059d1896c18cd435bea4dc3344ea2ad15f31",
+      "patches": 8
+    },
+    {
+      "name": "workbench.js",
+      "oldUrl": "/assets/BusinessWorkbenchPage-order-action-buttons-20261214-4231f2d366050612b7d1285b.js",
+      "newUrl": "/assets/BusinessWorkbenchPage-profile-order-detail-20261215-89e2361ed793b27e1a117b57.js",
+      "oldSha256": "4231f2d366050612b7d1285b7b7758757ab38cb5df5f7cc10db40b3a82d47f8c",
+      "newSha256": "89e2361ed793b27e1a117b571e0164853a128e71339c3e1911bc4bc2c4a58410",
+      "patches": 32
+    }
+  ],
+  "importmapRewrites": {
+    "dashboard": 141,
+    "profile": 8,
+    "workbench": 69
+  },
+  "proofs": {
+    "exactInverse": true,
+    "allOutsideSlotsByteIdentical": true,
+    "protectedFunctions": [
+      {
+        "name": "__i2_scaled",
+        "hash": "5299e94c27eb8c6f3ae90a6ddeaa06b251bb46af6516bf22a3f15bb2830fa057"
+      },
+      {
+        "name": "__i2_round",
+        "hash": "5fb56a766094d4a5ea197da36a73cf7ee735c6e9691a9fdbff08d9c203e41851"
+      },
+      {
+        "name": "__i2_decimal",
+        "hash": "20618743ccc23ade111d0888dba8ab7ad0701504999d3a01f94d04b74c5de938"
+      },
+      {
+        "name": "__i2_fmt",
+        "hash": "bce44f1431fe1998fe9b09836f8b3be4ace22f8a796e67a3548053041ecb3f94"
+      },
+      {
+        "name": "__i2_money",
+        "hash": "5fd09f24155c37fdd9c4fb72318ce5975bf36e81325eef0eafcbad97518f2962"
+      },
+      {
+        "name": "__i2_figures",
+        "hash": "85cc417457ffb63af062a3073c3f79424efc6f427048d04ac77e48b48d4b4a04"
+      },
+      {
+        "name": "__i2_scaled",
+        "hash": "09d5d8d135f5b0e23126e978012f82e7687167788e0817b73f4f2e1dd069fe9d"
+      },
+      {
+        "name": "__i2_round",
+        "hash": "5fb56a766094d4a5ea197da36a73cf7ee735c6e9691a9fdbff08d9c203e41851"
+      },
+      {
+        "name": "__i2_decimal",
+        "hash": "b170a8c4d3644c848b0d55074bd294badf18830bd72732020f847ab63405b0ef"
+      },
+      {
+        "name": "__i2_fmt",
+        "hash": "90ce97ae5ca21eca190ec8caae2baf8b3d05961114e8b5fec684ac148e6e7bfa"
+      },
+      {
+        "name": "__i2_money",
+        "hash": "e7bbe820aeceff36317c849f6415a1f689df05451da812a4c87cf3deafb9e721"
+      },
+      {
+        "name": "__i2_error",
+        "hash": "536ff0592e49cf2f21216f8ffa8d7d452118239f6c2536d41b1df48e9d2b8f13"
+      },
+      {
+        "name": "__i2_feeRows",
+        "hash": "dbc600083395f7ba00c82959f019ea4ca7a2c07fc241b0b754e112f7581187d3"
+      },
+      {
+        "name": "__i2_feeJson",
+        "hash": "4d8518f2255ae03ebf7d7bcc6f8a93523990238d3d5b92a16be1e3ae3b2e013d"
+      },
+      {
+        "name": "__i2_figures",
+        "hash": "9fd4418784b06d267309541c7aa8e81a256dddd0ac4e05214d6367fef01b812d"
+      },
+      {
+        "name": "__i2_historyDiff",
+        "hash": "040730020c0a9aeed33f0c91310f65c91aebb0f2715d741638de6c06d4c970f6"
+      },
+      {
+        "name": "__i2_Part",
+        "hash": "e9e4d53cebef98d70876b69ac8dd2ca09b3c491be8f6ae3f5cded625700e4355"
+      },
+      {
+        "name": "__i2_SupplierPicker",
+        "hash": "f5624af419f71799b5a276c09a56801caae4e568c4ecd1455cac5d29032efb17"
+      },
+      {
+        "name": "__i2_Dialog",
+        "hash": "83053dfdeee4c21b03dbc04b3386748ebac1d7ca336423035ada6bd107e31294"
+      },
+      {
+        "name": "__i2_scaled",
+        "hash": "5299e94c27eb8c6f3ae90a6ddeaa06b251bb46af6516bf22a3f15bb2830fa057"
+      },
+      {
+        "name": "__i2_round",
+        "hash": "5fb56a766094d4a5ea197da36a73cf7ee735c6e9691a9fdbff08d9c203e41851"
+      },
+      {
+        "name": "__i2_decimal",
+        "hash": "20618743ccc23ade111d0888dba8ab7ad0701504999d3a01f94d04b74c5de938"
+      },
+      {
+        "name": "__i2_fmt",
+        "hash": "bce44f1431fe1998fe9b09836f8b3be4ace22f8a796e67a3548053041ecb3f94"
+      },
+      {
+        "name": "__i2_money",
+        "hash": "5fd09f24155c37fdd9c4fb72318ce5975bf36e81325eef0eafcbad97518f2962"
+      },
+      {
+        "name": "__i2_error",
+        "hash": "192e831de2e11f9049dc31731e7324309af9f59e2563a65407c65eed1954813e"
+      },
+      {
+        "name": "__i2_feeRows",
+        "hash": "c8a1371f23c47c5a7f23ac12c8ee7dc89380813dd17c789af5f797720757f7aa"
+      },
+      {
+        "name": "__i2_feeJson",
+        "hash": "3741085c90930a2eb9c9b0096f940b9198744f3b689018d3c7aea7a781bd8f37"
+      },
+      {
+        "name": "__i2_figures",
+        "hash": "85cc417457ffb63af062a3073c3f79424efc6f427048d04ac77e48b48d4b4a04"
+      },
+      {
+        "name": "__i2_historyDiff",
+        "hash": "da904d933914c2a5e7a64072f52cb97d33d2380cb23cfda6a218033c3ce32d25"
+      },
+      {
+        "name": "__i2_Part",
+        "hash": "347437ba66c1f8aaba8e3c498db32ed67fbd32841ba9d2dd37bf39df6a134529"
+      },
+      {
+        "name": "__i2_SupplierPicker",
+        "hash": "ddf3efe6c6143f9fe696523c1188719ec5b93ec03597a4f7ad6a75dcf07e6be6"
+      },
+      {
+        "name": "__i2_scaled",
+        "hash": "55ca013dcbeed9ea9ab1b41c559e226cffc90998bcc2e1ed97eb50940ee259b8"
+      },
+      {
+        "name": "__i2_round",
+        "hash": "5fb56a766094d4a5ea197da36a73cf7ee735c6e9691a9fdbff08d9c203e41851"
+      },
+      {
+        "name": "__i2_decimal",
+        "hash": "20618743ccc23ade111d0888dba8ab7ad0701504999d3a01f94d04b74c5de938"
+      },
+      {
+        "name": "__i2_fmt",
+        "hash": "4cd7779a0994afb13344e3acd7d59fbd24821ea10fb87218ccbd42ef86545c40"
+      },
+      {
+        "name": "__i2_money",
+        "hash": "5fd09f24155c37fdd9c4fb72318ce5975bf36e81325eef0eafcbad97518f2962"
+      },
+      {
+        "name": "__sv2_localFinance",
+        "hash": "2f668b3799ca869ebd8cbd351a75fb17325ed062bdb5776a2e9ddf767f8d5bf8"
+      },
+      {
+        "name": "__sv2_orderProfit",
+        "hash": "0d7155fa5d39d579b0a9e95122c92f6e05e7e0b4b39a7143c74c1649126a99d5"
+      },
+      {
+        "name": "BusinessSalesOrdersPage",
+        "hash": "f26edc5bb44002016a6e5d5c2f5fbf0b3b52acf87531a33bd628e000845d561b"
+      },
+      {
+        "name": "__sv2_localFinance",
+        "hash": "2f668b3799ca869ebd8cbd351a75fb17325ed062bdb5776a2e9ddf767f8d5bf8"
+      },
+      {
+        "name": "__sv2_orderProfit",
+        "hash": "0d7155fa5d39d579b0a9e95122c92f6e05e7e0b4b39a7143c74c1649126a99d5"
+      },
+      {
+        "name": "BusinessSalesOrdersPage",
+        "hash": "f26edc5bb44002016a6e5d5c2f5fbf0b3b52acf87531a33bd628e000845d561b"
+      }
+    ],
+    "bindings": {
+      "dashboard": {
+        "checkedReferenceNames": [
+          "location"
+        ],
+        "unboundIdentifiers": [],
+        "method": "TypeScript full-native lexical symbol resolver; all inserted reference identifiers checked"
+      },
+      "profile": {
+        "checkedReferenceNames": [
+          "$",
+          "B",
+          "De",
+          "He",
+          "J",
+          "Je",
+          "Ne",
+          "O",
+          "Q",
+          "S",
+          "String",
+          "Ye",
+          "Ze",
+          "__LazyProfileOrderDetailModal",
+          "__ProfileOrderDetailLoading",
+          "__closeOd",
+          "__odFocus",
+          "__odSel",
+          "__openOd",
+          "__setOdSel",
+          "c",
+          "d",
+          "e",
+          "el",
+          "ev",
+          "f",
+          "g",
+          "h",
+          "he",
+          "i",
+          "j",
+          "k",
+          "kt",
+          "m",
+          "mod",
+          "q",
+          "r",
+          "se",
+          "st",
+          "t",
+          "v",
+          "z"
+        ],
+        "unboundIdentifiers": [],
+        "method": "TypeScript full-native lexical symbol resolver; all inserted reference identifiers checked"
+      },
+      "workbench": {
+        "checkedReferenceNames": [
+          "A",
+          "Array",
+          "Boolean",
+          "Bs",
+          "Cs",
+          "Ei",
+          "Error",
+          "Es",
+          "Fi",
+          "GP",
+          "InboundDocumentDetails",
+          "InboundLogicalDocumentMembers",
+          "InboundManagement",
+          "InboundOrderDetailModalById",
+          "InboundPaymentRows",
+          "InboundPricingRows",
+          "Jn",
+          "Modal",
+          "N",
+          "No",
+          "Number",
+          "R",
+          "Ra",
+          "S",
+          "Sr",
+          "String",
+          "T",
+          "Vs",
+          "Vt",
+          "We",
+          "__cs_crm_sN_get",
+          "__customer_workbench_manager_v1",
+          "__d51_ir_w_get",
+          "__d51_procurement_inbound_get",
+          "__i2_fmt",
+          "__id_get",
+          "__ill12_React",
+          "__ill12_React_d",
+          "__ill12_listModule",
+          "__ipa14_DetailById",
+          "__ipa14_ensureCss",
+          "__live",
+          "__piLive",
+          "__pod",
+          "__podBody",
+          "__podCtx",
+          "__podModal",
+          "__podStatusDialog",
+          "__sN_detail",
+          "__sv2_Editor",
+          "__sv2_openInboundSlip",
+          "__sv2_openSlip",
+          "__sv2_status",
+          "__zn_detail",
+          "a",
+          "activeScope",
+          "b",
+          "bt",
+          "businessStorageScope",
+          "c",
+          "cancelled",
+          "contextVerification",
+          "d",
+          "detailPhotos",
+          "detailPhotosLoading",
+          "detailReady",
+          "detailRow",
+          "documentMembers",
+          "documentStatusLabel",
+          "e",
+          "en",
+          "enabled",
+          "err",
+          "ev",
+          "f",
+          "fmtDate",
+          "fmtQty",
+          "ft",
+          "gt",
+          "ha",
+          "hit",
+          "id",
+          "inboundApi",
+          "inboundId",
+          "inboundUtils",
+          "index",
+          "isNew",
+          "k",
+          "key",
+          "ks",
+          "l",
+          "load",
+          "loadError",
+          "loading",
+          "m",
+          "member",
+          "merchantId",
+          "mo",
+          "mode",
+          "n",
+          "nn",
+          "norm",
+          "normalizedSlip",
+          "onAuthorizationError",
+          "onClose",
+          "onInspectInbound",
+          "onKey",
+          "op",
+          "order",
+          "p",
+          "paymentMeta",
+          "photo",
+          "po",
+          "presentInboundDocument",
+          "props",
+          "r",
+          "rawDoc",
+          "readOnlyView",
+          "readonly",
+          "retrySeq",
+          "ri",
+          "rn",
+          "row",
+          "rowStatusMeta",
+          "rows",
+          "s",
+          "sI",
+          "se",
+          "setDetailRow",
+          "setLoadError",
+          "setLoading",
+          "setRetrySeq",
+          "slip",
+          "slipNo",
+          "staffPrincipal",
+          "statusMeta",
+          "storageScope",
+          "targetId",
+          "ti",
+          "tn",
+          "trpc",
+          "u",
+          "uO",
+          "useBusinessScope",
+          "window",
+          "xa",
+          "xr",
+          "yr",
+          "zn"
+        ],
+        "unboundIdentifiers": [],
+        "method": "TypeScript full-native lexical symbol resolver; all inserted reference identifiers checked"
+      }
+    },
+    "dependenciesPreserved": 87,
+    "dynamicWorkbenchImportVerified": true,
+    "onlyStaticAssetAndHtml": true,
+    "noBusinessWrites": true,
+    "noDatabaseMigration": true,
+    "noApiChanges": true,
+    "noProcessReload": true
+  }
+}
