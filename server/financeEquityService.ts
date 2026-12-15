@@ -17,9 +17,9 @@ import {
   financePayrollSourcesInputSchema,
   type FinancePayrollCommissionSource,
   type FinancePayrollSources,
-  type FinanceEquityMutation,
+  type FinanceEquityAction,
   type FinanceEquityGrantInput,
-  type FinanceEquityMine,
+  type FinanceEquityMeta,
   type FinanceMyPayroll,
   type FinanceEquityMutation,
   type FinanceEquityWorkspace,
@@ -48,6 +48,10 @@ import {
   loadFinancePayrollSources,
   type FinancePayrollSourceInput,
 } from "./financePayrollSources";
+import {
+  assertCommissionSourcePeriod,
+  previousCommissionPeriod,
+} from "../shared/payrollCommissionPeriod";
 
 export type FinanceDatabase = MySql2Database<Record<string, unknown>>;
 export type FinanceDatabaseProvider = () =>
@@ -422,6 +426,14 @@ function assertPayrollEdit(entry: FinanceEntry, data: FinanceEntryInput): void {
     fail("工资更正草稿不得更换受益人");
   if (entry.data.sourceKey !== data.sourceKey)
     fail("工资编辑或更正不得更换来源标识", "CONFLICT");
+  if (
+    entry.data.personalSocialInsuranceCents !== undefined &&
+    data.personalSocialInsuranceCents === undefined
+  )
+    fail(
+      "工资包含个人社保，请刷新页面后再保存；清除个人社保须显式提交0",
+      "CONFLICT"
+    );
   for (const field of ["payrollOtherItems", "payrollNote", "payrollCommissionSources"] as const)
     if (entry.data[field] !== undefined && data[field] === undefined)
       fail("工资包含新明细，请刷新页面后再保存；清除明细或备注须显式提交空值", "CONFLICT");
@@ -1256,6 +1268,12 @@ export function financeMine(
         grossCents: e.data.grossCents ?? 0,
         commissionCents: e.data.commissionCents ?? 0,
         taxCents: e.data.taxCents ?? 0,
+        ...(e.data.personalSocialInsuranceCents !== undefined
+          ? {
+              personalSocialInsuranceCents:
+                e.data.personalSocialInsuranceCents,
+            }
+          : {}),
         personalDeductionsCents: e.data.personalDeductionsCents ?? 0,
         netCents: money(
           BigInt(e.data.grossCents ?? 0) -
@@ -1607,31 +1625,41 @@ async function assertLatestPayrollSources(
     // continues reserving its keys. Every later save/submit/approve revalidates.
     if (action.type === "entry.correct" && entry.replacesId === action.id) {
       const original = record(before.entries, action.id);
-      if (original.workflow.status === "confirmed" && canonicalFinanceJson({
+      if (original.workflow.status === "confirmed" && original.data.period === data.period && canonicalFinanceJson({
         sources: original.data.payrollCommissionSources,
         commissionCents: original.data.commissionCents,
       }) === canonicalFinanceJson({ sources: data.payrollCommissionSources, commissionCents: data.commissionCents }))
         continue;
     }
     if (!data.payrollCommissionSources!.length) continue;
+    for (const source of data.payrollCommissionSources!) {
+      if (source.sourcePeriod === undefined)
+        fail("提成来源缺少业务创建月份，请刷新来源后重新保存/提交/批准", "CONFLICT");
+      try {
+        assertCommissionSourcePeriod(data.period, source.sourcePeriod);
+      } catch {
+        fail("提成来源月份必须合法且早于工资发放月份，请刷新来源", "CONFLICT");
+      }
+    }
     if (!sourceDb || typeof sourceDb.execute !== "function")
       fail("提成来源不可用，工资未写入", "CONFLICT");
-    const cacheKey = `${data.beneficiaryId}:${data.period}`;
-    let current = snapshots.get(cacheKey);
-    if (!current) {
-      current = await loadFinancePayrollSources(sourceDb, { period: data.period, employeeId: data.beneficiaryId! });
-      snapshots.set(cacheKey, current);
-    }
-    if (current.status !== "available") fail("提成来源不可用，工资未写入", "CONFLICT");
-    const byKey = new Map(current.items.map(item => [item.key, item]));
     for (const source of data.payrollCommissionSources!) {
-      const latest = byKey.get(source.key);
+      const scope = source.sourcePeriod === previousCommissionPeriod(data.period) ? "current" : "arrears";
+      const cacheKey = `${data.beneficiaryId}:${data.period}:${scope}`;
+      let current = snapshots.get(cacheKey);
+      if (!current) {
+        current = await loadFinancePayrollSources(sourceDb, { period: data.period, employeeId: data.beneficiaryId!, scope });
+        snapshots.set(cacheKey, current);
+      }
+      if (current.status !== "available") fail("提成来源不可用，工资未写入", "CONFLICT");
+      const latest = current.items.find(item => item.key === source.key);
       if (!latest || latest.amountCents === null || !latest.paid || !latest.shipped || !latest.ruleReady || !latest.policyVersion)
         fail("所选提成来源不再满足员工归属、创建月份、实际足额到账/全量出货或历史财务证据条件，请刷新", "CONFLICT");
       const trusted: FinancePayrollCommissionSource = {
         key: latest.key, kind: latest.kind, enterpriseId: latest.enterpriseId,
         orderId: latest.orderId, orderNo: latest.orderNo, amountCents: latest.amountCents,
         policyVersion: latest.policyVersion,
+        sourcePeriod: latest.sourcePeriod,
         ...(latest.financialAuditId !== undefined ? { financialAuditId: latest.financialAuditId } : {}),
       };
       if (canonicalFinanceJson(source) !== canonicalFinanceJson(trusted))

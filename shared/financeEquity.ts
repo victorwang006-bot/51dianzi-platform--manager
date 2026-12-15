@@ -4,6 +4,7 @@ import { z } from "zod";
 export const FINANCE_EQUITY_COMPANY_ID = "51dianzi-platform" as const;
 export const FINANCE_EQUITY_COMPANY_NAME = "51电子平台";
 export const MONEY_LIMIT = 9_000_000_000_000;
+export const DEFAULT_PERSONAL_SOCIAL_INSURANCE_CENTS = 48072;
 export const financeMoneySchema = z.number().int().min(0).max(MONEY_LIMIT);
 export const financeSignedMoneySchema = z
   .number()
@@ -47,12 +48,24 @@ export const financePayrollCommissionSourceSchema = z.object({
   amountCents: financeMoneySchema,
   policyVersion: z.string().min(1).max(128),
   financialAuditId: employeeId.optional(),
+  /** Business creation month; optional only for reading unchanged historical JSON. */
+  sourcePeriod: period.optional(),
 }).strict();
 export type FinancePayrollCommissionSource = z.infer<typeof financePayrollCommissionSourceSchema>;
 export const financePayrollCommissionSourcesSchema = z.array(financePayrollCommissionSourceSchema).max(5000).refine(
   items => new Set(items.map(item => item.key)).size === items.length,
   "提成来源key不能重复"
 );
+export type FinancePayrollSourceScope = "current" | "arrears";
+export interface FinancePayrollProcurementDocument {
+  ownerUserId: number;
+  packagePoolId: number | null;
+  bulkBatchId: number | null;
+  primaryInboundOrderId: number;
+  primarySlipNo: string;
+  memberCount: number;
+  partNumber?: string;
+}
 export interface FinancePayrollSourceItem extends Omit<FinancePayrollCommissionSource, "amountCents" | "policyVersion"> {
   amountCents: number | null;
   policyVersion: string | null;
@@ -62,16 +75,19 @@ export interface FinancePayrollSourceItem extends Omit<FinancePayrollCommissionS
   ruleReady: boolean;
   reason: string;
   claimed?: boolean;
+  procurementDocument?: FinancePayrollProcurementDocument;
 }
 export interface FinancePayrollSources {
   status: "available" | "unavailable";
   period: string;
   employeeId: number;
+  sourcePeriod?: string;
+  scope?: FinancePayrollSourceScope;
   items: FinancePayrollSourceItem[];
   totalCents: number;
   reason?: string;
 }
-export const financePayrollSourcesInputSchema = z.object({ period, employeeId }).strict();
+export const financePayrollSourcesInputSchema = z.object({ period, employeeId, scope: z.enum(["current", "arrears"]).optional() }).strict();
 export type FinancePayrollSourcesInput = z.infer<typeof financePayrollSourcesInputSchema>;
 /** 整数分求和；不把报销混入应税工资。旧单据没有明细时按零处理。 */
 function payrollOtherSum(items: readonly FinancePayrollOtherItem[], include: (item: FinancePayrollOtherItem) => boolean): number {
@@ -687,6 +703,7 @@ export interface FinanceEquityMine {
     grossCents: number;
     commissionCents: number;
     taxCents: number;
+    personalSocialInsuranceCents?: number;
     personalDeductionsCents: number;
     netCents: number;
     status: "confirmed";

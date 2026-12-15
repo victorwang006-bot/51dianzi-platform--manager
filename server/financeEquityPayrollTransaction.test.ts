@@ -263,13 +263,21 @@ class PayrollMemoryTransactions {
       const binding = this.sourceBindings.get(employeeId);
       return [target && binding && !this.tables.admin_staff_archives.some(a => a.adminUserId === employeeId) ? [structuredClone(binding)] : []];
     }
+    if (sql.includes("/* payroll_procurement_linked_sales */")) {
+      this.sourceQueries.push(sql);
+      this.events.push("source-read:pool");
+      if (this.sourceFailure) throw new Error("SYNTHETIC_SOURCE_UNAVAILABLE");
+      const ids = (/o\.id IN \(([\d,]+)\)/.exec(sql)?.[1] ?? "").split(",").filter(Boolean).map(Number);
+      return [structuredClone(this.sourceSales.filter(row => ids.includes(row.id) && row.enterpriseId === 1 && row.status === "confirmed" && row.currency === "CNY"))];
+    }
     if (sql.includes(".crm_sales_orders o INNER JOIN")) {
       this.sourceQueries.push(sql);
       this.events.push("source-read:pool");
       if (this.sourceFailure) throw new Error("SYNTHETIC_SOURCE_UNAVAILABLE");
       const frontId = Number(/o.createdByUserId=(\d+)/.exec(sql)?.[1]);
       const period = /o.createdAt>='(\d{4}-\d{2})/.exec(sql)?.[1];
-      return [structuredClone(this.sourceSales.filter(row => row.frontUserId === frontId && row.period === period && row.enterpriseId === 1 && row.status === "confirmed" && row.currency === "CNY"))];
+      const before = /o.createdAt<'(\d{4}-\d{2})/.exec(sql)?.[1];
+      return [structuredClone(this.sourceSales.filter(row => row.frontUserId === frontId && (period ? row.period === period : before ? row.period < before : false) && row.enterpriseId === 1 && row.status === "confirmed" && row.currency === "CNY"))];
     }
     if (sql.includes(".inbound_orders io INNER JOIN")) {
       this.sourceQueries.push(sql);
@@ -277,7 +285,8 @@ class PayrollMemoryTransactions {
       if (this.sourceFailure) throw new Error("SYNTHETIC_SOURCE_UNAVAILABLE");
       const frontId = Number(/ipo.buyerUserId=(\d+)/.exec(sql)?.[1]);
       const period = /io.createdAt>='(\d{4}-\d{2})/.exec(sql)?.[1];
-      return [structuredClone(this.sourceProcurements.filter(row => row.frontUserId === frontId && row.period === period))];
+      const before = /io.createdAt<'(\d{4}-\d{2})/.exec(sql)?.[1];
+      return [structuredClone(this.sourceProcurements.filter(row => row.frontUserId === frontId && (period ? row.period === period : before ? row.period < before : false)))];
     }
     if (sql.includes("FROM admin_users u LEFT JOIN admin_staff_archives"))
       return [
@@ -645,10 +654,10 @@ describe("linked payroll authority in offline rollback transactions", () => {
     const original = linkedPayroll();
     const variants = [
       { ...original, beneficiaryId: 103 },
-      { ...original, period: "2026-02" },
       ...[
         { key: "sales:1:999" }, { enterpriseId: 2 }, { orderId: 999 }, { orderNo: "forged" },
         { policyVersion: "fake" }, { financialAuditId: 72 }, { financialAuditId: undefined },
+        { sourcePeriod: "2026-01" }, { sourcePeriod: "2025-11" }, { sourcePeriod: undefined },
       ].map(change => ({ ...original, payrollCommissionSources: [{ ...payrollSourceSnapshot(), ...change }] })),
       { ...original, commissionCents: 88501, payrollCommissionSources: [{ ...payrollSourceSnapshot(), amountCents: 88501 }] },
     ];
@@ -789,9 +798,9 @@ describe("linked payroll authority in offline rollback transactions", () => {
 });
 
 describe("rolling deployment protects persisted new payroll fields from old forms", () => {
-  it.each(["payrollOtherItems", "payrollNote", "payrollCommissionSources"] as const)("omitting persisted %s rejects payroll.save, entry.save, import and confirmed correction without data loss", async field => {
-    const data = financeEntryInputSchema.parse({ ...payroll(), commissionCents: 0,
-      payrollOtherItems: [], payrollNote: "新备注", payrollCommissionSources: [] });
+  it.each(["personalSocialInsuranceCents", "payrollOtherItems", "payrollNote", "payrollCommissionSources"] as const)("omitting persisted %s rejects payroll.save, entry.save, import and confirmed correction without data loss", async field => {
+    const data = financeEntryInputSchema.parse({ ...payroll(), grossCents: 100000, amountCents: 100300, commissionCents: 0,
+      personalSocialInsuranceCents: 48072, payrollOtherItems: [], payrollNote: "新备注", payrollCommissionSources: [] });
     let w = await mutate(batch(data));
     const id = w.store.entries[0].id;
     const omitted = { ...data };
@@ -809,7 +818,7 @@ describe("rolling deployment protects persisted new payroll fields from old form
     w = await mutate({ type: "entry.approve", id }, w.revision, 104);
     const before = structuredClone(memory.tables);
     await expect(mutate({ type: "entry.correct", id, reason: "旧页面漏字段", data: omitted }, w.revision))
-      .rejects.toThrow(/工资包含新明细，请刷新页面后再保存/);
+      .rejects.toThrow(/请刷新页面后再保存/);
     expect(memory.tables).toEqual(before);
     expect(memory.year().data.entries[0].data[field]).toEqual(data[field]);
   });

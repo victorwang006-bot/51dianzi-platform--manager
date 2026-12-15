@@ -3,7 +3,9 @@ import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { calculateSalesProfit } from "../client/src/business/platform/shared/salesProfit";
 import {
   PAYROLL_HISTORICAL_POLICY as version,
+  apportionPayrollCents,
   calculateHistoricalPayrollCommission,
+  calculatePayrollProcurementSalesEvidence,
   calculatePayrollSalesEvidence,
 } from "./financePayrollCalculation";
 import { loadFinancePayrollSources } from "./financePayrollSources";
@@ -89,7 +91,7 @@ afterEach(() => {
   if (originalPlatform === undefined) delete process.env.PLATFORM_DB_NAME;
   else process.env.PLATFORM_DB_NAME = originalPlatform;
 });
-function sourceFixture(options: { sales?: any[]; procurement?: any[]; bindings?: any[]; fail?: string; changedBinding?: boolean } = {}) {
+function sourceFixture(options: { sales?: any[]; procurement?: any[]; linkedSales?: any[]; bindings?: any[]; fail?: string; changedBinding?: boolean } = {}) {
   const queries: string[] = [];
   let bindingReads = 0;
   return {
@@ -102,6 +104,7 @@ function sourceFixture(options: { sales?: any[]; procurement?: any[]; bindings?:
         bindingReads++;
         return [options.bindings ?? [{ frontUserId: 501, bindingVersion: options.changedBinding && bindingReads > 1 ? 2 : 1 }]];
       }
+      if (sql.includes("/* payroll_procurement_linked_sales */")) return [options.linkedSales ?? []];
       if (sql.includes("FROM `dianzi51`.crm_sales_orders o INNER JOIN")) return [options.sales ?? [payrollSalesFixture()]];
       if (sql.includes("FROM `dianzi51`.inbound_orders io INNER JOIN")) return [options.procurement ?? []];
       throw new Error(`Unsupported fixture query: ${sql}`);
@@ -110,15 +113,14 @@ function sourceFixture(options: { sales?: any[]; procurement?: any[]; bindings?:
 }
 const input = { period: "2026-01", employeeId: 105 };
 describe("payroll source loader: bounded fail-closed snapshots", () => {
-  it("returns only qualified sales amount, keeps real procurement pending, and refresh marks already claimed without appending", async () => {
+  it("returns previous-month qualified sales, keeps unlinked procurement pending, and refresh marks already claimed without appending", async () => {
     const f = sourceFixture({ procurement: [{ id: 91, slipNo: "TEST-IN-91", supplierName: "合成供应商", qty: 10,
-      linkedSales: [{ totalAmount: "10000", bankCashPaidAmount: "10000", shippedInboundQty: 10,
-        orderItems: [{ id: 21, orderedQty: 10, shippedQty: 10 }] }] }] });
+      sourcePeriod: "2025-12", enterpriseId: 1, buyerUserId: 501, linkedSales: [] }] });
     const result = await loadFinancePayrollSources(f.db, input);
-    expect(result).toMatchObject({ status: "available", employeeId: 105, totalCents: 88500 });
+    expect(result).toMatchObject({ status: "available", employeeId: 105, period: "2026-01", sourcePeriod: "2025-12", scope: "current", totalCents: 88500 });
     expect(result.items).toHaveLength(2);
-    expect(result.items[1]).toMatchObject({ amountCents: null, policyVersion: null, paid: true, shipped: true,
-      ruleReady: false, reason: "procurement_policy_pending" });
+    expect(result.items[1]).toMatchObject({ amountCents: null, policyVersion: null, paid: false, shipped: false,
+      ruleReady: false, reason: "missing_procurement_sales", sourcePeriod: "2025-12" });
     const refreshed = await loadFinancePayrollSources(f.db, input, new Set(["sales:1:11"]));
     expect(refreshed.totalCents).toBe(0);
     expect(refreshed.items).toHaveLength(2);
@@ -126,13 +128,54 @@ describe("payroll source loader: bounded fail-closed snapshots", () => {
     expect(f.queries.every(q => !/FOR (UPDATE|SHARE)/i.test(q))).toBe(true);
     const sales = f.queries.find(q => q.includes("createdByUserId=501"))!;
     expect(sales).toContain("o.enterpriseId=1");
-    expect(sales).toContain("o.createdAt>='2026-01-01 00:00:00'");
-    expect(sales).toContain("o.createdAt<'2026-02-01 00:00:00'");
+    expect(sales).toContain("o.createdAt>='2025-12-01 00:00:00'");
+    expect(sales).toContain("o.createdAt<'2026-01-01 00:00:00'");
     expect(sales).toContain("pay.method IN ('bank','cash')");
     expect(sales).toContain("crm_sales_order_shipment_items");
+    expect(sales).toContain("'revised'");
     const procurement = f.queries.find(q => q.includes("ipo.buyerUserId=501"))!;
-    expect(procurement).toContain("io.createdAt>='2026-01-01 00:00:00'");
+    expect(procurement).toContain("io.createdAt>='2025-12-01 00:00:00'");
+    expect(procurement).toContain("io.createdAt<'2026-01-01 00:00:00'");
     expect(procurement).not.toContain("io.actualInboundDate");
+  });
+  it("apportions procurement commission across inbound lots and supports arrears scope and revised audits", async () => {
+    expect(apportionPayrollCents(100, [{ id: 1, weight: 1n }, { id: 2, weight: 1n }, { id: 3, weight: 1n }]))
+      .toEqual(new Map([[1, 34], [2, 33], [3, 33]]));
+    const sale = {
+      ...payrollSalesFixture(11, 501, "2025-12"),
+      ownerUserId: 901,
+      orderItems: [{ id: 21, lineAmount: "10000.000000", orderedQty: 10, shippedQty: 10 }],
+      currentAllocations: [{ orderItemId: 21, lotId: 31, enterpriseId: 1, ownerUserId: 901, qty: 10, releasedQty: 0, consumedQty: 10 }],
+      currentLotCosts: [{ lotId: 31, unitCostTaxIncluded: "400.000000", unitCostTaxExcluded: "400.000000", verified: 1, reversedAt: null, enterpriseId: 1, ownerUserId: 901, inboundOrderId: 91, inboundEnterpriseId: 1, inboundOwnerMember: 1, packagePoolId: null, inboundStatus: "received" }],
+      procurementShipments: [{ id: 501, orderItemId: 21, shipmentId: 601, headerId: 601, lotId: 31, qty: 10 }],
+    };
+    sale.audits[0].action = "revised";
+    sale.audits[0].financialSnapshot = { after: sale.audits[0].financialSnapshot } as any;
+    const procCalc = calculatePayrollProcurementSalesEvidence(sale);
+    expect(procCalc).toMatchObject({ amountCents: 88500, ruleReady: true, reason: "ready" });
+    expect(procCalc.shares.get(91)).toEqual({ ownerUserId: 901, quantity: 10, amountCents: 88500 });
+    const f = sourceFixture({
+      sales: [],
+      procurement: [{
+        id: 91, slipNo: "TEST-IN-91", supplierName: "合成供应商", qty: 10, sourcePeriod: "2025-12",
+        enterpriseId: 1, buyerUserId: 501, documentOwnerUserId: 901, documentPackagePoolId: null,
+        documentBulkBatchId: 9101, partNumber: "MCU-01", documentPrimaryId: 91,
+        documentPrimarySlipNo: "TEST-IN-91", documentMemberCount: 2, linkedSales: [{ id: 11 }],
+      }],
+      linkedSales: [sale],
+    });
+    const res = await loadFinancePayrollSources(f.db, input);
+    expect(res).toMatchObject({ status: "available", totalCents: 88500, sourcePeriod: "2025-12", scope: "current" });
+    expect(res.items[0]).toMatchObject({
+      kind: "procurement", amountCents: 88500, policyVersion: version,
+      reason: "ready", ruleReady: true, paid: true, shipped: true,
+      procurementDocument: { ownerUserId: 901, packagePoolId: null, bulkBatchId: 9101, primaryInboundOrderId: 91, primarySlipNo: "TEST-IN-91", memberCount: 2, partNumber: "MCU-01" },
+    });
+    const arrearsFixture = sourceFixture({ sales: [payrollSalesFixture(15, 501, "2025-10")] });
+    const arrears = await loadFinancePayrollSources(arrearsFixture.db, { ...input, scope: "arrears" });
+    expect(arrears).toMatchObject({ status: "available", scope: "arrears", sourcePeriod: "2025-12", totalCents: 88500 });
+    expect(arrears.items[0].sourcePeriod).toBe("2025-10");
+    expect(arrearsFixture.queries.find(q => q.includes("createdByUserId=501"))).toContain("o.createdAt<'2025-12-01 00:00:00'");
   });
   it("missing/duplicate active binding is unavailable, not a guessed employee or zero-source success", async () => {
     for (const bindings of [[], [{ frontUserId: null, bindingVersion: 1 }], [{ frontUserId: 501, bindingVersion: 1 }, { frontUserId: 502, bindingVersion: 1 }]]) {

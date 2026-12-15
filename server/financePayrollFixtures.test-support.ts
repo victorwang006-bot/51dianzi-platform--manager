@@ -1,10 +1,10 @@
 import { PAYROLL_HISTORICAL_POLICY as policyVersion } from "./financePayrollCalculation";
 /** Synthetic evidence only: not a production order, employee, payment or audit. */
-export function payrollSalesFixture(id = 11, employeeFrontId = 501, period = "2026-01") {
+export function payrollSalesFixture(id = 11, employeeFrontId = 501, period = "2025-12") {
   const allocations = [{ orderItemId: 21, lotId: 31, qty: 10, consumedQty: 0, releasedQty: 0 }];
   const lotCosts = [{ lotId: 31, unitCostTaxIncluded: "400.000000", unitCostTaxExcluded: "400.000000" }];
   return {
-    id, frontUserId: employeeFrontId, enterpriseId: 1, period, status: "confirmed", currency: "CNY",
+    id, frontUserId: employeeFrontId, enterpriseId: 1, period, sourcePeriod: period, status: "confirmed", currency: "CNY",
     orderNumber: `TEST-SALE-${id}`, customerName: "合成测试客户", totalAmount: "10000.000000",
     salesTaxMode: "tax_excluded" as const, salesExpenses: "100.000000", profitPolicyVersion: policyVersion,
     bankCashPaidAmount: "10000.000000", packageRelated: 0,
@@ -20,7 +20,7 @@ export function payrollSalesFixture(id = 11, employeeFrontId = 501, period = "20
     } }],
   };
 }
-export function payrollSourceSnapshot(id = 11) {
+export function payrollSourceSnapshot(id = 11, sourcePeriod = "2025-12") {
   return { key: `sales:1:${id}`, kind: "sales" as const, enterpriseId: 1, orderId: id,
-    orderNo: `TEST-SALE-${id}`, amountCents: 88500, policyVersion, financialAuditId: 71 };
+    orderNo: `TEST-SALE-${id}`, amountCents: 88500, policyVersion, financialAuditId: 71, sourcePeriod };
 }

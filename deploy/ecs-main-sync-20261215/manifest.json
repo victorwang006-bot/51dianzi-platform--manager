@@ -1,0 +1,77 @@
+{
+  "scope": "ecs-main-sync-20261215",
+  "syncedAt": "2026-12-15T19:40:00+08:00",
+  "repository": "victorwang006-bot/51dianzi-platform--manager",
+  "previousOriginMain": "d239c2d",
+  "baseBranch": "origin/feat/profile-order-detail-modal-20261215",
+  "baseCommit": "f827fea5dc",
+  "mergedBranches": [
+    "origin/fix/orders-unread-20261214",
+    "origin/fix/payroll-monthly-profit-20261214",
+    "origin/feat/orders-detail-ui-20261214",
+    "origin/feat/inbound-unified-bulk-20261214",
+    "origin/fix/inbound-payment-actions-20261214",
+    "origin/fix/order-entry-shortcuts-20261214",
+    "origin/fix/order-action-buttons-20261214",
+    "origin/fix/finance-expense-cleanup-20261214",
+    "origin/feat/payroll-linked-other-notes-20261214",
+    "origin/feat/profile-order-detail-modal-20261215"
+  ],
+  "reconstructedUnpushedReleases": [
+    "payroll-inbound-commission-20261214",
+    "payroll-previous-month-20261214",
+    "payroll-procurement-policy-20261214",
+    "payroll-fixed-salary-20261214"
+  ],
+  "reconstructedSourceFiles": [
+    "shared/payrollCommissionPeriod.ts",
+    "shared/financeEquity.ts",
+    "server/financePayrollCalculation.ts",
+    "server/financePayrollSources.ts",
+    "server/financeEquityService.ts",
+    "client/src/finance/payrollSourceDisplay.ts",
+    "client/src/finance/payroll.ts",
+    "client/src/finance/EntryEditor.tsx",
+    "client/src/finance/PayrollCommissionDialog.tsx",
+    "client/src/finance/payrollExcel.ts",
+    "client/src/finance/PayrollPanel.tsx"
+  ],
+  "updatedTestFiles": [
+    "server/financePayrollFixtures.test-support.ts",
+    "server/financePayrollSources.test.ts",
+    "server/financeEquityPayrollTransaction.test.ts",
+    "client/src/finance/payroll.test.ts",
+    "client/src/finance/payrollExcel.test.ts",
+    "client/src/finance/PayrollPanel.integration.test.ts",
+    "client/src/finance/PayrollPanel.ui.test.ts"
+  ],
+  "ecsLiveRuntime": {
+    "host": "47.97.108.147",
+    "domain": "https://admin.51dianzi.com",
+    "pm2App": "dianzi51-admin",
+    "backend": {
+      "indexJsPath": "/opt/releases/20261110-customer-workbench-b7f3a2a7e317/admin/dist/index.js",
+      "indexJsSha256": "f03860b1e408da5467b0d34f8d6487fab57376296b8e8fd43c591b37c2948960",
+      "financeRuntimePath": "/opt/releases/20261110-customer-workbench-b7f3a2a7e317/admin/dist/finance-equity-profile-payroll-20261215-5020cb767b77c77e2f0b8f3a.mjs",
+      "financeRuntimeSha256": "5020cb767b77c77e2f0b8f3a616b69d8d9423d5e7d28eb22212d40fa9e2ec517",
+      "revisionMetadataPath": "/opt/releases/20261110-customer-workbench-b7f3a2a7e317/admin/dist/REVISION.json"
+    },
+    "frontend": {
+      "indexHtmlPath": "/opt/releases/20261031-wechat-chat-entry-v33/admin/dist/public/index.html",
+      "indexHtmlSha256": "789ec27afd036605b3666ef8e097920a204355f2019053002198738be3ef3ca5",
+      "operationsFinanceJsPath": "/opt/releases/20261031-wechat-chat-entry-v33/admin/dist/public/assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/OperationsFinance-payroll-fixed-salary-20261214-94c3037ed00326c659351298.js",
+      "operationsFinanceJsSha256": "94c3037ed00326c6593512986e3e75faea58695db48ce4cf139bca62570cf537",
+      "profileJsPath": "/opt/releases/20261031-wechat-chat-entry-v33/admin/dist/public/assets/20261106-one-click-review-images-v11-admin-4ebf4856da0f/Profile-payroll-20261215-4adb9a31b8829e69ba07e9f6.js",
+      "profileJsSha256": "4adb9a31b8829e69ba07e9f64fe70c7f17df92958af9625d123851913309dd1d",
+      "profilePayrollCssPath": "/opt/releases/20261031-wechat-chat-entry-v33/admin/dist/public/assets/profile-payroll-20261215-32460fc12d6e02b5aa1888d4.css",
+      "profilePayrollCssSha256": "32460fc12d6e02b5aa1888d4e6c97d6a53a2360628a70386ac6a39fc6f8eb2a1"
+    }
+  },
+  "verification": {
+    "typecheck": "pnpm check (0 errors)",
+    "build": "pnpm build (passed)",
+    "vitest": "13 finance/payroll/profile suites, 205/205 passed",
+    "backendEsbuildSemanticParity": "100% identical to live finance-equity-profile-payroll-20261215-5020cb767b77c77e2f0b8f3a.mjs",
+    "liveRuntimeUntouched": true
+  }
+}

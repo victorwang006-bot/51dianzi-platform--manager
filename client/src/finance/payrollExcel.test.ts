@@ -36,10 +36,13 @@ describe("payroll Excel safety and yearly roundtrip", () => {
   });
   it("template has Chinese headers and actual employees but no synthetic salary", () => {
     const template = payrollTemplate(employees, "2026-12"); const matrix = XLSX.utils.sheet_to_json<unknown[]>(template.Sheets["工资表"], { header: 1 });
-    expect(matrix[0]).toEqual([...PAYROLL_HEADERS]); expect(matrix[1].slice(0, 4)).toEqual(["2026-12", "测试甲", 1, ""]);
+    expect(matrix[0]).toEqual(PAYROLL_HEADERS.map(header => header === "应发工资（元）" ? "固定工资（元）" : header));
+    expect(matrix[1].slice(0, 6)).toEqual(["2026-12", "测试甲", 1, "", "", 480.72]);
     expect(() => payrollReadExcel(buffer(template), employees, 2026, "2026-12")).toThrow("没有已录入");
-    template.Sheets["工资表"].D2 = { t: "n", v: 0 };
-    const rows = payrollReadExcel(buffer(template), employees, 2026, "2026-12"); expect(rows).toHaveLength(1); expect(rows[0].gross).toBe("0.00");
+    template.Sheets["工资表"].D2 = { t: "n", v: 0 }; template.Sheets["工资表"].F2 = { t: "n", v: 0 };
+    const rows = payrollReadExcel(buffer(template), employees, 2026, "2026-12"); expect(rows).toHaveLength(1); expect(rows[0].gross).toBe("0.00"); expect(rows[0].socialInsurance).toBe("0.00");
+    template.Sheets["工资表"].D2 = { t: "n", v: 5000 }; template.Sheets["工资表"].E2 = { t: "n", v: 200 }; template.Sheets["工资表"].F2 = { t: "n", v: 480.72 };
+    const fixedRows = payrollReadExcel(buffer(template), employees, 2026, "2026-12"); expect(fixedRows[0].gross).toBe("5200.00"); expect(fixedRows[0].socialInsurance).toBe("480.72");
   });
   it("rejects actual formulas even in ignored annual summary", () => {
     const book = payrollWorkbook(entries(), employees, 2026); book.Sheets["年度汇总"].C2 = { t: "n", v: 1, f: "SUM(1,2)" };
@@ -127,8 +130,9 @@ describe("payroll Excel other details and commission snapshots", () => {
     expect(row.otherItems).toEqual(extendedOther); expect(row.note).toBe(entry.data.payrollNote); expect(row.commissionSources).toEqual(extendedSources);
     expect(payrollTotals([payrollRowData(row, employees)])).toEqual(payrollTotals([entry.data]));
     const monthly = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets["02月"], { header: 1 });
-    expect(monthly[0].slice(15)).toEqual(["其他（元）", "报销（元）", "额外工资（元）", "备注", "提成来源"]);
+    expect(monthly[0].slice(15)).toEqual(["其他（元）", "报销（元）", "额外工资（元）", "备注", "提成来源", "历史个税（元）", "固定工资（元）"]);
     expect(monthly[1].slice(15, 18)).toEqual([(12031 + 1029 + 1) / 100, 12031 / 100, (1029 + 1) / 100]);
+    expect(PAYROLL_SOURCE_HEADERS).toContain("提成月份");
     const detail = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets["其他明细"], { header: 1 });
     expect(detail[0]).toEqual([...PAYROLL_OTHER_HEADERS]); expect(detail.slice(1).map(cells => cells[4])).toEqual(["报销", "奖金", "额外工资"]);
     expect(book.Sheets["其他明细"].H2).toMatchObject({ t: "s", v: "'@报销凭证" });

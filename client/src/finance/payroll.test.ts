@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { financeEntryInputSchema, financeEquityActionSchema, financePayrollSourcesInputSchema, MONEY_LIMIT, type FinanceEntry, type FinanceEmployee, type FinancePayrollOtherItem, type FinancePayrollCommissionSource } from "@shared/financeEquity";
-import { activePayroll, applyPayrollOther, applyPayrollCommission, copyPreviousPayroll, entryPayrollRow, initialPayrollMonth, newPayrollRow, payrollAnnual, payrollNet, payrollOtherTotal, payrollReimbursement, payrollTaxableOther, payrollPasteMoney, payrollRowData, payrollSaveRows, payrollTotals, rowNet } from "./payroll";
+import { DEFAULT_PERSONAL_SOCIAL_INSURANCE_CENTS } from "@shared/financeEquity";
+import { previousCommissionPeriod } from "@shared/payrollCommissionPeriod";
+import { activePayroll, applyPayrollFixedSalary, applyPayrollOther, applyPayrollCommission, copyPreviousPayroll, entryPayrollRow, initialPayrollMonth, newPayrollRow, payrollAnnual, payrollFixedSalary, payrollNet, payrollOtherTotal, payrollReimbursement, payrollTaxableOther, payrollPasteMoney, payrollRowData, payrollSaveRows, payrollTotals, rowNet } from "./payroll";
 import { moneyInputToCents } from "./input";
 const employees: FinanceEmployee[] = [{ id: 1, name: "测试甲", status: "active" }, { id: 2, name: "测试乙", status: "active" }];
 function record(status: FinanceEntry["workflow"]["status"] = "draft"): FinanceEntry {
@@ -13,12 +15,14 @@ describe("payroll rows and precise cents", () => {
     expect(initialPayrollMonth(2025, new Date("2026-11-30T16:01:00Z"))).toBe("01");
   });
   it("blank gross is not zero, and does not create every employee", () => {
-    const row = newPayrollRow("2026-12", "1"); expect(row.gross).toBe(""); expect(rowNet(row)).toBeNull();
+    const row = newPayrollRow("2026-12", "1"); expect(row.gross).toBe(""); expect(row.socialInsurance).toBe("480.72"); expect(rowNet(row)).toBeNull();
     expect(() => payrollSaveRows([row], [], employees, 2026)).toThrow("尚未录入");
-    expect(payrollSaveRows([{ ...row, gross: "0" }], [], employees, 2026)[0].data.grossCents).toBe(0);
+    expect(payrollSaveRows([{ ...row, gross: "0", socialInsurance: "0" }], [], employees, 2026)[0].data.grossCents).toBe(0);
+    expect(payrollSaveRows([{ ...row, gross: "1000" }], [], employees, 2026)[0].data.personalSocialInsuranceCents).toBe(DEFAULT_PERSONAL_SOCIAL_INSURANCE_CENTS);
+    expect(previousCommissionPeriod("2026-01")).toBe("2025-12");
   });
   it("computes company cost and personal net separately without subtracting commission", () => {
-    const data = payrollRowData({ ...newPayrollRow("2026-12", "1"), gross: "1000.29", commission: "200", tax: "100", personal: "50", employer: "300" }, employees);
+    const data = payrollRowData({ ...newPayrollRow("2026-12", "1"), gross: "1000.29", commission: "200", tax: "100", socialInsurance: "0", personal: "50", employer: "300" }, employees);
     expect(data.amountCents).toBe(130029); expect(payrollNet(data)).toBe(85029); expect(data.paidCents).toBe(0);
     expect(data.sourceKey).toMatch(/^PAY-202612-1-[a-z0-9-]+$/); expect(data.description).toBe("2026-12工资"); expect(data.proof).toBe("未归档");
   });
@@ -33,7 +37,7 @@ describe("payroll rows and precise cents", () => {
     const original = record(status); expect(() => payrollSaveRows([entryPayrollRow(original)], [original], employees, 2026)).toThrow("不能覆盖");
   });
   it("rejects same-month employee duplicates and invalid employee references", () => {
-    const original = record(); const row = { ...newPayrollRow("2026-11", "1"), gross: "1" };
+    const original = record(); const row = { ...newPayrollRow("2026-11", "1"), gross: "1", socialInsurance: "0" };
     expect(() => payrollSaveRows([row], [original], employees, 2026)).toThrow("重复");
     expect(() => payrollSaveRows([row, { ...row, key: "other" }], [], employees, 2026)).toThrow("重复");
     expect(() => payrollSaveRows([{ ...row, employeeId: "999" }], [], employees, 2026)).toThrow("真实员工");
@@ -51,13 +55,13 @@ describe("payroll rows and precise cents", () => {
   });
   it("copies gross minus commission only, no cash, tax, deduction, evidence or commission", () => {
     const [copy] = copyPreviousPayroll([record("confirmed")], 2026, "2026-12", []);
-    expect(copy).toMatchObject({ gross: "800.29", commission: "0", tax: "0", personal: "0", employer: "0", paid: "0", paidDate: "", proof: "未归档", description: "2026-12工资" });
+    expect(copy).toMatchObject({ gross: "800.29", commission: "0", tax: "0", socialInsurance: "480.72", personal: "0", employer: "0", paid: "0", paidDate: "", proof: "未归档", description: "2026-12工资" });
     expect(copy.id).toBeUndefined(); expect(copy.sourceKey).not.toBe("TEST-SOURCE");
     expect(copyPreviousPayroll([record()], 2026, "2026-12", ["1"])).toHaveLength(0);
     expect(() => copyPreviousPayroll([], 2026, "2026-01", [])).toThrow("上年度");
   });
   it("enforces paid cash evidence and amounts, commission bound and non-negative net", () => {
-    const row = { ...newPayrollRow("2026-12", "1"), gross: "100", employer: "20" };
+    const row = { ...newPayrollRow("2026-12", "1"), gross: "100", socialInsurance: "0", employer: "20" };
     expect(() => payrollRowData({ ...row, paid: "85" }, employees)).toThrow();
     expect(() => payrollRowData({ ...row, paid: "121", paidDate: "2026-12-01" }, employees)).toThrow();
     expect(() => payrollRowData({ ...row, paid: "1", paidDate: "2026-02-30" }, employees)).toThrow();
@@ -72,19 +76,26 @@ describe("payroll rows and precise cents", () => {
   });
   it("pastes numeric rectangles atomically with computed-net validation and bounds", () => {
     const first = newPayrollRow("2026-12", "1"); const second = newPayrollRow("2026-12", "2");
-    const pasted = payrollPasteMoney("1000.29\t100\t10\t20\t970.29\n500\t50\t5\t10\t485", [first, second], first.key, "gross", employees);
-    expect(pasted.map(rowNet)).toEqual([97029, 48500]); expect(first.gross).toBe("");
+    const pasted = payrollPasteMoney("1000.29\t100\t10\t20\t1070.29\n500\t50\t5\t10\t535", [first, second], first.key, "gross", employees);
+    expect(pasted.map(rowNet)).toEqual([107029, 53500]); expect(pasted.map(payrollFixedSalary)).toEqual(["1000.29", "500.00"]); expect(first.gross).toBe("");
     expect(() => payrollPasteMoney("100\t0\t0\t0\t99", [first], first.key, "gross", employees)).toThrow("实发工资");
     expect(() => payrollPasteMoney("100\n200", [first], first.key, "gross", employees)).toThrow("超出已有");
     expect(() => payrollPasteMoney("100\n=1+2", [first, second], first.key, "gross", employees)).toThrow();
     expect(first.gross).toBe(""); expect(second.gross).toBe("");
+  });
+  it("derives total gross from fixed salary plus commission and taxable other without mutating fixed salary", () => {
+    const base = { ...newPayrollRow("2026-12", "1"), commission: "200.00" };
+    const withFixed = applyPayrollFixedSalary(base, "5000");
+    expect(withFixed.gross).toBe("5200.00");
+    expect(payrollFixedSalary(withFixed)).toBe("5000");
+    expect(applyPayrollFixedSalary(withFixed, "").gross).toBe("");
   });
   it("rejects empty/oversized batches, wrong year and mutation of immutable identity", () => {
     const original = record(); const row = entryPayrollRow(original);
     expect(() => payrollSaveRows([], [], employees, 2026)).toThrow();
     expect(() => payrollSaveRows(Array.from({ length: 501 }, () => row), [], employees, 2026)).toThrow("500");
     expect(() => payrollSaveRows([{ ...row, employeeId: "2" }], [original], employees, 2026)).toThrow("不能更换");
-    expect(() => payrollSaveRows([{ ...newPayrollRow("2025-12", "1"), gross: "1" }], [], employees, 2026)).toThrow("当前年度");
+    expect(() => payrollSaveRows([{ ...newPayrollRow("2025-12", "1"), gross: "1", socialInsurance: "0" }], [], employees, 2026)).toThrow("当前年度");
   });
 });
 
@@ -179,7 +190,7 @@ describe("payroll other items and linked snapshots", () => {
     expect(() => payrollPasteMoney("201", [row], row.key, "commission", employees)).toThrow("来源");
     expect(() => payrollPasteMoney("1100\t201\t10\t20", [row], row.key, "gross", employees)).toThrow("来源");
     expect(() => payrollRowData({ ...row, commission: "201" }, employees)).toThrow("来源");
-    expect(payrollPasteMoney("1100\t200\t10\t20", [row], row.key, "gross", employees)[0]).toMatchObject({ gross: "1100.00", commissionSources: linkedSources });
+    expect(payrollPasteMoney("900\t200\t10\t20", [row], row.key, "gross", employees)[0]).toMatchObject({ gross: "1151.30", socialInsurance: "10.00", personal: "20.00", commissionSources: linkedSources });
     expect(row).toEqual(before);
   });
   it("validates each integer cent, bounded note, gross subsets and unique linked keys", () => {
@@ -196,7 +207,7 @@ describe("payroll other items and linked snapshots", () => {
     expect(() => financeEntryInputSchema.parse({ ...data, payrollOtherItems: [{ ...otherItems[0], note: "a".repeat(2001) }] })).toThrow();
     expect(financeEntryInputSchema.parse({ ...data, payrollNote: "a".repeat(2000) }).payrollNote).toHaveLength(2000);
     expect(() => payrollRowData({ ...entryPayrollRow(extendedRecord()), paid: "99999" }, employees)).toThrow();
-    const maximum = { ...newPayrollRow("2026-12", "1"), gross: "90000000000" };
+    const maximum = { ...newPayrollRow("2026-12", "1"), gross: "90000000000", socialInsurance: "0" };
     expect(payrollRowData(maximum, employees).grossCents).toBe(MONEY_LIMIT);
     expect(() => applyPayrollOther(maximum, [otherItems[1]])).toThrow();
     expect(() => payrollRowData({ ...maximum, otherItems: [otherItems[0]] }, employees)).toThrow();
@@ -205,6 +216,7 @@ describe("payroll other items and linked snapshots", () => {
     const input = { kind: "expense", period: "2026-12", amountCents: 0, description: "费用", proof: "凭证", sourceKey: "expense" };
     for (const extension of [{ payrollOtherItems: [] }, { payrollNote: "" }, { payrollCommissionSources: [] }]) expect(() => financeEntryInputSchema.parse({ ...input, ...extension })).toThrow("非工资");
     expect(financePayrollSourcesInputSchema.parse({ period: "2026-12", employeeId: 1 })).toEqual({ period: "2026-12", employeeId: 1 });
+    expect(financePayrollSourcesInputSchema.parse({ period: "2026-12", employeeId: 1, scope: "arrears" })).toEqual({ period: "2026-12", employeeId: 1, scope: "arrears" });
     for (const invalid of [{ period: "2026-13", employeeId: 1 }, { period: "2026-12", employeeId: 0 }, { period: "2026-12", employeeId: 1, enterpriseId: 3 }]) expect(() => financePayrollSourcesInputSchema.parse(invalid)).toThrow();
   });
 });
