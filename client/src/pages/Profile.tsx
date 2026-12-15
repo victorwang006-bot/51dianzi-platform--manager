@@ -128,6 +128,7 @@ function ProfileSession({ identity, epoch, refresh, logout, loginMethod, nativeF
   const [, navigate] = useLocation();
   const prefix = useMemo(() => personalCenterQueryPrefix(identity, epoch), [identity, epoch]);
   const live = useRef(true);
+  const lastTabSearch = useRef(typeof window === "undefined" ? "" : window.location.search);
   const [tab, setTab] = useState<Tab>(() => profileTabFromSearch(typeof window === "undefined" ? "" : window.location.search));
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({ displayName: "", email: "" });
@@ -183,7 +184,12 @@ function ProfileSession({ identity, epoch, refresh, logout, loginMethod, nativeF
   }, [prefix, queryClient]);
 
   useEffect(() => {
-    const restoreTab = () => { if (currentSession()) setTab(profileTabFromSearch(window.location.search)); };
+    const restoreTab = () => {
+      const nextSearch = typeof window === "undefined" ? "" : window.location.search;
+      if (nextSearch === lastTabSearch.current) return;
+      lastTabSearch.current = nextSearch;
+      if (currentSession()) setTab(profileTabFromSearch(nextSearch));
+    };
     window.addEventListener("popstate", restoreTab);
     window.addEventListener("pushState", restoreTab);
     window.addEventListener("replaceState", restoreTab);

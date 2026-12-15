@@ -370,6 +370,23 @@ describe("Profile native self-service UI", () => {
     expect(button("个人资料").getAttribute("aria-selected")).toBe("true");
   });
 
+  it("does not reset the active performance tab when replaceState keeps the same search string", async () => {
+    await click("业绩与提成");
+    expect(button("业绩与提成").getAttribute("aria-selected")).toBe("true");
+    await act(async () => {
+      window.history.replaceState({ __d51PageMemory: { id: "m1" } }, "", "/profile");
+      window.dispatchEvent(new Event("replaceState"));
+    });
+    await settle();
+    expect(button("业绩与提成").getAttribute("aria-selected")).toBe("true");
+    await act(async () => {
+      window.history.replaceState(null, "", "/profile?tab=equity");
+      window.dispatchEvent(new Event("replaceState"));
+    });
+    await settle();
+    expect(button("权益").getAttribute("aria-selected")).toBe("true");
+  });
+
   it("uses a titled native portal dialog with initial focus, Tab trapping, Escape and close focus restoration", async () => {
     const trigger = button("修改密码");
     await click("修改密码");
