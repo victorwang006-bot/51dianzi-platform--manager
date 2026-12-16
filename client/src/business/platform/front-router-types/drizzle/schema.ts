@@ -3491,6 +3491,8 @@ export const inboundOrders = mysqlTable(
     /** 服务端按税率归一化后的双价格，后续无需重复推算。 */
     unitCostTaxIncluded: decimal("unitCostTaxIncluded", { precision: 18, scale: 6 }),
     unitCostTaxExcluded: decimal("unitCostTaxExcluded", { precision: 18, scale: 6 }),
+    /** 预计出货拟定价（元/件），参考指导价，不参与采购成本与应付核算。 */
+    plannedSalePrice: decimal("plannedSalePrice", { precision: 18, scale: 6 }),
     prodYear: varchar("prodYear", { length: 16 }),
     supplierName: varchar("supplierName", { length: 128 }),
     supplierContact: varchar("supplierContact", { length: 64 }),

@@ -3,9 +3,12 @@ import {
   todayLocal,
   newRequestId,
   uppercasePartNumber,
+  formatInboundPriceDisplay,
+  formatInboundPricePlain,
+  parsePlannedSalePriceInput,
   type InboundPhoto,
 } from "../lib/inboundOrderEditorModel";
-import { documentMembers, documentMemberIds, documentHasNew, documentHasSales, documentStatusLabel, documentPartPreviewTitle, presentInboundDocument } from "../lib/inboundLogicalDocument";
+import { documentActiveMembers, documentMembers, documentMemberIds, documentHasNew, documentHasSales, documentStatusLabel, documentPartPreviewTitle, presentInboundDocument } from "../lib/inboundLogicalDocument";
 import { buildSupplierCorrection, hasSinglePaymentSupplier, paymentSupplierNames, supplierCategoryOptions, supplierPaymentAcknowledgementRequired, type SupplierCorrectionPayload } from "../lib/inboundSupplierCorrection";
 import { InboundLogicalDocumentMembers, InboundReceiveMembers, type ReceiveMemberDraft } from "../components/inbound/InboundLogicalDocumentMembers";
 import { inboundPackageFormValues } from "../lib/inboundPackagePricing";
@@ -160,6 +163,7 @@ type InboundRow = {
   packagePoolItemCount?: number | null;
   packagePrimaryInboundOrderId?: number | null;
   isPackagePrimaryRow?: boolean;
+  plannedSalePrice?: string | null;
   note: string | null;
   receivedAt: Date | null;
   cancelledAt: Date | null;
@@ -666,6 +670,263 @@ export default function InboundManagement() {
     },
     onError: (error: { message: string }) => toast.error(error.message),
   });
+  const memberUpdateDetailsMutation = inboundApi.updateDetails.useMutation({ retry: false });
+  const memberReviseMutation = inboundApi.revise.useMutation({ retry: false });
+  const memberUpdateInTransitMutation = trpc.inbound.update.useMutation({ retry: false });
+  const memberCancelMutation = trpc.inbound.cancel.useMutation({ retry: false });
+  const [memberEditState, setMemberEditState] = useState<{
+    member: any;
+    parentDoc: any;
+    partNumber: string;
+    brand: string;
+    prodYear: string;
+    qty: string;
+    plannedSalePrice: string;
+    location: string;
+    note: string;
+    reason: string;
+  } | null>(null);
+  const [memberEditSaving, setMemberEditSaving] = useState(false);
+  const [memberEditError, setMemberEditError] = useState("");
+  const [memberDeleteState, setMemberDeleteState] = useState<{
+    member: any;
+    parentDoc: any;
+    reason: string;
+  } | null>(null);
+  const [memberDeleteSaving, setMemberDeleteSaving] = useState(false);
+  const [memberDeleteError, setMemberDeleteError] = useState("");
+
+  const refreshAfterMemberAction = useCallback(async () => {
+    await Promise.allSettled([
+      refetch(),
+      inboundUtils.listDocuments.invalidate(),
+      inboundUtils.overview.invalidate(),
+    ]);
+  }, [refetch, inboundUtils]);
+
+  const handleSaveMemberPlannedSalePrice = useCallback(
+    async (member: any, value: number | null) => {
+      try {
+        await memberUpdateDetailsMutation.mutateAsync({
+          id: member.id,
+          plannedSalePrice: value,
+          plannedSalePriceOnly: true,
+        });
+        toast.success(value == null ? "已清空拟定价" : "拟定价已保存", {
+          position: "bottom-right",
+          duration: 1500,
+        });
+        await refreshAfterMemberAction();
+      } catch (error: any) {
+        toast.error(error?.message || "保存拟定价失败");
+        throw error;
+      }
+    },
+    [memberUpdateDetailsMutation, refreshAfterMemberAction],
+  );
+
+  const handleOpenEditMember = useCallback((member: any, parentDoc: any) => {
+    setMemberEditError("");
+    setMemberEditState({
+      member,
+      parentDoc,
+      partNumber: String(member.partNumber || ""),
+      brand: String(member.brand || ""),
+      prodYear: String(member.prodYear || ""),
+      qty: String(
+        member.status === "received"
+          ? (member.actualQty ?? member.qty ?? "")
+          : (member.qty ?? ""),
+      ),
+      plannedSalePrice: formatInboundPricePlain(member.plannedSalePrice),
+      location: String(member.location || ""),
+      note: String(member.note || ""),
+      reason: "",
+    });
+  }, []);
+
+  const handleSubmitEditMember = useCallback(async () => {
+    if (!memberEditState || memberEditSaving) return;
+    const {
+      member,
+      parentDoc,
+      partNumber,
+      brand,
+      prodYear,
+      qty,
+      plannedSalePrice,
+      location,
+      note,
+      reason,
+    } = memberEditState;
+    const isReceived = member.status === "received";
+    const trimmedPart = uppercasePartNumber(partNumber).trim();
+    const trimmedBrand = brand.trim();
+    const trimmedDc = prodYear.trim();
+    const trimmedLoc = location.trim();
+    const trimmedNote = note.trim();
+    if (!trimmedPart) {
+      setMemberEditError("请输入料号/型号");
+      return;
+    }
+    if (!trimmedDc) {
+      setMemberEditError("请输入年份/DC");
+      return;
+    }
+    if (!/^\d+$/.test(qty.trim()) || Number(qty.trim()) < 1 || Number(qty.trim()) > MAX_INBOUND_QTY) {
+      setMemberEditError(`数量须为 1–${MAX_INBOUND_QTY.toLocaleString("zh-CN")} 的整数`);
+      return;
+    }
+    const plannedParsed = parsePlannedSalePriceInput(plannedSalePrice);
+    if (!plannedParsed.ok) {
+      setMemberEditError(plannedParsed.message);
+      return;
+    }
+    if (isReceived && !trimmedLoc) {
+      setMemberEditError("已入库物料必须填写库房位置");
+      return;
+    }
+    const nextQty = Number(qty.trim());
+    const oldQty = Number(isReceived ? (member.actualQty ?? member.qty) : member.qty);
+    const qtyChanged = nextQty !== oldQty;
+    if (isReceived && qtyChanged && reason.trim().length < 2) {
+      setMemberEditError("修改已入库数量请填写至少 2 个字的修改原因");
+      return;
+    }
+    setMemberEditSaving(true);
+    setMemberEditError("");
+    try {
+      if (isReceived) {
+        if (qtyChanged) {
+          await memberReviseMutation.mutateAsync({
+            id: member.id,
+            revision: Number(member.revision ?? 0),
+            requestId: "rv-" + newRequestId().slice(0, 50),
+            reason: reason.trim(),
+            qty: nextQty,
+          });
+        }
+        const brandChanged = trimmedBrand !== String(member.brand || "").trim();
+        const dcChanged = trimmedDc !== String(member.prodYear || "").trim();
+        const locChanged = trimmedLoc !== String(member.location || "").trim();
+        const noteChanged = trimmedNote !== String(member.note || "").trim();
+        const priceChanged =
+          formatInboundPricePlain(plannedParsed.value) !==
+          formatInboundPricePlain(member.plannedSalePrice);
+        const onlyPriceChanged =
+          priceChanged && !brandChanged && !dcChanged && !locChanged && !noteChanged;
+        if (onlyPriceChanged) {
+          await memberUpdateDetailsMutation.mutateAsync({
+            id: member.id,
+            plannedSalePrice: plannedParsed.value,
+            plannedSalePriceOnly: true,
+          });
+        } else if (brandChanged || dcChanged || locChanged || noteChanged || priceChanged) {
+          await memberUpdateDetailsMutation.mutateAsync({
+            id: member.id,
+            supplierName: String(member.supplierName || parentDoc?.supplierName || "").trim() || "未填供应商",
+            supplierContact: String(member.supplierContact || parentDoc?.supplierContact || ""),
+            supplierPhone: String(member.supplierPhone || parentDoc?.supplierPhone || ""),
+            supplierOrderNo: String(member.supplierOrderNo || parentDoc?.supplierOrderNo || ""),
+            operator: String(member.operator || parentDoc?.operator || ""),
+            ...(member.buyerUserId != null ? { buyerUserId: member.buyerUserId } : {}),
+            packageType: String(member.packageType || ""),
+            lotNumber: String(member.lotNumber || ""),
+            location: trimmedLoc,
+            note: trimmedNote,
+            brand: trimmedBrand,
+            prodYear: trimmedDc,
+            plannedSalePrice: plannedParsed.value,
+            syncUnsoldMetadata: true,
+          });
+        }
+      } else {
+        const inboundDate = member.inboundDate
+          ? String(member.inboundDate).slice(0, 10)
+          : parentDoc?.inboundDate
+            ? String(parentDoc.inboundDate).slice(0, 10)
+            : todayLocal();
+        await memberUpdateInTransitMutation.mutateAsync({
+          id: member.id,
+          data: {
+            status: "in_transit",
+            partNumber: trimmedPart,
+            brand: trimmedBrand,
+            prodYear: trimmedDc,
+            qty: nextQty,
+            plannedSalePrice: plannedParsed.value,
+            location: trimmedLoc,
+            note: trimmedNote,
+            supplierName: String(member.supplierName || parentDoc?.supplierName || "").trim(),
+            supplierContact: String(member.supplierContact || parentDoc?.supplierContact || ""),
+            supplierPhone: String(member.supplierPhone || parentDoc?.supplierPhone || ""),
+            supplierOrderNo: String(member.supplierOrderNo || parentDoc?.supplierOrderNo || ""),
+            operator: String(member.operator || parentDoc?.operator || ""),
+            ...(member.buyerUserId != null ? { buyerUserId: member.buyerUserId } : {}),
+            packageType: String(member.packageType || ""),
+            lotNumber: String(member.lotNumber || ""),
+            inboundDate,
+          },
+        });
+      }
+      toast.success(qtyChanged && isReceived ? "物料已更新，库存数量已联动调整" : "物料明细已更新", {
+        position: "bottom-right",
+        duration: 2000,
+      });
+      setMemberEditState(null);
+      await refreshAfterMemberAction();
+    } catch (error: any) {
+      setMemberEditError(error?.message || "保存物料修改失败");
+    } finally {
+      setMemberEditSaving(false);
+    }
+  }, [
+    memberEditState,
+    memberEditSaving,
+    memberReviseMutation,
+    memberUpdateDetailsMutation,
+    memberUpdateInTransitMutation,
+    refreshAfterMemberAction,
+  ]);
+
+  const handleOpenDeleteMember = useCallback((member: any, parentDoc: any) => {
+    setMemberDeleteError("");
+    setMemberDeleteState({
+      member,
+      parentDoc,
+      reason: "删除多余物料明细",
+    });
+  }, []);
+
+  const handleSubmitDeleteMember = useCallback(async () => {
+    if (!memberDeleteState || memberDeleteSaving) return;
+    const { member, reason } = memberDeleteState;
+    if (reason.trim().length < 2) {
+      setMemberDeleteError("请填写至少 2 个字的删除原因");
+      return;
+    }
+    setMemberDeleteSaving(true);
+    setMemberDeleteError("");
+    try {
+      await memberCancelMutation.mutateAsync({
+        id: member.id,
+        reason: reason.trim(),
+        ...(member.packagePoolId != null ? { allowSinglePackageMember: true } : {}),
+      });
+      toast.success(
+        member.status === "received"
+          ? `已删除 ${member.partNumber} 并扣回库存`
+          : `已删除在途物料 ${member.partNumber}`,
+        { position: "bottom-right", duration: 2200 },
+      );
+      setMemberDeleteState(null);
+      await refreshAfterMemberAction();
+    } catch (error: any) {
+      setMemberDeleteError(error?.message || "删除物料失败");
+    } finally {
+      setMemberDeleteSaving(false);
+    }
+  }, [memberDeleteState, memberDeleteSaving, memberCancelMutation, refreshAfterMemberAction]);
   const uploadPhotoMutation = inboundApi.uploadPhoto.useMutation();
   const saveDocumentsMutation = inboundApi.saveDocuments.useMutation();
   const editFormSnapshot = useRef("");
@@ -995,6 +1256,7 @@ export default function InboundManagement() {
       brand: row.brand || "",
       qty: String(row.qty),
       unitCost: row.unitCost != null ? String(Number(row.unitCost)) : "",
+      plannedSalePrice: formatInboundPricePlain((row as any).plannedSalePrice),
       ...inboundPackageFormValues(row),
       prodYear: row.prodYear || String(currentYear),
       supplierName: row.supplierName || "",
@@ -2016,8 +2278,9 @@ export default function InboundManagement() {
                       <td>
                         {(() => {
                           const members = documentMembers(row);
+                          const activeMembers = documentActiveMembers(row);
                           const isMulti = members.length > 1;
-                          const itemCount = row.documentItemCount ?? members.length;
+                          const itemCount = activeMembers.length;
                           const expanded = expandedDocuments.has(row.id);
                           if (isMulti) {
                             return (
@@ -2082,6 +2345,14 @@ export default function InboundManagement() {
                             " 含税"
                           )}
                         </div>
+                        {documentMembers(row).length <= 1 && row.plannedSalePrice != null && (
+                          <div
+                            className="mt-0.5 text-[11px] tabular-nums text-[#185fa5]"
+                            title="预计出货拟定价，不参与采购成本核算"
+                          >
+                            拟定 {formatInboundPriceDisplay(row.plannedSalePrice)}
+                          </div>
+                        )}
                       </td>
                       <td className="inbound-numeric">
                         {(() => {
@@ -2211,7 +2482,20 @@ export default function InboundManagement() {
                         </button>
                       </td>
                     </tr>
-                    {expandedDocuments.has(row.id) && <tr className="i2-expand-row"><td className="i2-expand-cell" colSpan={batchMode ? 10 : 9}><InboundLogicalDocumentMembers document={row} scope={merchantId} enabled={notificationListReady} /></td></tr>}
+                    {expandedDocuments.has(row.id) && (
+                      <tr className="i2-expand-row">
+                        <td className="i2-expand-cell" colSpan={batchMode ? 10 : 9}>
+                          <InboundLogicalDocumentMembers
+                            document={row}
+                            scope={merchantId}
+                            enabled={notificationListReady}
+                            onSavePlannedSalePrice={handleSaveMemberPlannedSalePrice}
+                            onEditMember={handleOpenEditMember}
+                            onDeleteMember={handleOpenDeleteMember}
+                          />
+                        </td>
+                      </tr>
+                    )}
                     </React.Fragment>
                   ))}
                 </tbody>
@@ -2604,6 +2888,231 @@ export default function InboundManagement() {
                 onClick={submitBatchCancel}
               >
                 {cancelManyMutation.isPending ? "作废中…" : "确认作废"}
+              </button>
+            </div>
+          </Modal>
+        )}
+
+        {memberEditState && (
+          <Modal
+            onClose={() => {
+              if (!memberEditSaving) setMemberEditState(null);
+            }}
+            width="560px"
+            label="编辑物料明细"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-[18px] font-semibold">编辑物料明细</h3>
+                <p className="mt-1 text-[12px] text-[#8A94A3]">
+                  {memberEditState.member.slipNo} ·{" "}
+                  {memberEditState.member.status === "received" ? "已入库" : "在途"}
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <div className="col-span-2">
+                <Field label="料号 / 型号" required>
+                  <input
+                    className="crm-input w-full"
+                    maxLength={128}
+                    disabled={memberEditSaving || memberEditState.member.status === "received"}
+                    value={memberEditState.partNumber}
+                    onChange={(event) =>
+                      setMemberEditState((prev) =>
+                        prev ? { ...prev, partNumber: uppercasePartNumber(event.target.value) } : prev,
+                      )
+                    }
+                  />
+                </Field>
+              </div>
+              <Field label="品牌">
+                <input
+                  className="crm-input w-full"
+                  maxLength={64}
+                  disabled={memberEditSaving}
+                  value={memberEditState.brand}
+                  onChange={(event) =>
+                    setMemberEditState((prev) =>
+                      prev ? { ...prev, brand: event.target.value } : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field label="年份 / DC" required>
+                <input
+                  className="crm-input w-full"
+                  maxLength={16}
+                  disabled={memberEditSaving}
+                  value={memberEditState.prodYear}
+                  onChange={(event) =>
+                    setMemberEditState((prev) =>
+                      prev ? { ...prev, prodYear: event.target.value } : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field label="拟定价（元）">
+                <input
+                  className="crm-input w-full tabular-nums"
+                  inputMode="decimal"
+                  placeholder="预计出货价格，可留空"
+                  disabled={memberEditSaving}
+                  value={memberEditState.plannedSalePrice}
+                  onChange={(event) =>
+                    setMemberEditState((prev) =>
+                      prev ? { ...prev, plannedSalePrice: event.target.value } : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field label={memberEditState.member.status === "received" ? "实到数量" : "计划数量"} required>
+                <input
+                  className="crm-input w-full tabular-nums"
+                  inputMode="numeric"
+                  disabled={memberEditSaving}
+                  value={memberEditState.qty}
+                  onChange={(event) =>
+                    setMemberEditState((prev) =>
+                      prev ? { ...prev, qty: event.target.value } : prev,
+                    )
+                  }
+                />
+              </Field>
+              <div className="col-span-2">
+                <Field label="库房位置" required={memberEditState.member.status === "received"}>
+                  <input
+                    className="crm-input w-full"
+                    maxLength={64}
+                    disabled={memberEditSaving}
+                    value={memberEditState.location}
+                    onChange={(event) =>
+                      setMemberEditState((prev) =>
+                        prev ? { ...prev, location: event.target.value } : prev,
+                      )
+                    }
+                  />
+                </Field>
+              </div>
+              <div className="col-span-2">
+                <Field label="备注">
+                  <textarea
+                    className="crm-input h-[68px] w-full resize-none"
+                    maxLength={500}
+                    disabled={memberEditSaving}
+                    value={memberEditState.note}
+                    onChange={(event) =>
+                      setMemberEditState((prev) =>
+                        prev ? { ...prev, note: event.target.value } : prev,
+                      )
+                    }
+                  />
+                </Field>
+              </div>
+              {memberEditState.member.status === "received" &&
+                Number(memberEditState.qty) !==
+                  Number(memberEditState.member.actualQty ?? memberEditState.member.qty) && (
+                  <div className="col-span-2">
+                    <div className="mb-2 rounded-lg bg-[#eff6ff] px-3 py-2 text-[12px] text-[#1e40af]">
+                      已入库数量变动将自动联动库存批次与流水台账（不能低于已出库+已预留数量）。
+                    </div>
+                    <Field label="修改数量原因" required>
+                      <input
+                        className="crm-input w-full"
+                        maxLength={200}
+                        placeholder="请填写修改原因（至少 2 个字）"
+                        disabled={memberEditSaving}
+                        value={memberEditState.reason}
+                        onChange={(event) =>
+                          setMemberEditState((prev) =>
+                            prev ? { ...prev, reason: event.target.value } : prev,
+                          )
+                        }
+                      />
+                    </Field>
+                  </div>
+                )}
+            </div>
+            {memberEditError && (
+              <div role="alert" className="mt-3 rounded-md bg-[#FFF5F5] px-3 py-2 text-[12px] text-[#B42318]">
+                {memberEditError}
+              </div>
+            )}
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                className="crm-btn"
+                disabled={memberEditSaving}
+                onClick={() => setMemberEditState(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="crm-btn crm-btn-primary"
+                disabled={memberEditSaving}
+                onClick={() => void handleSubmitEditMember()}
+              >
+                {memberEditSaving ? "保存中…" : "保存修改"}
+              </button>
+            </div>
+          </Modal>
+        )}
+
+        {memberDeleteState && (
+          <Modal
+            onClose={() => {
+              if (!memberDeleteSaving) setMemberDeleteState(null);
+            }}
+            width="480px"
+            label="删除物料明细"
+          >
+            <h3 className="text-[18px] font-semibold">确认删除该物料？</h3>
+            <p className="mt-1 text-[12px] text-[#64748b] break-all">
+              {memberDeleteState.member.slipNo} · {memberDeleteState.member.partNumber}
+            </p>
+            <div className="mt-3 rounded-lg bg-[#fff4e5] px-3.5 py-2.5 text-[12px] text-[#8a4b08]">
+              {memberDeleteState.member.status === "received"
+                ? "该物料已入库，删除将自动扣回对应库存批次；若已有出库、预留或未退回的单独付款，系统会拦截并提示。"
+                : "将删除该条在途物料明细，不影响本单其余物料。"}
+            </div>
+            <div className="mt-3">
+              <Field label="删除原因" required>
+                <input
+                  className="crm-input w-full"
+                  maxLength={255}
+                  disabled={memberDeleteSaving}
+                  value={memberDeleteState.reason}
+                  onChange={(event) =>
+                    setMemberDeleteState((prev) =>
+                      prev ? { ...prev, reason: event.target.value } : prev,
+                    )
+                  }
+                  placeholder="请输入删除原因"
+                />
+              </Field>
+            </div>
+            {memberDeleteError && (
+              <div role="alert" className="mt-3 rounded-md bg-[#FFF5F5] px-3 py-2 text-[12px] text-[#B42318]">
+                {memberDeleteError}
+              </div>
+            )}
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                className="crm-btn"
+                disabled={memberDeleteSaving}
+                onClick={() => setMemberDeleteState(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="crm-btn bg-[#dc2626] text-white border-[#dc2626] hover:bg-[#b91c1c]"
+                disabled={memberDeleteSaving || memberDeleteState.reason.trim().length < 2}
+                onClick={() => void handleSubmitDeleteMember()}
+              >
+                {memberDeleteSaving ? "删除中…" : "确认删除"}
               </button>
             </div>
           </Modal>
@@ -3062,6 +3571,12 @@ function InboundOrderDetailModal({
             <td className="label-cell">批次/Lot</td>
             <td>{detailRow.lotNumber || "-"}</td>
           </tr>
+          {documentMembers(detailRow).length <= 1 && (
+            <tr>
+              <td className="label-cell">拟定价</td>
+              <td colSpan={3}>{formatInboundPriceDisplay((detailRow as any).plannedSalePrice)}</td>
+            </tr>
+          )}
           <tr>
             <td className="label-cell">备注</td>
             <td colSpan={3}>{detailRow.note || "-"}</td>

@@ -162,6 +162,7 @@ const inboundDataObject = z.object({
   unitCost: z.number().nonnegative().max(MAX_INBOUND_UNIT_COST).optional(),
   unitCostBasis: inboundPriceBasisSchema.optional(),
   taxRate: z.number().min(0).max(MAX_INBOUND_TAX_RATE).multipleOf(0.1).optional(),
+  plannedSalePrice: z.number().nonnegative("拟定价不能为负数").max(MAX_INBOUND_UNIT_COST).nullable().optional(),
   prodYear: z.string().trim().min(1, "请输入年份/DC").max(16),
   supplierName: z.string().trim().min(1, "请输入供应商名称").max(128),
   supplierContact: optionalTrimmed(64),
@@ -267,6 +268,7 @@ export type InboundRow = {
   taxRate: string | null;
   unitCostTaxIncluded: string | null;
   unitCostTaxExcluded: string | null;
+  plannedSalePrice?: string | null;
   prodYear: string | null;
   supplierName: string | null;
   supplierContact: string | null;
@@ -1478,17 +1480,22 @@ export const inboundRouter = router({
   updateDetails: inventoryInboundProcedure
     .input(z.object({
       id: z.number().int().positive(),
-      supplierName: z.string().trim().min(1, "请输入供应商名称").max(128),
-      supplierContact: z.string().trim().max(64),
-      supplierPhone: z.string().trim().max(32),
-      packageType: z.string().trim().max(64),
-      lotNumber: z.string().trim().max(64),
-      supplierOrderNo: z.string().trim().max(64),
+      supplierName: z.string().trim().min(1, "请输入供应商名称").max(128).optional(),
+      supplierContact: z.string().trim().max(64).optional(),
+      supplierPhone: z.string().trim().max(32).optional(),
+      packageType: z.string().trim().max(64).optional(),
+      lotNumber: z.string().trim().max(64).optional(),
+      supplierOrderNo: z.string().trim().max(64).optional(),
       operator: z.string().trim().max(64).default(""),
       buyerUserId: inboundBuyerUserIdSchema.optional(),
-      location: z.string().trim().min(1, "请输入存放仓位").max(64),
-      note: z.string().trim().max(500),
-      photos: z.array(inboundPhotoRefSchema).max(MAX_INBOUND_PHOTOS),
+      location: z.string().trim().min(1, "请输入存放仓位").max(64).optional(),
+      note: z.string().trim().max(500).optional(),
+      brand: z.string().trim().max(64).optional(),
+      prodYear: z.string().trim().min(1, "请输入年份/DC").max(16).optional(),
+      plannedSalePrice: z.number().nonnegative("拟定价不能为负数").max(MAX_INBOUND_UNIT_COST).nullable().optional(),
+      plannedSalePriceOnly: z.boolean().optional(),
+      syncUnsoldMetadata: z.boolean().optional(),
+      photos: z.array(inboundPhotoRefSchema).max(MAX_INBOUND_PHOTOS).optional(),
       documents: inboundDocumentsSchema.optional(),
     }))
     .mutation(async ({ ctx, input }) => {
@@ -1510,7 +1517,7 @@ export const inboundRouter = router({
         }
         await companyStockService.guardInboundDetailsInTx(tx, access, {
           inboundOrderId: existing.id, partNumber: existing.partNumber,
-          pkg: input.packageType, lotNumber: input.lotNumber, location: input.location,
+          pkg: input.packageType ?? "", lotNumber: input.lotNumber ?? "", location: input.location ?? "",
         });
         await inboundDocumentService.replaceInTx(tx, access, input.id, input.documents);
         await tx.execute(sql`
@@ -1861,6 +1868,7 @@ export const inboundRouter = router({
       reason: inboundCancelReasonSchema,
       refundConfirmed: z.boolean().default(false),
       paymentFingerprint: z.string().regex(/^[a-f0-9]{64}$/, "付款确认已失效").optional(),
+      allowSinglePackageMember: z.boolean().default(false),
     }))
     .mutation(async ({ ctx, input }) => {
       const db = await requireDb();

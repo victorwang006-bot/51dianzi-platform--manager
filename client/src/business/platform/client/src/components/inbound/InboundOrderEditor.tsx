@@ -23,6 +23,7 @@ import {
   currentYear,
   emptyForm,
   newRequestId,
+  parsePlannedSalePriceInput,
   todayLocal,
   uppercasePartNumber,
 } from "../../lib/inboundOrderEditorModel";
@@ -339,7 +340,7 @@ function editingMembers(row: any): any[] { return row ? documentMembers(row) : [
 export function InboundOrderEditor(props: any) {
   const { form, setForm, row, draft, buyerScope, buyerError } = props;
   const unified = !row && React.isValidElement(props.importer);
-  const [unifiedDrafts, setUnifiedDrafts] = React.useState<any[]>(() => [{ ...emptyInboundBulkRow(1), partNumber: form.partNumber, brand: form.brand, qty: form.qty, unitCost: form.unitCost, prodYear: form.prodYear, location: form.location, packageType: form.packageType, lotNumber: form.lotNumber, buyerUserId: form.buyerUserId, operator: form.operator, buyerInherited: true, pristinePlaceholder: true }]);
+  const [unifiedDrafts, setUnifiedDrafts] = React.useState<any[]>(() => [{ ...emptyInboundBulkRow(1), partNumber: form.partNumber, brand: form.brand, qty: form.qty, unitCost: form.unitCost, plannedSalePrice: form.plannedSalePrice || "", prodYear: form.prodYear, location: form.location, packageType: form.packageType, lotNumber: form.lotNumber, buyerUserId: form.buyerUserId, operator: form.operator, buyerInherited: true, pristinePlaceholder: true }]);
   const [unifiedBusy, setUnifiedBusy] = React.useState(false);
   const unifiedSubmit = React.useRef<(() => void) | null>(null);
   const acceptedMissingPrices = React.useRef(false);
@@ -454,9 +455,9 @@ export function InboundOrderEditor(props: any) {
   const usedFees = feeList.filter(
     (f: any) => f.amount.trim() !== "" || f.note.trim() !== "",
   );
-  const items = unified ? unifiedDrafts.map(item => ({ ...emptyForm(), ...item, qty: item.qty.replace(/,/g, ""), unitCost: item.unitCost.replace(/,/g, "") })) : [form, ...additional];
+  const items = unified ? unifiedDrafts.map(item => ({ ...emptyForm(), ...item, qty: item.qty.replace(/,/g, ""), unitCost: item.unitCost.replace(/,/g, ""), plannedSalePrice: (item.plannedSalePrice || "").replace(/,/g, "") })) : [form, ...additional];
   const originalMembers = React.useRef<any[]>(logicalDocument ? [ { ...form }, ...members.slice(1).map(documentItemForm)] : []);
-  const memberDetailsChanged = logicalDocument && additional.some((item: any, index: number) => ["partNumber", "brand", "prodYear", "qty", "packageType", "lotNumber", "location", "note"].some(key => item[key] !== originalMembers.current[index + 1]?.[key]));
+  const memberDetailsChanged = logicalDocument && additional.some((item: any, index: number) => ["partNumber", "brand", "prodYear", "qty", "plannedSalePrice", "packageType", "lotNumber", "location", "note"].some(key => item[key] !== originalMembers.current[index + 1]?.[key]));
   const figures = inboundEntryFigures(items, form.unitCostBasis, form.taxRate || "0", usedFees, packageMode ? "package" : "unit", form.packageTotalCost || "", packagePrimary);
   const summaryFigures = !unified && importOpen && importSummary ? importSummary : figures;
   const oldQty = received
@@ -548,6 +549,7 @@ export function InboundOrderEditor(props: any) {
     "inboundDate",
     "partNumber",
     "brand",
+    "plannedSalePrice",
   ];
   const detailsChanged =
     editing &&
@@ -642,6 +644,8 @@ export function InboundOrderEditor(props: any) {
           __i2_scaled(it.unitCost)! > 999999999000000n)
       )
         return fail(tag + "单价必须为非负数，最大999,999,999，最多6位小数。");
+      const plannedCheck = parsePlannedSalePriceInput(it.plannedSalePrice);
+      if (!plannedCheck.ok) return fail(tag + plannedCheck.message + "。");
       if (!packageMode && editing && original.current.unitCost.trim() && !it.unitCost.trim())
         return fail(tag + "原单已有采购单价，不能留空。");
       if (
@@ -767,6 +771,10 @@ export function InboundOrderEditor(props: any) {
         packageType: form.packageType.trim(),
         lotNumber: form.lotNumber.trim(),
         location: form.location.trim(),
+        plannedSalePrice: (() => {
+          const parsed = parsePlannedSalePriceInput(form.plannedSalePrice);
+          return parsed.ok ? parsed.value : null;
+        })(),
       };
     if (items.length === 1)
       return {
@@ -777,6 +785,10 @@ export function InboundOrderEditor(props: any) {
         brand: first.brand.trim() || undefined,
         qty: Number(first.qty),
         ...(packageMode ? { pricingMode: "package", packageTotalCost: Number(form.packageTotalCost), unitCostBasis: form.unitCostBasis, taxRate: Number(form.taxRate) } : { unitCost: first.unitCost.trim() ? Number(first.unitCost) : undefined, unitCostBasis: first.unitCost.trim() ? form.unitCostBasis : undefined, taxRate: first.unitCost.trim() ? Number(form.taxRate) : undefined }),
+        plannedSalePrice: (() => {
+          const parsed = parsePlannedSalePriceInput(first.plannedSalePrice);
+          return parsed.ok && parsed.value != null ? parsed.value : undefined;
+        })(),
         prodYear: first.prodYear.trim(),
         packageType: first.packageType.trim() || undefined,
         lotNumber: first.lotNumber.trim() || undefined,
@@ -810,6 +822,10 @@ export function InboundOrderEditor(props: any) {
         brand: it.brand.trim(),
         qty: Number(it.qty),
         unitCost: !packageMode && it.unitCost.trim() ? Number(it.unitCost) : null,
+        plannedSalePrice: (() => {
+          const parsed = parsePlannedSalePriceInput(it.plannedSalePrice);
+          return parsed.ok ? parsed.value : null;
+        })(),
         prodYear: it.prodYear.trim(),
         buyerUserId: unified ? selectedProcurementBuyer(buyerScope, it.buyerUserId)!.userId : buyer.userId,
         operator: unified ? selectedProcurementBuyer(buyerScope, it.buyerUserId)!.name : buyer.name,
@@ -1411,14 +1427,15 @@ export function InboundOrderEditor(props: any) {
                   }) : <>
                   <table className={"i2-table i2-items" + (packageMode ? " i2-package-items" : "")}>
                     <colgroup>
-                      <col style={{ width: packageMode ? "44%" : "24%" }} />
-                      <col style={{ width: packageMode ? "18%" : "15%" }} />
-                      <col style={{ width: packageMode ? "14%" : "11%" }} />
+                      <col style={{ width: packageMode ? "34%" : "22%" }} />
                       <col style={{ width: packageMode ? "16%" : "12%" }} />
+                      <col style={{ width: packageMode ? "12%" : "10%" }} />
+                      <col style={{ width: packageMode ? "14%" : "12%" }} />
+                      <col style={{ width: packageMode ? "14%" : "11%" }} />
                       {visibleMoney && !packageMode && (
                         <>
-                          <col style={{ width: "14%" }} />
-                          <col style={{ width: "16%" }} />
+                          <col style={{ width: "12%" }} />
+                          <col style={{ width: "13%" }} />
                         </>
                       )}
                       <col style={{ width: "8%" }} />
@@ -1432,6 +1449,7 @@ export function InboundOrderEditor(props: any) {
                         <th>
                           年份/DC<em>*</em>
                         </th>
+                        <th title="预计出货价格，不参与采购成本核算">拟定价 (¥)</th>
                         <th>
                           数量<em>*</em>
                         </th>
@@ -1456,6 +1474,7 @@ export function InboundOrderEditor(props: any) {
                               ],
                               ["brand", "品牌", "如：ST"],
                               ["prodYear", "年份/DC", String(currentYear)],
+                              ["plannedSalePrice", "拟定价", "预计售价"],
                               ["qty", "数量", "0"],
                               ...(visibleMoney && !packageMode
                                 ? [["unitCost", "单价", "0.00"]]
@@ -1491,7 +1510,7 @@ export function InboundOrderEditor(props: any) {
                                   <input
                                     className={
                                       "crm-input i2-input " +
-                                      (["qty", "unitCost"].includes(key)
+                                      (["qty", "unitCost", "plannedSalePrice"].includes(key)
                                         ? "i2-num"
                                         : "")
                                     }
@@ -1513,7 +1532,7 @@ export function InboundOrderEditor(props: any) {
                                     inputMode={
                                       key === "qty"
                                         ? "numeric"
-                                        : key === "unitCost"
+                                        : key === "unitCost" || key === "plannedSalePrice"
                                           ? "decimal"
                                           : "text"
                                     }

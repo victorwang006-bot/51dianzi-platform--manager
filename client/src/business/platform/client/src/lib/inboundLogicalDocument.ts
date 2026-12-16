@@ -1,4 +1,4 @@
-import { emptyForm, uppercasePartNumber } from "./inboundOrderEditorModel";
+import { emptyForm, formatInboundPricePlain, parsePlannedSalePriceInput, uppercasePartNumber } from "./inboundOrderEditorModel";
 import { inboundPackageFormValues } from "./inboundPackagePricing";
 
 /** Server-owned membership: never reconstruct a package from filtered list rows. */
@@ -15,6 +15,14 @@ export function documentMembers<T extends { id: number }>(
 }
 export function documentMemberIds(document: any): number[] {
   return documentMembers(document).map((item: any) => item.id);
+}
+export function documentActiveMembers<T extends { id: number; status?: string }>(
+  document: T & { items?: T[]; documentStatus?: string }
+): T[] {
+  const members = documentMembers(document);
+  if ((document.documentStatus || document.status) === "cancelled") return members;
+  const live = members.filter(member => member.status !== "cancelled");
+  return live.length ? live : members;
 }
 /** A sale flag, not a sum of possibly overlapping sales-order counts. */
 export function documentHasSales(document: any): boolean {
@@ -79,6 +87,7 @@ export function documentItemForm(row: any): any {
       row.status === "received" ? (row.actualQty ?? row.qty) : row.qty
     ),
     unitCost: row.unitCost == null ? "" : String(Number(row.unitCost)),
+    plannedSalePrice: formatInboundPricePlain(row.plannedSalePrice),
     prodYear: row.prodYear || "",
     brand: row.brand || "",
     supplierName: row.supplierName || "",
@@ -147,6 +156,7 @@ export function documentEditRows(
   const multipleSuppliers = documentSuppliers(document).length > 1;
   return members.map((member, index) => {
     const item = items[index];
+    const plannedParsed = parsePlannedSalePriceInput(item.plannedSalePrice);
     return {
       id: member.id,
       revision: Number(member.revision ?? 0),
@@ -171,6 +181,7 @@ export function documentEditRows(
       packageType: item.packageType.trim(),
       lotNumber: item.lotNumber.trim(),
       location: item.location.trim(),
+      ...(plannedParsed.ok ? { plannedSalePrice: plannedParsed.value } : {}),
       ...(member.status === "received" || member.status === "cancelled"
         ? {}
         : {

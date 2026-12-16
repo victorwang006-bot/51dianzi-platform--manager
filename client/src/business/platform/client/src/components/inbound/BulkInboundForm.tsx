@@ -95,7 +95,7 @@ type BulkInboundFormProps = {
 };
 
 const PRIORITY_FIELDS = new Set<InboundBulkField>([
-  "partNumber", "qty", "prodYear", "unitCost", "operator", "supplierName", "location",
+  "partNumber", "qty", "prodYear", "unitCost", "plannedSalePrice", "operator", "supplierName", "location",
 ]);
 const DETERMINISTIC_TRPC_CODES = new Set([
   "BAD_REQUEST",

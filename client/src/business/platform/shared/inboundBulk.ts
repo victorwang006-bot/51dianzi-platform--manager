@@ -11,6 +11,7 @@ export const INBOUND_BULK_FIELDS = [
   {key:"qty",label:"数量",required:true,maxLength:20,aliases:["到货数量","计划到货数量","入库数量","采购数量","qty","quantity"]},
   {key:"prodYear",label:"年份/DC",required:true,maxLength:16,aliases:["年份","dc","datecode","生产周期","批次年份"]},
   {key:"unitCost",label:"采购单价",required:false,maxLength:30,aliases:["采购价格","采购价","单价","含税单价","未税单价","unitcost","unitprice","price"]},
+  {key:"plannedSalePrice",label:"拟定价",required:false,maxLength:30,aliases:["预计出货价","预计出货价格","预计售价","拟定售价","出货价","指导价","销售指导价","目标售价","plannedsaleprice","targetprice","saleprice"]},
   {key:"operator",label:"采购员",required:true,maxLength:64,aliases:["经办人","采购人","经手人","buyer","operator"]},
   {key:"supplierName",label:"供应商",required:true,maxLength:128,aliases:["供应商名称","供货公司","供货商","supplier"]},
   {key:"location",label:"库房位置",required:false,maxLength:64,aliases:["仓位","存放仓位","存放位置","货位","库位","location","bin"]},
@@ -34,6 +35,7 @@ export const inboundBulkRowSchema=z.object({
   brand:text(64),qty:z.number().int("数量须为整数").positive("数量须大于0").max(MAX_INBOUND_QTY),
   prodYear:z.string().trim().min(1,"请填年份/DC").max(16),
   unitCost:z.number().nonnegative("单价不能为负数").max(MAX_INBOUND_UNIT_COST).nullable(),
+  plannedSalePrice:z.number().nonnegative("拟定价不能为负数").max(MAX_INBOUND_UNIT_COST).nullable().optional(),
   // Rolling-release compatibility only. New clients do not expose or map this
   // duplicate field, while an old in-flight client can still save its value.
   warehouseAddress:z.string().trim().max(255).optional(),operator:z.string().trim().min(1,"请填采购员").max(64),

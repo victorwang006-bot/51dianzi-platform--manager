@@ -20,6 +20,33 @@ export const newRequestId = () =>
   `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 export const uppercasePartNumber = (value: string) =>
   value.normalize("NFKC").toUpperCase().slice(0, 128);
+export function formatInboundPricePlain(value: unknown): string {
+  if (value == null || value === "") return "";
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return "";
+  return num.toFixed(6).replace(/\.?0+$/, "");
+}
+export function formatInboundPriceDisplay(value: unknown): string {
+  if (value == null || value === "") return "—";
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return "—";
+  const trimmed = num.toFixed(6).replace(/0+$/, "");
+  const [intPart, fracPart = ""] = trimmed.split(".");
+  const paddedFrac = fracPart.length < 2 ? fracPart.padEnd(2, "0") : fracPart;
+  return `¥${Number(intPart).toLocaleString("zh-CN")}.${paddedFrac}`;
+}
+export function parsePlannedSalePriceInput(raw: unknown): { ok: true; value: number | null } | { ok: false; message: string } {
+  const text = String(raw ?? "").normalize("NFKC").trim();
+  if (!text) return { ok: true, value: null };
+  if (!/^\d{1,12}(?:\.\d{1,6})?$/.test(text)) {
+    return { ok: false, message: "拟定价须为非负数字，最多6位小数" };
+  }
+  const num = Number(text);
+  if (!Number.isFinite(num) || num < 0 || num > 999_999_999.999999) {
+    return { ok: false, message: "拟定价须为 0 – 999,999,999.999999 之间的数字" };
+  }
+  return { ok: true, value: num };
+}
 export type InboundPhoto = {
   key: string;
   url: string;
@@ -33,6 +60,7 @@ export const emptyForm = () => ({
   brand: "",
   qty: "",
   unitCost: "",
+  plannedSalePrice: "",
   pricingMode: "unit" as "unit" | "package",
   packageTotalCost: "",
   unitCostBasis: CNY_TAX_INCLUDED as InboundPriceBasis,
