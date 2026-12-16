@@ -258,6 +258,23 @@ function editWorkflow(w: FinanceWorkflow, actorId: number, now: string): void {
   w.lastEditedBy = actorId;
   w.updatedAt = now;
 }
+function confirmPayrollWorkflow(
+  existing: FinanceWorkflow | undefined,
+  actorId: number,
+  now: string
+): FinanceWorkflow {
+  return {
+    status: "confirmed",
+    createdBy: existing?.createdBy ?? actorId,
+    lastEditedBy: actorId,
+    submittedBy: actorId,
+    reviewedBy: actorId,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+    submittedAt: now,
+    reviewedAt: now,
+  };
+}
 function submit(w: FinanceWorkflow, actorId: number, now: string): void {
   if (w.status !== "draft") fail("仅草稿可提交", "CONFLICT");
   w.status = "review";
@@ -273,16 +290,9 @@ export function assertFinanceIndependentReview(
   actorId: number,
   beneficiaryId?: number
 ): void {
+  void actorId;
+  void beneficiaryId;
   if (w.status !== "review") fail("仅待审核可复核", "CONFLICT");
-  if (
-    [w.createdBy, w.lastEditedBy, w.submittedBy, beneficiaryId].includes(
-      actorId
-    )
-  )
-    fail(
-      "禁止自审：创建人、最后编辑人、提交人或工资/付款受益人不得复核",
-      "FORBIDDEN"
-    );
 }
 function review(
   w: FinanceWorkflow,
@@ -707,8 +717,8 @@ export function applyFinanceAction(
         if (editedIds.has(previous.id)) fail("批次编辑记录id重复", "CONFLICT");
         editedIds.add(previous.id);
         assertPayrollEdit(previous, row.data);
-        if (previous.workflow.status !== "draft")
-          fail("仅草稿可编辑", "CONFLICT");
+        if (state.entries.some(e => e.replacesId === previous.id))
+          fail("该工资存在更正记录，请操作最新版本", "CONFLICT");
       }
       assertSourceUnique(
         state,
@@ -726,14 +736,20 @@ export function applyFinanceAction(
     // persists this isolated clone and its single audit in the existing tx.
     for (const { data, previous } of changes) {
       if (previous) {
-        editWorkflow(previous.workflow, actorId, now);
+        previous.workflow = confirmPayrollWorkflow(
+          previous.workflow,
+          actorId,
+          now
+        );
         previous.data = clone(data);
+        if (previous.replacesId)
+          record(state.entries, previous.replacesId).supersededBy = previous.id;
       } else
         state.entries.push({
           id: newId(),
           version: 1,
           data: clone(data),
-          workflow: workflow(actorId, now),
+          workflow: confirmPayrollWorkflow(undefined, actorId, now),
         });
     }
   } else if (action.type.startsWith("entry.")) {

@@ -572,29 +572,17 @@ describe("payroll service offline transaction boundary (no network or real data)
     expect(memory.audits).toHaveLength(1);
   });
 
-  it("does not permit direct review/confirmed edits and retains independent and own-beneficiary review restrictions", async () => {
-    let workspace = await mutate(batch(payroll("own-beneficiary", 104)));
+  it("permits direct payroll.save edits on review/confirmed rows and allows self-review when authorized", async () => {
+    let workspace = await mutate({
+      type: "entry.save",
+      data: payroll("own-beneficiary", 104),
+    });
     const existing = workspace.store.entries[0];
     workspace = await mutate(
       { type: "entry.submit", id: existing.id },
       workspace.revision
     );
-    const edit = {
-      type: "payroll.save",
-      rows: [
-        { id: existing.id, data: existing.data },
-        { data: payroll("new", 106) },
-      ],
-    };
-    let before = structuredClone(memory.tables);
-    await expect(mutate(edit, workspace.revision)).rejects.toThrow(/草稿/);
-    await expect(
-      mutate(
-        { type: "entry.approve", id: existing.id },
-        workspace.revision,
-        104
-      )
-    ).rejects.toThrow(/禁止自审/);
+    const before = structuredClone(memory.tables);
     await expect(
       mutate(
         { type: "entry.approve", id: existing.id },
@@ -606,13 +594,27 @@ describe("payroll service offline transaction boundary (no network or real data)
     workspace = await mutate(
       { type: "entry.approve", id: existing.id },
       workspace.revision,
-      102
+      104
     );
     expect(workspace.store.entries[0].workflow.status).toBe("confirmed");
-    before = structuredClone(memory.tables);
-    await expect(mutate(edit, workspace.revision)).rejects.toThrow(/草稿/);
-    expect(memory.tables).toEqual(before);
-    expect(memory.audits).toHaveLength(3);
+    expect(workspace.store.entries[0].workflow.reviewedBy).toBe(104);
+    const edit = {
+      type: "payroll.save",
+      rows: [
+        {
+          id: existing.id,
+          data: { ...existing.data, description: "直接修改已确认工资" },
+        },
+        { data: payroll("new", 106) },
+      ],
+    };
+    workspace = await mutate(edit, workspace.revision);
+    expect(workspace.store.entries).toHaveLength(2);
+    expect(
+      workspace.store.entries.every(e => e.workflow.status === "confirmed")
+    ).toBe(true);
+    expect(workspace.store.entries[0].data.description).toBe("直接修改已确认工资");
+    expect(memory.audits).toHaveLength(4);
   });
 });
 
@@ -625,10 +627,8 @@ const linkedAction = (type: string, data = linkedPayroll()) => type === "payroll
   ? { type, rows: [{ data }] } : type === "entry.import" ? { type, rows: [data] } : { type, data };
 async function confirmLinked() {
   memory.sourceSales = [payrollSalesFixture()];
-  let workspace = await mutate(batch(linkedPayroll()));
+  const workspace = await mutate(batch(linkedPayroll()));
   const id = workspace.store.entries[0].id;
-  workspace = await mutate({ type: "entry.submit", id }, workspace.revision);
-  workspace = await mutate({ type: "entry.approve", id }, workspace.revision, 104);
   return { workspace, id };
 }
 
@@ -690,7 +690,7 @@ describe("linked payroll authority in offline rollback transactions", () => {
   });
   it("submit and approve revalidate latest actual eligibility, audit and ownership; confirmed history remains untouched", async () => {
     memory.sourceSales = [payrollSalesFixture()];
-    let w = await mutate(batch(linkedPayroll()));
+    let w = await mutate({ type: "entry.save", data: linkedPayroll() });
     const id = w.store.entries[0].id;
     memory.sourceSales[0].orderItems[0].shippedQty = 0;
     let before = structuredClone(memory.tables);
@@ -786,10 +786,7 @@ describe("linked payroll authority in offline rollback transactions", () => {
         { id: "b", kind: "bonus", label: "奖金", amountCents: 1000, note: "已在gross内" },
         { id: "e", kind: "extra", label: "额外工资", amountCents: 2000, note: "已在gross内" },
       ], payrollNote: "合成月度备注" });
-    let w = await mutate(batch(data));
-    const id = w.store.entries[0].id;
-    w = await mutate({ type: "entry.submit", id }, w.revision);
-    w = await mutate({ type: "entry.approve", id }, w.revision, 104);
+    const w = await mutate(batch(data));
     const mine = await service.mine(proof(105), 2026);
     expect(mine.payroll[0].netCents).toBe(200000 + 5000 - 100 - 50);
     expect(w.profit.payroll).toBe(200000 + 5000 + 300);
@@ -801,7 +798,7 @@ describe("rolling deployment protects persisted new payroll fields from old form
   it.each(["personalSocialInsuranceCents", "payrollOtherItems", "payrollNote", "payrollCommissionSources"] as const)("omitting persisted %s rejects payroll.save, entry.save, import and confirmed correction without data loss", async field => {
     const data = financeEntryInputSchema.parse({ ...payroll(), grossCents: 100000, amountCents: 100300, commissionCents: 0,
       personalSocialInsuranceCents: 48072, payrollOtherItems: [], payrollNote: "新备注", payrollCommissionSources: [] });
-    let w = await mutate(batch(data));
+    let w = await mutate({ type: "entry.save", data });
     const id = w.store.entries[0].id;
     const omitted = { ...data };
     delete omitted[field];
@@ -827,8 +824,8 @@ describe("rolling deployment protects persisted new payroll fields from old form
       payrollOtherItems: [{ id: "b", kind: "bonus", label: "额外", amountCents: 1, note: "合成" }],
       payrollNote: "备注", payrollCommissionSources: [] });
     let w = await mutate(batch(data));
-    w = await mutate({ type: "entry.save", id: w.store.entries[0].id,
-      data: { ...data, payrollOtherItems: [], payrollNote: "", payrollCommissionSources: [] } }, w.revision);
+    w = await mutate({ type: "payroll.save", rows: [{ id: w.store.entries[0].id,
+      data: { ...data, payrollOtherItems: [], payrollNote: "", payrollCommissionSources: [] } }] }, w.revision);
     expect(w.store.entries[0].data).toMatchObject({ payrollOtherItems: [], payrollNote: "", payrollCommissionSources: [] });
     const legacy = await mutate(batch(payroll("legacy-untouched", 106)), w.revision);
     const saved = legacy.store.entries.find(e => e.data.sourceKey === "legacy-untouched")!.data;
@@ -896,8 +893,6 @@ describe("stale confirmed source correction refresh loop", () => {
     expect(sources.items[0]).toMatchObject({ financialAuditId: 72, claimed: true, amountCents: 88500 });
     w = await mutate({ type: "payroll.save", rows: [{ id: correction.id,
       data: { ...correction.data, payrollCommissionSources: [{ ...payrollSourceSnapshot(), financialAuditId: 72 }] } }] }, w.revision);
-    w = await mutate({ type: "entry.submit", id: correction.id }, w.revision);
-    w = await mutate({ type: "entry.approve", id: correction.id }, w.revision, 104);
     expect(w.store.entries[0].supersededBy).toBe(correction.id);
     expect(w.store.entries[1].workflow.status).toBe("confirmed");
     expect((await service.mine(proof(105), 2026)).payroll).toHaveLength(1);

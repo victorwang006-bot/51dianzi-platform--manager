@@ -182,16 +182,19 @@ describe("payroll.save strict contract and accounting", () => {
     expect(saved(payroll("historical", 106)).entries).toHaveLength(1);
   });
 
-  it("saves drafts only and preserves company cost/cash, own net and independent review", () => {
+  it("saves directly as confirmed and preserves company cost/cash and own net", () => {
     let state = saved();
     expect(state.entries[0]).toMatchObject({
       version: 1,
-      workflow: { status: "draft", createdBy: 101 },
+      workflow: {
+        status: "confirmed",
+        createdBy: 101,
+        lastEditedBy: 101,
+        submittedBy: 101,
+        reviewedBy: 101,
+      },
     });
-    expect(financeWorkspace(state, 1).profit.payroll).toBe(0);
-    expect(financeMine(state, 105).payroll).toEqual([]);
-    state = approve(state);
-    const workspace = financeWorkspace(state, 3);
+    const workspace = financeWorkspace(state, 1);
     expect(workspace.profit.payroll).toBe(1300);
     expect(workspace.cashOutCents).toBe(1300);
     expect(workspace.monthly[0].profit.payroll).toBe(1300);
@@ -276,31 +279,34 @@ describe("payroll atomic edits, permissions and uniqueness", () => {
       })
     ).toThrow(/种类/);
     for (const status of ["review", "confirmed"] as const) {
-      let locked = run(state, { type: "entry.submit", id: existing.id });
+      let locked = run(emptyFinanceYear(2026), {
+        type: "entry.save",
+        data: existing.data,
+      });
+      const lockedId = locked.entries[0].id;
+      locked = run(locked, { type: "entry.submit", id: lockedId });
       if (status === "confirmed")
-        locked = run(locked, { type: "entry.approve", id: existing.id }, 102);
+        locked = run(locked, { type: "entry.approve", id: lockedId }, 102);
       const lockedBefore = structuredClone(locked);
-      for (const type of ["payroll.save", "entry.save"]) {
-        expect(() =>
-          run(
-            locked,
-            type === "payroll.save"
-              ? {
-                  type,
-                  rows: [
-                    row(payroll("new", 106)),
-                    row(existing.data, existing.id),
-                  ],
-                }
-              : { type, id: existing.id, data: existing.data }
-          )
-        ).toThrow(/草稿/);
-        expect(locked).toEqual(lockedBefore);
-      }
+      expect(() =>
+        run(locked, { type: "entry.save", id: lockedId, data: existing.data })
+      ).toThrow(/草稿/);
+      expect(locked).toEqual(lockedBefore);
+      const updated = run(locked, {
+        type: "payroll.save",
+        rows: [
+          row(payroll("new", 106)),
+          row({ ...existing.data, description: "直接修改并生效" }, lockedId),
+        ],
+      });
+      expect(updated.entries).toHaveLength(2);
+      expect(updated.entries.every(e => e.workflow.status === "confirmed")).toBe(
+        true
+      );
     }
   });
 
-  it("requires write grants and never lets creator, editor, submitter or beneficiary review", () => {
+  it("requires write grants and allows creator, editor, submitter or beneficiary self-review", () => {
     const action = {
       type: "payroll.save",
       rows: [row(payroll("own-review", 106))],
@@ -312,26 +318,38 @@ describe("payroll atomic edits, permissions and uniqueness", () => {
       expect(() =>
         run(emptyFinanceYear(2026), action, 101, "finance", grant)
       ).toThrow(/无本模块/);
-    let state = run(emptyFinanceYear(2026), action, 101, "finance", {
+    const direct = run(emptyFinanceYear(2026), action, 101, "finance", {
       adminUserId: 101,
       canWrite: true,
       canReview: false,
     });
+    expect(direct.entries[0].workflow.status).toBe("confirmed");
+    let state = run(
+      emptyFinanceYear(2026),
+      { type: "entry.save", data: payroll("own-review-entry", 106) },
+      101,
+      "finance",
+      { adminUserId: 101, canWrite: true, canReview: false }
+    );
     const id = state.entries[0].id;
     expect(() => run(state, { type: "entry.approve", id }, 102)).toThrow(
       /待审核/
     );
     state = run(
       state,
-      { type: "payroll.save", rows: [row(state.entries[0].data, id)] },
+      { type: "entry.save", id, data: state.entries[0].data },
       102
     );
     state = run(state, { type: "entry.submit", id }, 105);
     for (const actor of [101, 102, 105, 106])
-      expect(() => run(state, { type: "entry.approve", id }, actor)).toThrow(
-        /禁止自审/
-      );
-    const untouched = saved(payroll("return"));
+      expect(
+        run(state, { type: "entry.approve", id }, actor).entries[0].workflow
+          .status
+      ).toBe("confirmed");
+    const untouched = run(emptyFinanceYear(2026), {
+      type: "entry.save",
+      data: payroll("return"),
+    });
     const submitted = run(untouched, {
       type: "entry.submit",
       id: untouched.entries[0].id,
@@ -346,13 +364,16 @@ describe("payroll atomic edits, permissions and uniqueness", () => {
         type: "payroll.save",
         rows: [row(returned.entries[0].data, returned.entries[0].id)],
       }).entries[0].workflow.status
-    ).toBe("draft");
+    ).toBe("confirmed");
   });
 
   it.each(["draft", "review", "confirmed"] as const)(
     "rejects new employee/month conflicts against %s records through all save/import routes",
     status => {
-      let state = saved();
+      let state = run(emptyFinanceYear(2026), {
+        type: "entry.save",
+        data: payroll(),
+      });
       if (status !== "draft")
         state = run(state, { type: "entry.submit", id: state.entries[0].id });
       if (status === "confirmed")
@@ -449,7 +470,7 @@ describe("payroll atomic edits, permissions and uniqueness", () => {
 
 describe("payroll corrections and legacy duplicate compatibility", () => {
   it("preserves correct/submit/approve chain, edits correction drafts and excludes superseded ancestors", () => {
-    let state = approve(saved());
+    let state = saved();
     const original = state.entries[0];
     state = run(state, {
       type: "entry.correct",
@@ -482,7 +503,7 @@ describe("payroll corrections and legacy duplicate compatibility", () => {
         row({ ...correction.data, description: "补充核对" }, correction.id),
       ],
     });
-    state = approve(state, correction.id);
+    expect(state.entries[1].workflow.status).toBe("confirmed");
     expect(state.entries[0].supersededBy).toBe(correction.id);
     expect(financeWorkspace(state, 5).profit.payroll).toBe(1400);
     expect(financeMine(state, 105).payroll).toHaveLength(1);
@@ -511,7 +532,6 @@ describe("payroll corrections and legacy duplicate compatibility", () => {
       type: "entry.save",
       data: payroll("feb", 105, "2026-02"),
     });
-    state = approve(state);
     const original = state.entries[0];
     for (const data of [
       { ...original.data, beneficiaryId: 106 },
@@ -549,7 +569,7 @@ describe("payroll corrections and legacy duplicate compatibility", () => {
       { type: "entry.import", rows: [payroll("third")] },
     ])
       expect(() => run(edited, action)).toThrow(/同一员工同一月份/);
-    state = approve(edited, edited.entries[0].id);
+    state = edited;
     state = run(state, {
       type: "entry.correct",
       id: state.entries[0].id,
@@ -575,7 +595,7 @@ describe("payroll corrections and legacy duplicate compatibility", () => {
   });
 
   it("superseded history does not block a new row after the active version moves month", () => {
-    let state = approve(saved());
+    let state = saved();
     state = run(state, {
       type: "entry.correct",
       id: state.entries[0].id,

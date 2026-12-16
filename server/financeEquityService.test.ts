@@ -454,7 +454,7 @@ describe("financeEquity review, freezes, privacy and version correction", () => 
       ).toThrow(/无本模块/);
     }
   });
-  it("rejects creator, final editor, submitter and own-payroll approval even for super", () => {
+  it("allows creator, final editor, submitter and own-payroll self-review when authorized", () => {
     let s = run(emptyFinanceYear(2026), {
       type: "entry.save",
       data: baseEntry(),
@@ -462,10 +462,11 @@ describe("financeEquity review, freezes, privacy and version correction", () => 
     const id = s.entries[0].id;
     s = run(s, { type: "entry.save", id, data: baseEntry() }, 102);
     s = run(s, { type: "entry.submit", id }, 105);
-    for (const actor of [101, 102, 105])
-      expect(() => run(s, { type: "entry.approve", id }, actor)).toThrow(
-        /禁止自审/
-      );
+    for (const actor of [101, 102, 105]) {
+      const approved = run(s, { type: "entry.approve", id }, actor);
+      expect(approved.entries[0].workflow.status).toBe("confirmed");
+      expect(approved.entries[0].workflow.reviewedBy).toBe(actor);
+    }
     let payroll = run(emptyFinanceYear(2026), {
       type: "entry.save",
       data: {
@@ -480,9 +481,13 @@ describe("financeEquity review, freezes, privacy and version correction", () => 
       },
     });
     payroll = run(payroll, { type: "entry.submit", id: payroll.entries[0].id });
-    expect(() =>
-      run(payroll, { type: "entry.approve", id: payroll.entries[0].id }, 102)
-    ).toThrow(/禁止自审/);
+    const selfApprovedPayroll = run(
+      payroll,
+      { type: "entry.approve", id: payroll.entries[0].id },
+      102
+    );
+    expect(selfApprovedPayroll.entries[0].workflow.status).toBe("confirmed");
+    expect(selfApprovedPayroll.entries[0].workflow.reviewedBy).toBe(102);
   });
   it("returns to draft with reason and cannot skip review or overwrite confirmed", () => {
     let s = run(emptyFinanceYear(2026), {
@@ -660,9 +665,10 @@ describe("financeEquity review, freezes, privacy and version correction", () => 
       })
     ).toThrow(/锁定/);
     expect(() => run(s, payment(s, 600, "second"))).toThrow(/超过个人/);
-    expect(() => run(s, { type: "payment.approve", id: first }, 105)).toThrow(
-      /禁止自审/
-    );
+    expect(
+      run(s, { type: "payment.approve", id: first }, 105).payments[0].workflow
+        .status
+    ).toBe("confirmed");
     s = run(s, { type: "payment.approve", id: first }, 102);
     expect(s.payments[0].netCents).toBe(1490);
     expect(() => run(s, payrollAction)).toThrow(/锁定/);

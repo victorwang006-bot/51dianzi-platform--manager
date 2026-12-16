@@ -326,10 +326,9 @@ export function payrollImportedRows(rows: readonly PayrollRow[], entries: readon
   const active = activePayroll(entries, year);
   return rows.map(row => {
     const matches = active.filter(entry => entry.data.period === row.period && String(entry.data.beneficiaryId) === row.employeeId);
-    if (matches.length > 1) throw new Error(`${row.period}员工存在多条历史活动工资，请在月表核对并编辑草稿，不能通过导入歧义覆盖`);
+    if (matches.length > 1) throw new Error(`${row.period}员工存在多条历史活动工资，请在月表核对并编辑，不能通过导入歧义覆盖`);
     const existing = matches[0];
     if (!existing) return row;
-    if (existing.workflow.status !== "draft") throw new Error(`${row.period}员工工资已确认或待复核，不能通过导入覆盖，请走更正流程`);
     const preserved = { ...row, key: existing.id, id: existing.id, sourceKey: existing.data.sourceKey,
       tax: centsInput(existing.data.taxCents ?? 0),
       socialInsurance: row.socialInsurance ?? (existing.data.personalSocialInsuranceCents !== undefined ? centsInput(existing.data.personalSocialInsuranceCents) : undefined),

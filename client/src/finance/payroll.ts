@@ -133,17 +133,17 @@ export function payrollPasteMoney(text: string, rows: readonly PayrollRow[], sta
     return row;
   });
 }
-/** Validate every row before sending the one atomic action; never replace non-drafts. */
+/** Validate every row before sending the one atomic action; active payroll rows are directly editable. */
 export function payrollSaveRows(rows: readonly PayrollRow[], entries: readonly FinanceEntry[], employees: readonly FinanceEmployee[], year: number): PayrollSaveRow[] {
   if (!rows.length || rows.length > PAYROLL_MAX_ROWS) throw new Error("每次保存须为1至500行工资");
   const active = activePayroll(entries, year); const ids = new Set<string>(); const pairs = new Set<string>();
   const result = rows.map(row => {
     if (!row.period.startsWith(`${year}-`)) throw new Error("工资月份须属于当前年度");
     const original = row.id ? active.find(entry => entry.id === row.id) : undefined;
-    if (row.id && (!original || original.workflow.status !== "draft")) throw new Error("只允许编辑活动草稿；已确认或待复核工资不能覆盖");
+    if (row.id && !original) throw new Error("只允许编辑当前活动工资记录");
     if (row.id && ids.has(row.id)) throw new Error("不能重复保存同一工资记录");
     if (row.id) ids.add(row.id);
-    if (original && (row.sourceKey !== original.data.sourceKey || row.period !== original.data.period || row.employeeId !== String(original.data.beneficiaryId))) throw new Error("已有草稿的员工、月份和来源不能更换");
+    if (original && (row.sourceKey !== original.data.sourceKey || row.period !== original.data.period || row.employeeId !== String(original.data.beneficiaryId))) throw new Error("已有工资记录的员工、月份和来源不能更换");
     // Old import/correction callers may omit the extension. Omission never silently erases snapshots.
     const preserved = original ? { ...row,
       tax: centsInput(original.data.taxCents ?? 0),

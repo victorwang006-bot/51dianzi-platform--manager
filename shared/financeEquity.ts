@@ -769,8 +769,8 @@ export interface FinanceMyPayroll {
  * 每次写入返回新 workspace；grant expectedRevision 使用 meta.grantsRevision（与年度 revision 独立）。
  * requestId 全模块全局唯一：相同操作者/规范化 payload 重放原结果，任何不同内容冲突。
  * CSV/Excel由前端解析后 entry.import 或 payroll.save；后端全量≤500行校验、原子写入，不执行任意公式。
- * payroll.save rows={id?,data}：仅工资草稿可编辑，保留sourceKey；同员工月份不得新增活动记录冲突。
- * 批量保存不替代entry.submit/approve/return或entry.correct；仍须独立双人复核。
+ * payroll.save rows={id?,data}：活动工资记录可直接编辑并立即确认生效，保留sourceKey；同员工月份不得新增活动记录冲突。
+ * 财务中心允许同一授权人自审；工资记录保存即生效。
  */
 export type FinanceEquityRpcContract = {
   meta: { input: undefined; output: FinanceEquityMeta };

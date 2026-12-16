@@ -33,8 +33,10 @@ describe("payroll rows and precise cents", () => {
     const original = record(); const saved = payrollSaveRows([{ ...entryPayrollRow(original), gross: "1001.29" }], [original], employees, 2026)[0];
     expect(saved.id).toBe(original.id); expect(saved.data.sourceKey).toBe(original.data.sourceKey);
   });
-  it.each(["confirmed", "review"] as const)("never directly edits %s", status => {
-    const original = record(status); expect(() => payrollSaveRows([entryPayrollRow(original)], [original], employees, 2026)).toThrow("不能覆盖");
+  it.each(["confirmed", "review"] as const)("directly edits %s active payroll while preserving id and source", status => {
+    const original = record(status);
+    const saved = payrollSaveRows([{ ...entryPayrollRow(original), gross: "1002.29" }], [original], employees, 2026)[0];
+    expect(saved.id).toBe(original.id); expect(saved.data.sourceKey).toBe(original.data.sourceKey); expect(saved.data.grossCents).toBe(100229);
   });
   it("rejects same-month employee duplicates and invalid employee references", () => {
     const original = record(); const row = { ...newPayrollRow("2026-11", "1"), gross: "1", socialInsurance: "0" };

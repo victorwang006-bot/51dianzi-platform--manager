@@ -80,11 +80,12 @@ describe("payroll Excel safety and yearly roundtrip", () => {
     expect(data.amountCents).toBe(12000); expect(data.paidCents).toBe(0);
     book.Sheets["工资表"].D2.v = 100; expect(() => payrollParseWorkbook(book, employees, 2026, "2026-12")).toThrow("计算不一致");
   });
-  it("maps imported drafts to original id/source and refuses confirmed/review replacement", () => {
+  it("maps imported rows to original id/source for draft and confirmed payroll", () => {
     const records = entries(); const row = payrollPaste("测试甲\t1", employees, 2026, "2026-02")[0];
     const original = records.find(entry => entry.data.period === "2026-02" && entry.data.beneficiaryId === 1)!;
+    const confirmed = records.find(entry => entry.data.period === "2026-01" && entry.data.beneficiaryId === 1)!;
     expect(payrollImportedRows([row], records, 2026)[0]).toMatchObject({ id: original.id, sourceKey: original.data.sourceKey });
-    expect(() => payrollImportedRows([{ ...row, period: "2026-01" }], records, 2026)).toThrow("更正流程");
+    expect(payrollImportedRows([{ ...row, period: "2026-01" }], records, 2026)[0]).toMatchObject({ id: confirmed.id, sourceKey: confirmed.data.sourceKey });
   });
   it("rejects ambiguous legacy duplicates rather than overwriting the first match", () => {
     const records = entries().filter(entry => entry.data.period === "2026-02");

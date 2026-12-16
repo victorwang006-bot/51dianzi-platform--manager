@@ -93,8 +93,8 @@ function useScopeSources(row: PayrollRow, revision: number, refresh: number, sco
   }, [subject, revision, refresh, enabled]);
   return state.subject === subject ? state : { loading: enabled, subject };
 }
-export default function PayrollCommissionDialog({ row, employee, editable, disabled, revision, onApply, onManual }: {
-  row: PayrollRow; employee: string; editable: boolean; disabled: boolean; revision: number;
+export default function PayrollCommissionDialog({ row, employee, editable, disabled, revision, autoReconcile = true, onApply, onManual }: {
+  row: PayrollRow; employee: string; editable: boolean; disabled: boolean; revision: number; autoReconcile?: boolean;
   onApply(sources: FinancePayrollCommissionSource[]): void; onManual(value: string): void;
 }) {
   const subject = `${row.key}:${row.period}:${Number(row.employeeId)}`;
@@ -113,7 +113,7 @@ export default function PayrollCommissionDialog({ row, employee, editable, disab
   const currentState = useScopeSources(row, revision, refresh, "current", true);
   const arrearsState = useScopeSources(row, revision, refresh, "arrears", loadArrears);
   const selectedArrears = selectedArrearsState?.subject === subject ? selectedArrearsState.keys : new Set(ownArrears.map(sourceKeyPeriod));
-  const latest = useRef({ row, editable, disabled, onApply }); latest.current = { row, editable, disabled, onApply };
+  const latest = useRef({ row, editable, disabled, autoReconcile, onApply }); latest.current = { row, editable, disabled, autoReconcile, onApply };
   useEffect(() => {
     setOpen(false); setError(null); setExpandedDocs(new Set());
     setArrearsOpenSubject(null); setRecheckedSubject(null); setSelectedArrearsState(null);
@@ -163,11 +163,11 @@ export default function PayrollCommissionDialog({ row, employee, editable, disab
   useEffect(() => {
     const current = latest.current;
     const latestCombined = combinedRef.current;
-    if (!latestCombined.combined || latestCombined.subject !== `${current.row.key}:${current.row.period}:${Number(current.row.employeeId)}` || !current.editable || current.disabled) return;
+    if (!current.autoReconcile || !latestCombined.combined || latestCombined.subject !== `${current.row.key}:${current.row.period}:${Number(current.row.employeeId)}` || !current.editable || current.disabled) return;
     // Legacy manual rows opt in explicitly. New and already-linked drafts reconcile only.
     if (current.row.id && current.row.commissionSources === undefined) return;
     try { current.onApply(latestCombined.combined); } catch (caught) { setError(financeError(caught)); }
-  }, [currentState, arrearsState, editable, disabled]);
+  }, [currentState, arrearsState, editable, disabled, autoReconcile]);
   function apply(nextSources = combined, close = true) {
     if (!editable || disabled || !nextSources || currentState.loading) return;
     try { onApply(nextSources); setError(null); if (close) setOpen(false); } catch (caught) { setError(financeError(caught)); }
