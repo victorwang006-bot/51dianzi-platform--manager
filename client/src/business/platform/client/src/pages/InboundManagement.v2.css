@@ -439,26 +439,29 @@
   table-layout: fixed;
 }
 .inbound-document-members .i2-members-col-rk {
-  width: 44px;
+  width: 42px;
+}
+.inbound-document-members .i2-members-col-check {
+  width: 32px;
 }
 .inbound-document-members .i2-members-col-part {
   width: auto;
-  min-width: 180px;
+  min-width: 170px;
 }
 .inbound-document-members .i2-members-col-dc {
-  width: 92px;
+  width: 78px;
 }
 .inbound-document-members .i2-members-col-price {
-  width: 102px;
+  width: 112px;
 }
 .inbound-document-members .i2-members-col-qty {
-  width: 140px;
+  width: 142px;
 }
 .inbound-document-members .i2-members-col-loc {
-  width: 90px;
+  width: 84px;
 }
 .inbound-document-members .i2-members-col-note {
-  width: 156px;
+  width: 148px;
 }
 .inbound-document-members .i2-members-col-status {
   width: 74px;
@@ -673,6 +676,228 @@
   background: transparent;
   padding: 0;
   font-size: 12px;
+  color: #64748b;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.inbound-document-members .i2-members-profit-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-shrink: 0;
+}
+.inbound-document-members .i2-profit-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #f8fafc;
+  padding: 7px 10px;
+  min-width: 0;
+}
+.inbound-document-members .i2-profit-card.is-positive {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+.inbound-document-members .i2-profit-card.is-warn {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+.inbound-document-members .i2-profit-label {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inbound-document-members .i2-profit-main {
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 19px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inbound-document-members .i2-profit-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #475569;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inbound-document-members .i2-profit-pos {
+  color: #15803d;
+  font-weight: 600;
+}
+.inbound-document-members .i2-profit-neg {
+  color: #b91c1c;
+  font-weight: 600;
+}
+.inbound-document-members .i2-profit-accent {
+  color: #185fa5;
+  font-weight: 600;
+}
+.inbound-document-members .i2-profit-warn {
+  color: #b45309;
+  font-weight: 600;
+}
+.inbound-document-members .i2-profit-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  color: #b45309;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.inbound-document-members .i2-members-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+.inbound-document-members .i2-members-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.inbound-document-members .i2-members-pill {
+  height: 25px;
+  padding: 0 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.inbound-document-members .i2-members-pill:hover {
+  border-color: #185fa5;
+  color: #185fa5;
+}
+.inbound-document-members .i2-members-pill.on {
+  border-color: #185fa5;
+  background: #185fa5;
+  color: #fff;
+}
+.inbound-document-members .i2-members-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  background: #eff6ff;
+  font-size: 12px;
+  color: #1e3a5f;
+  flex-shrink: 0;
+}
+.inbound-document-members .i2-members-batch-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.inbound-document-members .i2-batch-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: #fff;
+  color: #1e293b;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.inbound-document-members .i2-batch-btn:hover:not(:disabled) {
+  border-color: #185fa5;
+  color: #185fa5;
+}
+.inbound-document-members .i2-batch-btn.is-primary {
+  border-color: #185fa5;
+  background: #185fa5;
+  color: #fff;
+}
+.inbound-document-members .i2-batch-btn.is-primary:hover:not(:disabled) {
+  background: #0c447c;
+  color: #fff;
+}
+.inbound-document-members .i2-batch-btn.is-danger {
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+.inbound-document-members .i2-batch-btn.is-danger:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #f87171;
+  color: #b91c1c;
+}
+.inbound-document-members .i2-batch-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.inbound-document-members .i2-members-check-cell {
+  text-align: center;
+  padding-left: 6px !important;
+  padding-right: 2px !important;
+}
+.inbound-document-members .i2-members-sub-line {
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 13px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inbound-document-members .i2-members-sub-line.is-realized {
+  color: #15803d;
+}
+.inbound-document-members .i2-members-row-selected td {
+  background: #f5f9ff;
+}
+.i2-list-profit-line {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.i2-list-profit-pos {
+  color: #15803d;
+  font-weight: 600;
+}
+.i2-list-profit-neg {
+  color: #b91c1c;
+  font-weight: 500;
+}
+.i2-list-profit-progress {
+  color: #185fa5;
+  font-weight: 500;
+}
+.i2-list-profit-expected {
+  color: #475569;
+}
+@media (max-width: 900px) {
+  .inbound-document-members .i2-members-profit-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
   color: #64748b;
   cursor: pointer;
   text-decoration: underline;

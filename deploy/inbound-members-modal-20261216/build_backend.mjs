@@ -150,6 +150,10 @@ async function main() {
   assert(cjs.includes('updated_note'), 'Missing updated_note audit event in compiled backend runtime');
   assert(cjs.includes('allowSinglePackageMember'), 'Missing allowSinglePackageMember in compiled backend runtime');
   assert(cjs.includes('package_primary_migrated'), 'Missing package_primary_migrated primary transfer in compiled backend runtime');
+  assert(cjs.includes('batchDeletePackageMembers'), 'Missing batchDeletePackageMembers in compiled backend runtime');
+  assert(cjs.includes('bundlePackageMembers'), 'Missing bundlePackageMembers in compiled backend runtime');
+  assert(cjs.includes('package_members_bundled'), 'Missing package_members_bundled audit event in compiled backend runtime');
+  assert(cjs.includes('shippedRevenue'), 'Missing shippedRevenue aggregation in compiled backend runtime');
   assert(cjs.includes('syncUnsoldMetadata'), 'Missing syncUnsoldMetadata in compiled backend runtime');
 
   const runtimeSha = sha(runtime);

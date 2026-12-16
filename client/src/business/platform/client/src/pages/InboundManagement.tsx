@@ -33,6 +33,10 @@ import { CompanyStockReconciliationAction } from "../components/companyStock/Com
 import { CompanyStockReconciliationForm } from "../components/companyStock/CompanyStockReconciliationForm";
 import { useCompanyStockScope } from "../components/companyStock/useCompanyStockSession";
 import type { CompanyStockReconciliationCandidate } from "../../../shared/companyStock";
+import {
+  computeInboundDocumentProfit,
+  formatSignedYuanFromCents,
+} from "../../../shared/inboundProfit";
 import { BulkInboundForm } from "../components/inbound/BulkInboundForm";
 import {
   InboundDocuments,
@@ -191,6 +195,11 @@ type InboundRow = {
   documentPaymentCategory?: InboundPaymentCategory;
   documentRevision?: string;
   costs?: any[];
+  shippedQty?: number;
+  shippedRevenue?: string;
+  reservedQty?: number;
+  documentUnpricedItemCount?: number;
+  documentHasUnpriced?: boolean;
 };
 type InboundCancelScope = { ids: number[] } | { bulkBatchId: number };
 type InboundCancelPreview = {
@@ -750,6 +759,8 @@ export default function InboundManagement() {
   const memberReviseMutation = inboundApi.revise.useMutation({ retry: false });
   const memberUpdateInTransitMutation = trpc.inbound.update.useMutation({ retry: false });
   const memberCancelMutation = trpc.inbound.cancel.useMutation({ retry: false });
+  const memberBatchDeleteMutation = trpc.inbound.batchDeletePackageMembers.useMutation({ retry: false });
+  const memberBundleMutation = trpc.inbound.bundlePackageMembers.useMutation({ retry: false });
   const [memberEditState, setMemberEditState] = useState<{
     member: any;
     parentDoc: any;
@@ -771,6 +782,26 @@ export default function InboundManagement() {
   } | null>(null);
   const [memberDeleteSaving, setMemberDeleteSaving] = useState(false);
   const [memberDeleteError, setMemberDeleteError] = useState("");
+  const [memberBatchDeleteState, setMemberBatchDeleteState] = useState<{
+    members: any[];
+    parentDoc: any;
+    reason: string;
+  } | null>(null);
+  const [memberBatchDeleteSaving, setMemberBatchDeleteSaving] = useState(false);
+  const [memberBatchDeleteError, setMemberBatchDeleteError] = useState("");
+  const [memberBundleState, setMemberBundleState] = useState<{
+    members: any[];
+    parentDoc: any;
+    partNumber: string;
+    brand: string;
+    qty: string;
+    plannedSalePrice: string;
+    location: string;
+    note: string;
+    reason: string;
+  } | null>(null);
+  const [memberBundleSaving, setMemberBundleSaving] = useState(false);
+  const [memberBundleError, setMemberBundleError] = useState("");
 
   const refreshAfterMemberAction = useCallback(async () => {
     await Promise.allSettled([
@@ -818,12 +849,24 @@ export default function InboundManagement() {
     if (!membersModalDoc) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (memberEditState || memberDeleteState) return;
+      if (
+        memberEditState ||
+        memberDeleteState ||
+        memberBatchDeleteState ||
+        memberBundleState
+      )
+        return;
       setMembersModalDocId(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [membersModalDoc, memberEditState, memberDeleteState]);
+  }, [
+    membersModalDoc,
+    memberEditState,
+    memberDeleteState,
+    memberBatchDeleteState,
+    memberBundleState,
+  ]);
 
   const handleOpenEditMember = useCallback((member: any, parentDoc: any) => {
     setMemberEditError("");
@@ -1037,6 +1080,146 @@ export default function InboundManagement() {
       setMemberDeleteSaving(false);
     }
   }, [memberDeleteState, memberDeleteSaving, memberCancelMutation, refreshAfterMemberAction]);
+
+  const handleOpenBatchDeleteMembers = useCallback((members: any[], parentDoc: any) => {
+    if (!members.length) return;
+    setMemberBatchDeleteError("");
+    setMemberBatchDeleteState({
+      members,
+      parentDoc,
+      reason: "批量清理低价值物料明细",
+    });
+  }, []);
+
+  const handleSubmitBatchDeleteMembers = useCallback(async () => {
+    if (!memberBatchDeleteState || memberBatchDeleteSaving) return;
+    const { members, reason } = memberBatchDeleteState;
+    if (reason.trim().length < 2) {
+      setMemberBatchDeleteError("请填写至少 2 个字的删除原因");
+      return;
+    }
+    setMemberBatchDeleteSaving(true);
+    setMemberBatchDeleteError("");
+    try {
+      const ids = members.map((item) => Number(item.id)).filter((id) => id > 0);
+      const res = await memberBatchDeleteMutation.mutateAsync({
+        ids,
+        reason: reason.trim(),
+      });
+      if (res.promotedPrimaryInboundOrderId) {
+        const nextPrimaryId = Number(res.promotedPrimaryInboundOrderId);
+        setMembersModalDocId((prev) =>
+          prev != null && ids.includes(prev) ? nextPrimaryId : prev,
+        );
+      }
+      toast.success(
+        res.promotedPrimarySlipNo
+          ? `已批量删除 ${res.deletedCount} 条物料，整单打包总价与主单已自动迁移至 ${res.promotedPrimarySlipNo}`
+          : `已批量删除 ${res.deletedCount} 条物料，整单打包总价与其余高价值物料不受影响`,
+        { position: "bottom-right", duration: 3000 },
+      );
+      setMemberBatchDeleteState(null);
+      await refreshAfterMemberAction();
+    } catch (error: any) {
+      setMemberBatchDeleteError(error?.message || "批量删除物料失败");
+    } finally {
+      setMemberBatchDeleteSaving(false);
+    }
+  }, [
+    memberBatchDeleteState,
+    memberBatchDeleteSaving,
+    memberBatchDeleteMutation,
+    refreshAfterMemberAction,
+  ]);
+
+  const handleOpenBundleMembers = useCallback((members: any[], parentDoc: any) => {
+    if (members.length < 2) return;
+    setMemberBundleError("");
+    const uniqueBrands = Array.from(
+      new Set(members.map((item) => String(item.brand || "").trim()).filter(Boolean)),
+    );
+    const firstLocation =
+      members.map((item) => String(item.location || "").trim()).find(Boolean) || "";
+    setMemberBundleState({
+      members,
+      parentDoc,
+      partNumber: `低值清尾包(${members.length}项)`,
+      brand: uniqueBrands.length === 1 ? uniqueBrands[0] : "混合/阻容感",
+      qty: "1",
+      plannedSalePrice: "",
+      location: firstLocation,
+      note: "",
+      reason: "低价值物料打包归并清尾",
+    });
+  }, []);
+
+  const handleSubmitBundleMembers = useCallback(async () => {
+    if (!memberBundleState || memberBundleSaving) return;
+    const {
+      members,
+      partNumber,
+      brand,
+      qty,
+      plannedSalePrice,
+      location,
+      note,
+      reason,
+    } = memberBundleState;
+    if (!partNumber.trim()) {
+      setMemberBundleError("请输入打包后的清尾包名称/料号");
+      return;
+    }
+    const parsedQty = Number(qty.trim());
+    if (!Number.isInteger(parsedQty) || parsedQty < 1) {
+      setMemberBundleError("清尾包数量必须为大于等于 1 的整数");
+      return;
+    }
+    const parsedPlanned = parsePlannedSalePriceInput(plannedSalePrice);
+    if (!parsedPlanned.ok) {
+      setMemberBundleError(parsedPlanned.message);
+      return;
+    }
+    if (reason.trim().length < 2) {
+      setMemberBundleError("请填写至少 2 个字的归并原因");
+      return;
+    }
+    setMemberBundleSaving(true);
+    setMemberBundleError("");
+    try {
+      const ids = members.map((item) => Number(item.id)).filter((id) => id > 0);
+      const res = await memberBundleMutation.mutateAsync({
+        ids,
+        bundlePartNumber: partNumber.trim(),
+        bundleBrand: brand.trim() || undefined,
+        bundleQty: parsedQty,
+        plannedSalePrice: parsedPlanned.value,
+        location: location.trim() || undefined,
+        note: note.trim() || undefined,
+        reason: reason.trim(),
+      });
+      if (res.promotedPrimaryInboundOrderId) {
+        const nextPrimaryId = Number(res.promotedPrimaryInboundOrderId);
+        setMembersModalDocId((prev) =>
+          prev != null && ids.includes(prev) ? nextPrimaryId : prev,
+        );
+      }
+      toast.success(
+        `已将 ${res.bundledCount} 条物料打包归并为 ${res.bundleSlipNo}，整单打包总价与其余物料保持不变`,
+        { position: "bottom-right", duration: 3200 },
+      );
+      setMemberBundleState(null);
+      await refreshAfterMemberAction();
+    } catch (error: any) {
+      setMemberBundleError(error?.message || "打包归并清尾失败");
+    } finally {
+      setMemberBundleSaving(false);
+    }
+  }, [
+    memberBundleState,
+    memberBundleSaving,
+    memberBundleMutation,
+    refreshAfterMemberAction,
+  ]);
   const uploadPhotoMutation = inboundApi.uploadPhoto.useMutation();
   const saveDocumentsMutation = inboundApi.saveDocuments.useMutation();
   const editFormSnapshot = useRef("");
@@ -1978,6 +2161,7 @@ export default function InboundManagement() {
                       ["all", "全部"],
                       ["in_transit", "在途"],
                       ["received", "已入库"],
+                      ["unpriced", "待定价"],
                       ["cancelled", "已作废"],
                       ["sold", "已售"],
                     ] as const
@@ -2003,6 +2187,12 @@ export default function InboundManagement() {
                             allRowsQuery.data.filter((row: any) =>
                               status === "all"
                                 ? true
+                                : status === "unpriced"
+                                  ? Boolean(
+                                      row.documentHasUnpriced ??
+                                        computeInboundDocumentProfit(row)
+                                          .unpricedItemCount > 0,
+                                    )
                                 : status === "sold"
                                   ? documentHasSales(row)
                                   : row.status === status,
@@ -2395,6 +2585,14 @@ export default function InboundManagement() {
                           const activeMembers = documentActiveMembers(row);
                           const isMulti = members.length > 1;
                           const itemCount = activeMembers.length;
+                          const unpricedCount =
+                            row.status === "cancelled"
+                              ? 0
+                              : Number(
+                                  row.documentUnpricedItemCount ??
+                                    computeInboundDocumentProfit(row)
+                                      .unpricedItemCount,
+                                );
                           if (isMulti) {
                             return (
                               <div className="i2-multi-action-cell">
@@ -2412,6 +2610,14 @@ export default function InboundManagement() {
                                 >
                                   查看物料 ({itemCount})
                                 </button>
+                                {unpricedCount > 0 && (
+                                  <div
+                                    className="mt-0.5 text-[11px] font-medium text-amber-700"
+                                    title="该入库单还有未填写预计售价（拟定价）的余货物料"
+                                  >
+                                    待定价 {unpricedCount} 项
+                                  </div>
+                                )}
                                 {Boolean(row.priceMissing) && (
                                   <div className="mt-0.5 text-[11px] text-amber-700">
                                     未录价格
@@ -2466,7 +2672,74 @@ export default function InboundManagement() {
                       </td>
                       <td className="inbound-numeric">
                         {(() => {
-                          if (row.documentKey) return <div><div className="font-semibold">{row.documentCostTotal == null ? "—" : "¥" + __i2_fmt(row.documentCostTotal)}</div>{row.costs?.length ? <small>含费用 {__i2_money(row.costs.reduce((sum: bigint, cost: any) => sum + (__i2_scaled(cost.amount, 2) ?? 0n), 0n))}</small> : null}</div>;
+                          if (row.documentKey) {
+                            const profit = computeInboundDocumentProfit(row);
+                            const feeCents = row.costs?.length
+                              ? row.costs.reduce(
+                                  (sum: bigint, cost: any) =>
+                                    sum + (__i2_scaled(cost.amount, 2) ?? 0n),
+                                  0n,
+                                )
+                              : 0n;
+                            const showProfit = row.status !== "cancelled";
+                            const realizedText =
+                              profit.totalShippedQty > 0 && profit.realizedProfitCents != null
+                                ? profit.isPackage &&
+                                  profit.realizedProfitCents < 0n &&
+                                  profit.paybackRatePct != null
+                                  ? `回本 ${profit.paybackRatePct.toFixed(1)}%`
+                                  : `实利 ${formatSignedYuanFromCents(profit.realizedProfitCents)}`
+                                : null;
+                            const realizedClass =
+                              profit.realizedProfitCents != null &&
+                              profit.realizedProfitCents >= 0n
+                                ? "i2-list-profit-pos"
+                                : "i2-list-profit-warn";
+                            const expectedText =
+                              profit.expectedProfitCents != null &&
+                              (profit.pricedItemCount > 0 || profit.totalShippedQty > 0)
+                                ? `预期 ${formatSignedYuanFromCents(profit.expectedProfitCents)}`
+                                : null;
+                            const expectedClass =
+                              profit.expectedProfitCents != null &&
+                              profit.expectedProfitCents >= 0n
+                                ? "i2-list-profit-pos"
+                                : "i2-list-profit-neg";
+                            return (
+                              <div>
+                                <div className="font-semibold">
+                                  {row.documentCostTotal == null
+                                    ? "—"
+                                    : "¥" + __i2_fmt(row.documentCostTotal)}
+                                </div>
+                                {feeCents > 0n ? (
+                                  <small>含费用 {__i2_money(feeCents)}</small>
+                                ) : null}
+                                {showProfit && realizedText ? (
+                                  <div
+                                    className={`i2-list-profit-line ${realizedClass}`}
+                                    title={
+                                      profit.realizedProfitCents != null
+                                        ? `已实出 ${profit.totalShippedQty} pcs · 实收 ¥${__i2_fmt(profit.realizedSales)} · 真实已实现利润 ${formatSignedYuanFromCents(profit.realizedProfitCents)}`
+                                        : undefined
+                                    }
+                                  >
+                                    {realizedText}
+                                  </div>
+                                ) : null}
+                                {showProfit && expectedText ? (
+                                  <div
+                                    className={`i2-list-profit-line ${expectedClass}`}
+                                    title={
+                                      `综合预期收入 ¥${__i2_fmt(profit.totalExpectedSales)}（含已实出+余货拟定）`
+                                    }
+                                  >
+                                    {expectedText}
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          }
                           if (row.priceMissing) return "—";
                           const unitScaled =
                             row.unitCostTaxIncluded != null
@@ -3035,6 +3308,8 @@ export default function InboundManagement() {
               onSaveNote={handleSaveMemberNote}
               onEditMember={handleOpenEditMember}
               onDeleteMember={handleOpenDeleteMember}
+              onBatchDeleteMembers={handleOpenBatchDeleteMembers}
+              onBundleMembers={handleOpenBundleMembers}
             />
           </Modal>
         )}
@@ -3266,6 +3541,251 @@ export default function InboundManagement() {
                 onClick={() => void handleSubmitDeleteMember()}
               >
                 {memberDeleteSaving ? "删除中…" : "确认删除"}
+              </button>
+            </div>
+          </Modal>
+        )}
+
+        {memberBatchDeleteState && (
+          <Modal
+            onClose={() => {
+              if (!memberBatchDeleteSaving) setMemberBatchDeleteState(null);
+            }}
+            width="520px"
+            label="批量删除物料明细"
+            overlayClassName="z-[60]"
+          >
+            <h3 className="text-[18px] font-semibold">
+              确认批量删除 {memberBatchDeleteState.members.length} 条物料？
+            </h3>
+            <p className="mt-1 text-[12px] text-[#64748b] break-all">
+              {memberBatchDeleteState.members
+                .slice(0, 6)
+                .map((m) => `${m.partNumber}(${fmtQty(Number(m.actualQty ?? m.qty))})`)
+                .join("、")}
+              {memberBatchDeleteState.members.length > 6
+                ? ` 等共 ${memberBatchDeleteState.members.length} 项`
+                : ""}
+            </p>
+            <div className="mt-3 rounded-lg bg-[#fff4e5] px-3.5 py-2.5 text-[12px] text-[#8a4b08]">
+              删除后将自动扣回对应已入库库存批次；<strong>整单打包总价、采购费用、已付款记录以及未勾选的高价值物料均保持不变</strong>。
+              {memberBatchDeleteState.members.some((m) =>
+                isPackagePrimaryMember(m),
+              ) && (
+                <div className="mt-1.5 font-medium text-[#7c2d12]">
+                  勾选明细中包含整单打包主行，系统将自动把打包总价与主单记录无损迁移至保留的下一条有效物料。
+                </div>
+              )}
+            </div>
+            <div className="mt-3">
+              <Field label="批量删除原因" required>
+                <input
+                  className="crm-input w-full"
+                  maxLength={255}
+                  disabled={memberBatchDeleteSaving}
+                  value={memberBatchDeleteState.reason}
+                  onChange={(event) =>
+                    setMemberBatchDeleteState((prev) =>
+                      prev ? { ...prev, reason: event.target.value } : prev,
+                    )
+                  }
+                  placeholder="例如：清理低价值阻容感明细"
+                />
+              </Field>
+            </div>
+            {memberBatchDeleteError && (
+              <div
+                role="alert"
+                className="mt-3 rounded-md bg-[#FFF5F5] px-3 py-2 text-[12px] text-[#B42318]"
+              >
+                {memberBatchDeleteError}
+              </div>
+            )}
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                className="crm-btn"
+                disabled={memberBatchDeleteSaving}
+                onClick={() => setMemberBatchDeleteState(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="crm-btn bg-[#dc2626] text-white border-[#dc2626] hover:bg-[#b91c1c]"
+                disabled={
+                  memberBatchDeleteSaving ||
+                  memberBatchDeleteState.reason.trim().length < 2
+                }
+                onClick={() => void handleSubmitBatchDeleteMembers()}
+              >
+                {memberBatchDeleteSaving
+                  ? "批量删除中…"
+                  : `确认批量删除 (${memberBatchDeleteState.members.length})`}
+              </button>
+            </div>
+          </Modal>
+        )}
+
+        {memberBundleState && (
+          <Modal
+            onClose={() => {
+              if (!memberBundleSaving) setMemberBundleState(null);
+            }}
+            width="580px"
+            label="一键打包归并清尾"
+            overlayClassName="z-[60]"
+          >
+            <h3 className="text-[18px] font-semibold">
+              将 {memberBundleState.members.length} 条物料归并为 1 条清尾包
+            </h3>
+            <p className="mt-1 text-[12px] text-[#64748b] break-all">
+              将被归并：
+              {memberBundleState.members
+                .slice(0, 5)
+                .map((m) => `${m.partNumber}×${fmtQty(Number(m.actualQty ?? m.qty))}`)
+                .join("、")}
+              {memberBundleState.members.length > 5
+                ? ` 等 ${memberBundleState.members.length} 项`
+                : ""}
+            </p>
+            <div className="mt-3 rounded-lg bg-[#eff6ff] px-3.5 py-2.5 text-[12px] text-[#1e40af]">
+              归并后将在本单同一打包池内生成 1 条可出货清尾包，并自动作废原细碎明细；<strong>整单打包总价、采购费用、付款记录与其余高价值物料完全不受影响</strong>。后续可直接对清尾包建业务订单出货，成交额将自动计入整单回本与真实已实现利润。
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <Field label="清尾包名称 / 料号" required>
+                <input
+                  className="crm-input w-full"
+                  maxLength={128}
+                  disabled={memberBundleSaving}
+                  value={memberBundleState.partNumber}
+                  onChange={(event) =>
+                    setMemberBundleState((prev) =>
+                      prev ? { ...prev, partNumber: event.target.value } : prev,
+                    )
+                  }
+                  placeholder="如：阻容感清尾包"
+                />
+              </Field>
+              <Field label="品牌">
+                <input
+                  className="crm-input w-full"
+                  maxLength={64}
+                  disabled={memberBundleSaving}
+                  value={memberBundleState.brand}
+                  onChange={(event) =>
+                    setMemberBundleState((prev) =>
+                      prev ? { ...prev, brand: event.target.value } : prev,
+                    )
+                  }
+                  placeholder="如：混合/阻容感"
+                />
+              </Field>
+              <Field label="清尾包数量（套/包/盘）" required>
+                <input
+                  className="crm-input w-full"
+                  type="number"
+                  min={1}
+                  step={1}
+                  disabled={memberBundleSaving}
+                  value={memberBundleState.qty}
+                  onChange={(event) =>
+                    setMemberBundleState((prev) =>
+                      prev ? { ...prev, qty: event.target.value } : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field label="拟定预计清尾售价（元/包）">
+                <input
+                  className="crm-input w-full"
+                  inputMode="decimal"
+                  disabled={memberBundleSaving}
+                  value={memberBundleState.plannedSalePrice}
+                  onChange={(event) =>
+                    setMemberBundleState((prev) =>
+                      prev
+                        ? { ...prev, plannedSalePrice: event.target.value }
+                        : prev,
+                    )
+                  }
+                  placeholder="如 150（选填）"
+                />
+              </Field>
+              <Field label="库房位置">
+                <input
+                  className="crm-input w-full"
+                  maxLength={128}
+                  disabled={memberBundleSaving}
+                  value={memberBundleState.location}
+                  onChange={(event) =>
+                    setMemberBundleState((prev) =>
+                      prev ? { ...prev, location: event.target.value } : prev,
+                    )
+                  }
+                  placeholder="如 A区清尾架"
+                />
+              </Field>
+              <Field label="归并原因" required>
+                <input
+                  className="crm-input w-full"
+                  maxLength={255}
+                  disabled={memberBundleSaving}
+                  value={memberBundleState.reason}
+                  onChange={(event) =>
+                    setMemberBundleState((prev) =>
+                      prev ? { ...prev, reason: event.target.value } : prev,
+                    )
+                  }
+                />
+              </Field>
+            </div>
+            <div className="mt-3">
+              <Field label="补充备注（系统会自动附带原始物料清单摘要）">
+                <input
+                  className="crm-input w-full"
+                  maxLength={255}
+                  disabled={memberBundleSaving}
+                  value={memberBundleState.note}
+                  onChange={(event) =>
+                    setMemberBundleState((prev) =>
+                      prev ? { ...prev, note: event.target.value } : prev,
+                    )
+                  }
+                  placeholder="选填，例如：打包给华强北清尾商"
+                />
+              </Field>
+            </div>
+            {memberBundleError && (
+              <div
+                role="alert"
+                className="mt-3 rounded-md bg-[#FFF5F5] px-3 py-2 text-[12px] text-[#B42318]"
+              >
+                {memberBundleError}
+              </div>
+            )}
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                type="button"
+                className="crm-btn"
+                disabled={memberBundleSaving}
+                onClick={() => setMemberBundleState(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="crm-btn crm-btn-primary"
+                disabled={
+                  memberBundleSaving ||
+                  !memberBundleState.partNumber.trim() ||
+                  memberBundleState.reason.trim().length < 2
+                }
+                onClick={() => void handleSubmitBundleMembers()}
+              >
+                {memberBundleSaving
+                  ? "归并生成中…"
+                  : `确认归并生成清尾包`}
               </button>
             </div>
           </Modal>

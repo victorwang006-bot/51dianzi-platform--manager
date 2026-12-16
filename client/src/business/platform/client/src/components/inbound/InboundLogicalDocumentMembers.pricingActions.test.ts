@@ -182,7 +182,7 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
 
     // 筛选框不再提示 RK
     const filterInput = host.querySelector<HTMLInputElement>('input[aria-label="筛选本单物料"]');
-    expect(filterInput?.placeholder).toBe("筛选料号 / 品牌 / DC / 库房 / 备注");
+    expect(filterInput?.placeholder).toContain("逗号分隔");
     expect(filterInput?.placeholder).not.toContain("RK");
 
     // 计划/实到单元格带防溢出裁剪与悬停完整文本
@@ -329,5 +329,162 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
     expect(host.querySelectorAll("input")).toHaveLength(0);
     expect(host.textContent).toContain("¥3.25");
     expect(host.textContent).toContain("样品优先留存");
+  });
+
+  it("P0+P1：双利润KPI栏实时重算、待定价/多关键词筛选、Tab跳行、以及批量删除与一键打包归并回调", async () => {
+    const onSavePlannedSalePrice = vi.fn().mockResolvedValue(undefined);
+    const onBatchDeleteMembers = vi.fn();
+    const onBundleMembers = vi.fn();
+    const doc = {
+      id: 301,
+      slipNo: "RK202612160101",
+      documentStatus: "received",
+      status: "received",
+      packagePoolId: 88,
+      documentCostTotal: "10000.00",
+      items: [
+        {
+          id: 301,
+          slipNo: "RK202612160101",
+          partNumber: "STM32H743",
+          brand: "ST",
+          prodYear: "25+",
+          plannedSalePrice: "100.000000",
+          qty: 100,
+          actualQty: 100,
+          shippedQty: 60,
+          shippedRevenue: "7200.00",
+          reservedQty: 10,
+          location: "A1",
+          note: "高价值MCU",
+          status: "received",
+          supplierName: "华强芯",
+          packagePoolId: 88,
+          packagePrimaryInboundOrderId: 301,
+          isPackagePrimaryRow: true,
+        },
+        {
+          id: 302,
+          slipNo: "RK202612160102",
+          partNumber: "RC0402FR-0710KL",
+          brand: "YAGEO",
+          prodYear: "25+",
+          plannedSalePrice: null,
+          qty: 50000,
+          actualQty: 50000,
+          shippedQty: 0,
+          shippedRevenue: "0.00",
+          reservedQty: 0,
+          location: "B1",
+          note: "阻容感",
+          status: "received",
+          supplierName: "华强芯",
+          packagePoolId: 88,
+          packagePrimaryInboundOrderId: 301,
+          isPackagePrimaryRow: false,
+        },
+        {
+          id: 303,
+          slipNo: "RK202612160103",
+          partNumber: "CL10B104KB8NNNC-0603",
+          brand: "SAMSUNG",
+          prodYear: "25+",
+          plannedSalePrice: null,
+          qty: 20000,
+          actualQty: 20000,
+          shippedQty: 0,
+          shippedRevenue: "0.00",
+          reservedQty: 0,
+          location: "B2",
+          note: "阻容感",
+          status: "received",
+          supplierName: "华强芯",
+          packagePoolId: 88,
+          packagePrimaryInboundOrderId: 301,
+          isPackagePrimaryRow: false,
+        },
+      ],
+    };
+
+    await act(async () => {
+      root.render(
+        createElement(InboundLogicalDocumentMembers, {
+          document: doc,
+          enabled: true,
+          scope: 1,
+          modalMode: true,
+          inboundDateText: "2026-12-16",
+          costTotalText: "¥10,000.00",
+          onSavePlannedSalePrice,
+          onBatchDeleteMembers,
+          onBundleMembers,
+        }),
+      );
+    });
+
+    // 1. 顶部双利润 KPI 栏展示真实已出货与回本率（7200 / 10000 = 72%）、综合预期利润（7200 + 40*100 - 10000 = +1200）
+    const profitBar = host.querySelector('[aria-label="本单真实与预期利润看板"]');
+    expect(profitBar).not.toBeNull();
+    expect(profitBar?.textContent).toContain("7,200.00");
+    expect(profitBar?.textContent).toContain("72%");
+    expect(profitBar?.textContent).toContain("+¥1,200.00");
+    expect(profitBar?.textContent).toContain("还有 2 行待定价");
+
+    // 2. 在第 2 行实时输入拟定价 0.01（50000 * 0.01 = 500），无需保存即刻重算预期利润 -> +1700.00
+    const priceInput2 = host.querySelector<HTMLInputElement>('input[aria-label="拟定价 RK202612160102"]');
+    const priceInput3 = host.querySelector<HTMLInputElement>('input[aria-label="拟定价 RK202612160103"]');
+    priceInput2!.focus();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(priceInput2, "0.01");
+      priceInput2!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(profitBar?.textContent).toContain("+¥1,700.00");
+
+    // 3. Tab 连续跳行并保存第 2 行，光标落到第 3 行
+    await act(async () => {
+      priceInput2!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+    });
+    expect(onSavePlannedSalePrice).toHaveBeenCalledWith(doc.items[1], 0.01);
+    expect(document.activeElement).toBe(priceInput3);
+
+    // 4. 多关键词筛选（0402,0603）仅命中 2 条阻容感
+    const filterInput = host.querySelector<HTMLInputElement>('input[aria-label="筛选本单物料"]');
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(filterInput, "0402,0603");
+      filterInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(2);
+
+    // 5. 全选当前筛选（2 条低值物料）-> 触发「一键打包归并」与「批量删除」
+    const selectAllBtn = Array.from(host.querySelectorAll("button")).find(b => b.textContent?.includes("全选当前筛选"));
+    expect(selectAllBtn).toBeTruthy();
+    await act(async () => selectAllBtn!.click());
+
+    const batchBar = host.querySelector('[aria-label="低值物料批量操作"]');
+    expect(batchBar?.textContent).toContain("已勾选 2 种物料");
+
+    const bundleBtn = Array.from(batchBar!.querySelectorAll("button")).find(b => b.textContent?.includes("一键打包归并"));
+    const batchDelBtn = Array.from(batchBar!.querySelectorAll("button")).find(b => b.textContent?.includes("批量删除"));
+    expect(bundleBtn?.disabled).toBe(false);
+    expect(batchDelBtn?.disabled).toBe(false);
+
+    await act(async () => bundleBtn!.click());
+    expect(onBundleMembers).toHaveBeenCalledWith([doc.items[1], doc.items[2]], doc);
+
+    await act(async () => batchDelBtn!.click());
+    expect(onBatchDeleteMembers).toHaveBeenCalledWith([doc.items[1], doc.items[2]], doc);
+
+    // 6. 快速筛选「已出货」仅显示 STM32H743
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(filterInput, "");
+      filterInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const shippedPill = Array.from(host.querySelectorAll(".i2-members-pill")).find(b => b.textContent?.includes("已出货"));
+    await act(async () => (shippedPill as HTMLButtonElement).click());
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(host.textContent).toContain("STM32H743");
   });
 });

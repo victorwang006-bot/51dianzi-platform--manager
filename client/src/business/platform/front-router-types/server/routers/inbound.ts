@@ -229,7 +229,7 @@ const receiveInputSchema = z.object({
 const inboundPaymentCategorySchema = z.enum([
   "untracked", "unpaid", "partial", "paid", "overpaid", "refunded", "cancelled_pending",
 ]);
-const inboundListStatusSchema = z.enum(["all", "in_transit", "received", "cancelled"]);
+const inboundListStatusSchema = z.enum(["all", "in_transit", "received", "cancelled", "unpriced"]);
 const recordPaymentInputSchema = z.object({
   id: z.number().int().positive(),
   requestId: z.string().regex(/^[A-Za-z0-9-]{16,64}$/, "请求标识无效"),
@@ -1885,4 +1885,48 @@ export const inboundRouter = router({
       const db = await requireDb();
       return cancelInboundOrder(db, ctx.effectiveUserId!, ctx.user.id, input.id, "旧版页面取消在途单", false, false, undefined, inboundProcurementIdentity(ctx));
     }),
+
+  batchDeletePackageMembers: inventoryInboundProcedure
+    .input(z.object({
+      ids: z.array(z.number().int().positive()).min(1).max(200),
+      reason: inboundCancelReasonSchema.default("批量清理低价值物料明细"),
+    }))
+    .mutation(async (): Promise<{
+      success: true;
+      deletedCount: number;
+      deletedIds: number[];
+      promotedPrimaryInboundOrderId?: number;
+      promotedPrimarySlipNo?: string;
+    }> => ({
+      success: true,
+      deletedCount: 0,
+      deletedIds: [],
+    })),
+
+  bundlePackageMembers: inventoryInboundProcedure
+    .input(z.object({
+      ids: z.array(z.number().int().positive()).min(2).max(200),
+      bundlePartNumber: z.string().trim().min(1).max(128),
+      bundleBrand: optionalTrimmed(64),
+      bundleQty: z.number().int().positive().max(MAX_INBOUND_QTY).default(1),
+      plannedSalePrice: z.number().min(0).max(MAX_INBOUND_UNIT_COST).nullable().optional(),
+      location: optionalTrimmed(64),
+      note: optionalTrimmed(255),
+      reason: inboundCancelReasonSchema.default("低价值物料打包归并清尾"),
+    }))
+    .mutation(async (): Promise<{
+      success: true;
+      bundleOrderId: number;
+      bundleSlipNo: string;
+      bundledCount: number;
+      bundledIds: number[];
+      promotedPrimaryInboundOrderId?: number;
+      promotedPrimarySlipNo?: string;
+    }> => ({
+      success: true,
+      bundleOrderId: 0,
+      bundleSlipNo: "",
+      bundledCount: 0,
+      bundledIds: [],
+    })),
 });

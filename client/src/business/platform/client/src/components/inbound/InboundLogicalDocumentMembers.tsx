@@ -11,6 +11,11 @@ import {
   formatInboundPricePlain,
   parsePlannedSalePriceInput,
 } from "../../lib/inboundOrderEditorModel";
+import {
+  computeInboundDocumentProfit,
+  formatSignedYuanFromCents,
+  formatYuanFromCents,
+} from "../../../../shared/inboundProfit";
 import { useAdminNewInformationContextRows } from "../../../../../../lib/adminNewInformation";
 import { AdminNewInformationRowBadge } from "../../../../../../components/admin/AdminNewInformationBadge";
 import { InboundDocumentDetails } from "./InboundDocuments";
@@ -82,6 +87,8 @@ export function InboundLogicalDocumentMembers({
   onSaveNote,
   onEditMember,
   onDeleteMember,
+  onBatchDeleteMembers,
+  onBundleMembers,
   modalMode = false,
   inboundDateText,
   costTotalText,
@@ -93,12 +100,15 @@ export function InboundLogicalDocumentMembers({
     ? 0
     : allMembers.filter(member => member.status === "cancelled").length;
   const [showCancelled, setShowCancelled] = React.useState(false);
+  const [quickFilter, setQuickFilter] = React.useState<"all" | "unpriced" | "shipped" | "remaining">("all");
+  const [selectedIds, setSelectedIds] = React.useState<Set<number>>(() => new Set());
   const members: any[] = documentIsCancelled || showCancelled ? allMembers : activeMembers;
   const [keyword, setKeyword] = React.useState("");
   const [priceDrafts, setPriceDrafts] = React.useState<Record<number, string>>({});
   const [priceFeedback, setPriceFeedback] = React.useState<Record<number, InlineCellFeedback>>({});
   const [noteDrafts, setNoteDrafts] = React.useState<Record<number, string>>({});
   const [noteFeedback, setNoteFeedback] = React.useState<Record<number, InlineCellFeedback>>({});
+  const selectAllRef = React.useRef<HTMLInputElement | null>(null);
 
   const priceInputRefs = React.useRef<Record<number, HTMLInputElement | null>>({});
   const noteInputRefs = React.useRef<Record<number, HTMLInputElement | null>>({});
@@ -176,6 +186,56 @@ export function InboundLogicalDocumentMembers({
   const suppliers = documentSuppliers(document).filter(Boolean);
   const showSupplierColumn = suppliers.length > 1;
   const showActionsColumn = Boolean(onEditMember || onDeleteMember);
+  const isPackageOrder = document?.packagePoolId != null;
+  const showBatchSelectColumn = Boolean(
+    modalMode &&
+      isPackageOrder &&
+      !documentIsCancelled &&
+      activeMembers.length > 1 &&
+      (onBatchDeleteMembers || onBundleMembers),
+  );
+
+  // Prune stale selections when active members change (e.g. after batch delete or bundle)
+  React.useEffect(() => {
+    const activeSet = new Set(activeMembers.map(m => Number(m.id)));
+    setSelectedIds(prev => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<number>();
+      prev.forEach(id => {
+        if (activeSet.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [activeMembers]);
+
+  // Millisecond live profit recomputation using current inline price drafts
+  const livePriceOverrides = React.useMemo(() => {
+    const overrides: Record<number, number | null> = {};
+    for (const [idStr, raw] of Object.entries(priceDrafts)) {
+      const parsed = parsePlannedSalePriceInput(raw);
+      if (parsed.ok) {
+        overrides[Number(idStr)] = parsed.value;
+      }
+    }
+    return overrides;
+  }, [priceDrafts]);
+
+  const profit = React.useMemo(
+    () => computeInboundDocumentProfit(document, livePriceOverrides),
+    [document, livePriceOverrides],
+  );
+
+  const shippedActiveCount = React.useMemo(
+    () => activeMembers.filter(m => (profit.itemsById[Number(m.id)]?.shippedQty ?? 0) > 0).length,
+    [activeMembers, profit],
+  );
+  const remainingActiveCount = React.useMemo(
+    () => activeMembers.filter(m => (profit.itemsById[Number(m.id)]?.remainingQty ?? 0) > 0).length,
+    [activeMembers, profit],
+  );
+
   const totalQty = activeMembers.reduce(
     (sum, member) => sum + (Number(member.actualQty ?? member.qty) || 0),
     0
@@ -188,23 +248,81 @@ export function InboundLogicalDocumentMembers({
     return map;
   }, [allMembers]);
   const normalized = keyword.trim().toLowerCase();
-  const visibleMembers = normalized
-    ? members.filter(member =>
-        [
+  const keywordTerms = React.useMemo(() => {
+    if (!normalized) return [] as string[];
+    if (/[，,、/]/.test(normalized)) {
+      return normalized.split(/[，,、/]+/).map(s => s.trim()).filter(Boolean);
+    }
+    return [normalized];
+  }, [normalized]);
+
+  const visibleMembers = members.filter(member => {
+    const rowMetrics = profit.itemsById[Number(member.id)];
+    if (quickFilter === "unpriced") {
+      if (!rowMetrics?.needsPricing) return false;
+    } else if (quickFilter === "shipped") {
+      if ((rowMetrics?.shippedQty ?? 0) <= 0) return false;
+    } else if (quickFilter === "remaining") {
+      if (member.status === "cancelled" || (rowMetrics?.remainingQty ?? 0) <= 0) return false;
+    }
+    if (keywordTerms.length === 0) return true;
+    const haystack = [
           String(memberSeqMap.get(Number(member.id)) ?? ""),
           member.slipNo,
           formatCompactRk(member.slipNo),
           member.partNumber,
           member.brand,
+          member.packageType,
           member.prodYear,
           member.location,
           member.note,
           member.supplierName,
         ]
-          .map(value => String(value || "").toLowerCase())
-          .some(value => value.includes(normalized))
-      )
-    : members;
+      .map(value => String(value || "").toLowerCase());
+    return keywordTerms.some(term => haystack.some(value => value.includes(term)));
+  });
+
+  const selectableVisibleMembers = showBatchSelectColumn
+    ? visibleMembers.filter(m => m.status !== "cancelled")
+    : [];
+  const selectedVisibleCount = selectableVisibleMembers.filter(m => selectedIds.has(Number(m.id))).length;
+  const allVisibleSelected =
+    selectableVisibleMembers.length > 0 && selectedVisibleCount === selectableVisibleMembers.length;
+  const someVisibleSelected =
+    selectedVisibleCount > 0 && selectedVisibleCount < selectableVisibleMembers.length;
+  React.useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someVisibleSelected;
+    }
+  }, [someVisibleSelected]);
+
+  const selectedMembers = React.useMemo(
+    () => activeMembers.filter(m => selectedIds.has(Number(m.id))),
+    [activeMembers, selectedIds],
+  );
+  const selectedTotalQty = selectedMembers.reduce(
+    (sum, m) => sum + (Number(m.actualQty ?? m.qty) || 0),
+    0,
+  );
+  const toggleSelectMember = (id: number) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleSelectAllVisible = (checked: boolean) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      for (const m of selectableVisibleMembers) {
+        const id = Number(m.id);
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
   const notifications = useAdminNewInformationContextRows({
     module: "inbound",
     scope: String(scope),
@@ -212,7 +330,11 @@ export function InboundLogicalDocumentMembers({
     refs: enabled ? members.map(member => `inbound:${member.id}`) : [],
     retainUnreadWhileVisible: !modalMode,
   });
-  const columnCount = 8 + (showSupplierColumn ? 1 : 0) + (showActionsColumn ? 1 : 0);
+  const columnCount =
+    8 +
+    (showBatchSelectColumn ? 1 : 0) +
+    (showSupplierColumn ? 1 : 0) +
+    (showActionsColumn ? 1 : 0);
 
   const flashCellSaved = (
     id: number,
@@ -265,6 +387,10 @@ export function InboundLogicalDocumentMembers({
   };
 
   const commitPriceCell = (member: any, rowIndex: number, moveNext: boolean) => {
+    return commitPriceCellDirection(member, rowIndex, moveNext ? 1 : 0);
+  };
+
+  const commitPriceCellDirection = (member: any, rowIndex: number, step: -1 | 0 | 1) => {
     if (!onSavePlannedSalePrice || member.status === "cancelled") return;
     const id = Number(member.id);
     const raw = priceDrafts[id] ?? formatInboundPricePlain(member.plannedSalePrice);
@@ -274,9 +400,13 @@ export function InboundLogicalDocumentMembers({
       return;
     }
     const nextPlain = formatInboundPricePlain(parsed.value);
-    if (moveNext) {
+    if (step !== 0) {
       priceSkipBlurRef.current[id] = true;
-      const nextEditable = visibleMembers.slice(rowIndex + 1).find(item => item.status !== "cancelled");
+      const candidates =
+        step > 0
+          ? visibleMembers.slice(rowIndex + 1)
+          : [...visibleMembers.slice(0, rowIndex)].reverse();
+      const nextEditable = candidates.find(item => item.status !== "cancelled");
       if (nextEditable) {
         const target = priceInputRefs.current[Number(nextEditable.id)];
         if (target) {
@@ -363,7 +493,7 @@ export function InboundLogicalDocumentMembers({
           <span>共 <strong>{activeMembers.length}</strong> 种物料</span>
           <span className="i2-members-sep">·</span>
           <span>合计 <strong>{formatMemberQty(totalQty)}</strong> 件</span>
-          {costTotalText && (
+          {costTotalText && !modalMode && (
             <>
               <span className="i2-members-sep">·</span>
               <span>采购总成本 <strong>{costTotalText}</strong></span>
@@ -404,16 +534,232 @@ export function InboundLogicalDocumentMembers({
             type="search"
             className="i2-members-filter"
             aria-label="筛选本单物料"
-            placeholder="筛选料号 / 品牌 / DC / 库房 / 备注"
+            placeholder="筛选料号/封装/品牌（逗号分隔多词如 0402,0603）"
             value={keyword}
             onChange={event => setKeyword(event.target.value)}
             onClick={event => event.stopPropagation()}
           />
         )}
       </div>
+      {modalMode && (
+        <>
+          <div className="i2-members-profit-bar" aria-label="本单真实与预期利润看板">
+            <div
+              className="i2-profit-card"
+              title={
+                isPackageOrder
+                  ? "整单打包采购总成本（含采购费用）；删除或打包归并低值阻容感不影响此金额"
+                  : "本单采购总成本（含采购费用）"
+              }
+            >
+              <div className="i2-profit-label">
+                {isPackageOrder ? "整包采购总成本" : "采购总成本"}
+              </div>
+              <div className="i2-profit-main">
+                {profit.costTotalCents != null
+                  ? formatYuanFromCents(profit.costTotalCents)
+                  : costTotalText || "—"}
+              </div>
+              <div className="i2-profit-sub">
+                {isPackageOrder ? "整单打包价 · 删/并物料不变" : `共 ${formatMemberQty(profit.totalEffectiveQty)} 件`}
+              </div>
+            </div>
+
+            <div
+              className={`i2-profit-card${
+                profit.realizedProfitCents != null && profit.realizedProfitCents > 0n
+                  ? " is-positive"
+                  : ""
+              }`}
+              title="按关联业务订单真实出货成交额实时核算（未扣跨单分摊销售费用）"
+            >
+              <div className="i2-profit-label">
+                真实已出货 · {formatMemberQty(profit.totalShippedQty)} 件
+                {profit.totalReservedQty > 0 ? `（锁单待发 ${formatMemberQty(profit.totalReservedQty)}）` : ""}
+              </div>
+              <div className="i2-profit-main">
+                {formatYuanFromCents(profit.realizedSalesCents)}
+              </div>
+              <div className="i2-profit-sub">
+                {isPackageOrder ? (
+                  profit.costTotalCents == null ? (
+                    "成本未知"
+                  ) : profit.isPaidBack ? (
+                    <span className="i2-profit-pos">
+                      实赚 {formatSignedYuanFromCents(profit.realizedProfitCents)}（已回本 {profit.paybackRatePct ?? 100}%）
+                    </span>
+                  ) : (
+                    <>
+                      <span className="i2-profit-accent">已回本 {profit.paybackRatePct ?? 0}%</span>
+                      {" · "}距回本差 {formatYuanFromCents(profit.paybackGapCents)}
+                    </>
+                  )
+                ) : profit.hasRealizedSales && profit.realizedProfitCents != null ? (
+                  <span className={profit.realizedProfitCents >= 0n ? "i2-profit-pos" : "i2-profit-neg"}>
+                    已实现毛利 {formatSignedYuanFromCents(profit.realizedProfitCents)}
+                    {profit.realizedMarginPct != null ? `（${profit.realizedMarginPct}%）` : ""}
+                  </span>
+                ) : (
+                  "暂无业务订单真实出货"
+                )}
+              </div>
+            </div>
+
+            <div
+              className={`i2-profit-card${
+                profit.expectedProfitCents != null && profit.expectedProfitCents > 0n
+                  ? " is-positive"
+                  : ""
+              }`}
+              title="综合预期总利润 = 真实已出货销售额 + 剩余未出货数量 × 拟定价 - 采购总成本（已出货部分不重复按拟定价估算）"
+            >
+              <div className="i2-profit-label">
+                剩余预期货值 · 余 {formatMemberQty(profit.totalRemainingQty)} 件
+              </div>
+              <div className="i2-profit-main">
+                {formatYuanFromCents(profit.remainingExpectedValueCents)}
+              </div>
+              <div className="i2-profit-sub">
+                {profit.expectedProfitCents != null ? (
+                  <span className={profit.expectedProfitCents >= 0n ? "i2-profit-pos" : "i2-profit-neg"}>
+                    预期总利润 {formatSignedYuanFromCents(profit.expectedProfitCents)}
+                    {isPackageOrder && profit.expectedPaybackRatePct != null
+                      ? `（回本 ${profit.expectedPaybackRatePct}%）`
+                      : profit.expectedMarginPct != null
+                        ? `（毛利率 ${profit.expectedMarginPct}%）`
+                        : ""}
+                  </span>
+                ) : (
+                  "填写拟定价后自动测算综合预期利润"
+                )}
+              </div>
+            </div>
+
+            <div className={`i2-profit-card${profit.unpricedRemainingItemCount > 0 ? " is-warn" : ""}`}>
+              <div className="i2-profit-label">拟定价进度（回车/Tab 连续跳行）</div>
+              <div className="i2-profit-main">
+                已定价 {profit.pricedItemCount} / {profit.activeItemCount} 行
+              </div>
+              <div className="i2-profit-sub">
+                {profit.unpricedRemainingItemCount > 0 ? (
+                  <button
+                    type="button"
+                    className="i2-profit-link"
+                    onClick={event => {
+                      event.stopPropagation();
+                      setQuickFilter(prev => (prev === "unpriced" ? "all" : "unpriced"));
+                    }}
+                  >
+                    还有 {profit.unpricedRemainingItemCount} 行待定价（点击筛选）
+                  </button>
+                ) : (
+                  <span className="i2-profit-pos">全部余货已完成拟定价</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="i2-members-toolbar">
+            <div className="i2-members-pills" role="group" aria-label="物料快速筛选">
+              {(
+                [
+                  ["all", `全部 (${members.length})`],
+                  ["unpriced", `待定价 (${profit.unpricedRemainingItemCount})`],
+                  ["shipped", `已出货 (${shippedActiveCount})`],
+                  ["remaining", `有余货 (${remainingActiveCount})`],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`i2-members-pill${quickFilter === key ? " on" : ""}`}
+                  aria-pressed={quickFilter === key}
+                  onClick={event => {
+                    event.stopPropagation();
+                    setQuickFilter(key);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {showBatchSelectColumn && selectableVisibleMembers.length > 0 && (
+              <button
+                type="button"
+                className="i2-batch-btn"
+                onClick={event => {
+                  event.stopPropagation();
+                  toggleSelectAllVisible(!allVisibleSelected);
+                }}
+              >
+                {allVisibleSelected
+                  ? "取消全选当前筛选"
+                  : `全选当前筛选 (${selectableVisibleMembers.length})`}
+              </button>
+            )}
+          </div>
+
+          {showBatchSelectColumn && selectedMembers.length > 0 && (
+            <div className="i2-members-batch-bar" role="region" aria-label="低值物料批量操作">
+              <span>
+                已勾选 <strong>{selectedMembers.length}</strong> 种物料（共 <strong>{formatMemberQty(selectedTotalQty)}</strong> 件）
+              </span>
+              <div className="i2-members-batch-actions">
+                {onBundleMembers && (
+                  <button
+                    type="button"
+                    className="i2-batch-btn is-primary"
+                    disabled={selectedMembers.length < 2}
+                    title={
+                      selectedMembers.length < 2
+                        ? "请至少勾选 2 条低值物料进行打包归并"
+                        : "将勾选的低值物料（如阻容感）归并为 1 条清尾汇总包，打包总价与付款不变且可直接走业务订单售出"
+                    }
+                    onClick={event => {
+                      event.stopPropagation();
+                      onBundleMembers(selectedMembers, document);
+                    }}
+                  >
+                    一键打包归并 ({selectedMembers.length})
+                  </button>
+                )}
+                {onBatchDeleteMembers && (
+                  <button
+                    type="button"
+                    className="i2-batch-btn is-danger"
+                    disabled={activeMembers.length - selectedMembers.length < 1}
+                    title={
+                      activeMembers.length - selectedMembers.length < 1
+                        ? "整单至少保留 1 条活跃物料；如需作废整单请在外层使用「作废」"
+                        : "批量删除勾选物料，整单打包总价、付款与高值物料保持不变"
+                    }
+                    onClick={event => {
+                      event.stopPropagation();
+                      onBatchDeleteMembers(selectedMembers, document);
+                    }}
+                  >
+                    批量删除 ({selectedMembers.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="i2-batch-btn"
+                  onClick={event => {
+                    event.stopPropagation();
+                    setSelectedIds(new Set());
+                  }}
+                >
+                  取消勾选
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
       <div className="i2-members-scroll">
         <table className="crm-table i2-members-table" aria-label="完整物料明细">
           <colgroup>
+            {showBatchSelectColumn && <col className="i2-members-col-check" />}
             <col className="i2-members-col-rk" />
             <col className="i2-members-col-part" />
             <col className="i2-members-col-dc" />
@@ -427,11 +773,24 @@ export function InboundLogicalDocumentMembers({
           </colgroup>
           <thead>
             <tr>
+              {showBatchSelectColumn && (
+                <th className="i2-members-check-cell">
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    aria-label="全选当前物料"
+                    checked={allVisibleSelected}
+                    disabled={selectableVisibleMembers.length === 0}
+                    onChange={event => toggleSelectAllVisible(event.target.checked)}
+                    onClick={event => event.stopPropagation()}
+                  />
+                </th>
+              )}
               <th className="i2-members-rk-head" title="本单物料序号（悬停查看或点击复制底层完整子单号）">序号</th>
               <th>料号 / 品牌</th>
               <th>DC</th>
-              <th className="inbound-numeric" title="预计出货价格，直接输入后回车自动保存并跳下一行，不参与采购成本核算">拟定价（元）</th>
-              <th className="inbound-numeric">计划 / 实到</th>
+              <th className="inbound-numeric" title="预计出货价格，输入后回车或 Tab 自动保存并跳下一行，实时更新综合预期利润">拟定价（元）</th>
+              <th className="inbound-numeric" title="计划入库 / 实到数量（有出货时次行显示已出货与剩余数量）">计划 / 实到</th>
               <th>库房位置</th>
               <th title="每条物料备注，直接输入后回车或失焦自动保存">备注</th>
               <th>状态</th>
@@ -443,7 +802,13 @@ export function InboundLogicalDocumentMembers({
             {visibleMembers.length === 0 ? (
               <tr>
                 <td colSpan={columnCount} className="i2-members-empty">
-                  未找到匹配“{keyword.trim()}”的物料
+                  {keyword.trim()
+                    ? `未找到匹配“${keyword.trim()}”的物料`
+                    : quickFilter === "unpriced"
+                      ? "当前单据所有余货物料均已填写拟定价"
+                      : quickFilter === "shipped"
+                        ? "当前单据暂无已真实出货的物料"
+                        : "暂无符合条件的物料"}
                 </td>
               </tr>
             ) : (
@@ -451,6 +816,8 @@ export function InboundLogicalDocumentMembers({
                 const isCancelled = member.status === "cancelled";
                 const id = Number(member.id);
                 const seqNo = memberSeqMap.get(id) ?? rowIndex + 1;
+                const rowProfit = profit.itemsById[id];
+                const isSelected = showBatchSelectColumn && selectedIds.has(id);
                 const priceValue = priceDrafts[id] ?? formatInboundPricePlain(member.plannedSalePrice);
                 const priceCellState = priceFeedback[id] || { status: "idle" };
                 const noteValue = noteDrafts[id] ?? String(member.note ?? "");
@@ -465,8 +832,26 @@ export function InboundLogicalDocumentMembers({
                 <tr
                   key={member.id}
                   ref={notifications.getRow(`inbound:${member.id}`).ref}
-                  className={isCancelled ? "i2-members-row-cancelled" : undefined}
+                  className={
+                    isCancelled
+                      ? "i2-members-row-cancelled"
+                      : isSelected
+                        ? "i2-members-row-selected"
+                        : undefined
+                  }
                 >
+                  {showBatchSelectColumn && (
+                    <td className="i2-members-check-cell">
+                      <input
+                        type="checkbox"
+                        aria-label={`选择物料 ${member.partNumber}`}
+                        disabled={isCancelled}
+                        checked={isSelected}
+                        onChange={() => toggleSelectMember(id)}
+                        onClick={event => event.stopPropagation()}
+                      />
+                    </td>
+                  )}
                   <td className="i2-members-rk">
                     <button
                       type="button"
@@ -551,7 +936,10 @@ export function InboundLogicalDocumentMembers({
                         onKeyDown={event => {
                           if (event.key === "Enter") {
                             event.preventDefault();
-                            commitPriceCell(member, rowIndex, true);
+                            commitPriceCellDirection(member, rowIndex, 1);
+                          } else if (event.key === "Tab") {
+                            event.preventDefault();
+                            commitPriceCellDirection(member, rowIndex, event.shiftKey ? -1 : 1);
                           } else if (event.key === "Escape") {
                             event.preventDefault();
                             event.stopPropagation();
@@ -573,12 +961,39 @@ export function InboundLogicalDocumentMembers({
                         {formatInboundPriceDisplay(member.plannedSalePrice)}
                       </span>
                     )}
+                    {modalMode && rowProfit && rowProfit.shippedQty > 0 ? (
+                      <div
+                        className="i2-members-sub-line is-realized"
+                        title={`业务订单已真实出货 ${rowProfit.shippedQty} 件，累计实收 ${formatYuanFromCents(rowProfit.shippedRevenueCents)}`}
+                      >
+                        实售 {rowProfit.shippedAvgPrice != null ? `¥${formatInboundPricePlain(rowProfit.shippedAvgPrice)}` : "—"}
+                      </div>
+                    ) : modalMode && rowProfit && !isCancelled && rowProfit.hasPlannedPrice && rowProfit.remainingQty > 0 ? (
+                      <div
+                        className="i2-members-sub-line"
+                        title={`剩余 ${rowProfit.remainingQty} 件 × 拟定价预计货值`}
+                      >
+                        余值 {formatYuanFromCents(rowProfit.remainingExpectedValueCents)}
+                      </div>
+                    ) : null}
                   </td>
                   {(() => {
                     const qtyText = `${formatMemberQty(member.qty)} / ${member.actualQty == null ? "—" : formatMemberQty(member.actualQty)}`;
                     return (
-                      <td className="inbound-numeric i2-members-qty-cell" title={qtyText}>
-                        {qtyText}
+                      <td
+                        className="inbound-numeric i2-members-qty-cell"
+                        title={
+                          rowProfit && (rowProfit.shippedQty > 0 || rowProfit.reservedQty > 0)
+                            ? `${qtyText}｜已真实出货 ${rowProfit.shippedQty} 件｜锁单待发 ${rowProfit.reservedQty} 件｜剩余未出 ${rowProfit.remainingQty} 件`
+                            : qtyText
+                        }
+                      >
+                        <div>{qtyText}</div>
+                        {modalMode && rowProfit && (rowProfit.shippedQty > 0 || rowProfit.reservedQty > 0) && (
+                          <div className="i2-members-sub-line">
+                            已出 {formatMemberQty(rowProfit.shippedQty)} · 余 {formatMemberQty(rowProfit.remainingQty)}
+                          </div>
+                        )}
                       </td>
                     );
                   })()}
