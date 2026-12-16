@@ -166,7 +166,7 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
 
     // 表头包含 明细号、拟定价（元）、备注（位于库房位置与状态之间）、操作
     const headers = Array.from(host.querySelectorAll("thead th")).map(th => th.textContent?.trim());
-    expect(headers).toContain("明细号");
+    expect(headers).toContain("序号");
     expect(headers).toContain("拟定价（元）");
     expect(headers).toContain("备注");
     expect(headers).toContain("操作");
@@ -180,10 +180,13 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
     expect(host.querySelectorAll("tbody tr")).toHaveLength(2);
     expect(host.textContent).toContain("已删 1 条");
 
-    // 方案 3A：明细号显示 #0029 且 title 包含完整 RK
+    // 方案 A：首列显示本单连续序号（1, 2...），悬停与点击复制底层完整子单号
     const rkBtn = host.querySelector<HTMLButtonElement>('button[aria-label="复制单号 RK202612140029"]');
-    expect(rkBtn?.textContent).toBe("#0029");
+    expect(rkBtn?.textContent).toBe("1");
     expect(rkBtn?.title).toContain("RK202612140029");
+    const rkBtn2 = host.querySelector<HTMLButtonElement>('button[aria-label="复制单号 RK202612140030"]');
+    expect(rkBtn2?.textContent).toBe("2");
+    expect(rkBtn2?.title).toContain("RK202612140030");
 
     // 方案 4A：长料号包含 title 完整原文与复制按钮
     const partSpan = host.querySelector<HTMLSpanElement>(".i2-members-part");

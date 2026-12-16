@@ -180,10 +180,18 @@ export function InboundLogicalDocumentMembers({
     (sum, member) => sum + (Number(member.actualQty ?? member.qty) || 0),
     0
   );
+  const memberSeqMap = React.useMemo(() => {
+    const map = new Map<number, number>();
+    allMembers.forEach((member, idx) => {
+      map.set(Number(member.id), idx + 1);
+    });
+    return map;
+  }, [allMembers]);
   const normalized = keyword.trim().toLowerCase();
   const visibleMembers = normalized
     ? members.filter(member =>
         [
+          String(memberSeqMap.get(Number(member.id)) ?? ""),
           member.slipNo,
           formatCompactRk(member.slipNo),
           member.partNumber,
@@ -202,6 +210,7 @@ export function InboundLogicalDocumentMembers({
     scope: String(scope),
     listReady: Boolean(enabled),
     refs: enabled ? members.map(member => `inbound:${member.id}`) : [],
+    retainUnreadWhileVisible: !modalMode,
   });
   const columnCount = 8 + (showSupplierColumn ? 1 : 0) + (showActionsColumn ? 1 : 0);
 
@@ -418,7 +427,7 @@ export function InboundLogicalDocumentMembers({
           </colgroup>
           <thead>
             <tr>
-              <th title="明细入库流水号（显示后4位，悬停查看或点击复制完整RK）">明细号</th>
+              <th className="i2-members-rk-head" title="本单物料序号（悬停查看或点击复制底层完整子单号）">序号</th>
               <th>料号 / 品牌</th>
               <th>DC</th>
               <th className="inbound-numeric" title="预计出货价格，直接输入后回车自动保存并跳下一行，不参与采购成本核算">拟定价（元）</th>
@@ -441,6 +450,7 @@ export function InboundLogicalDocumentMembers({
               visibleMembers.map((member, rowIndex) => {
                 const isCancelled = member.status === "cancelled";
                 const id = Number(member.id);
+                const seqNo = memberSeqMap.get(id) ?? rowIndex + 1;
                 const priceValue = priceDrafts[id] ?? formatInboundPricePlain(member.plannedSalePrice);
                 const priceCellState = priceFeedback[id] || { status: "idle" };
                 const noteValue = noteDrafts[id] ?? String(member.note ?? "");
@@ -463,18 +473,20 @@ export function InboundLogicalDocumentMembers({
                     <button
                       type="button"
                       className="i2-members-rk-btn"
-                      title={`${member.slipNo}（点击复制完整单号）`}
+                      title={`${member.slipNo}（点击复制完整子单号）`}
                       aria-label={`复制单号 ${member.slipNo}`}
                       onClick={event => {
                         event.stopPropagation();
                         void copyText(member.slipNo, "单号");
                       }}
                     >
-                      {formatCompactRk(member.slipNo)}
+                      {seqNo}
                     </button>
-                    <AdminNewInformationRowBadge
-                      isNew={notifications.getRow(`inbound:${member.id}`).isNew}
-                    />
+                    {!modalMode && (
+                      <AdminNewInformationRowBadge
+                        isNew={notifications.getRow(`inbound:${member.id}`).isNew}
+                      />
+                    )}
                   </td>
                   <td className="i2-members-part-cell">
                     <div className="i2-members-part-row">

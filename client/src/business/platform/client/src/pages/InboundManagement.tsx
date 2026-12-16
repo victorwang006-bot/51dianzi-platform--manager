@@ -627,6 +627,64 @@ export default function InboundManagement() {
     !listQuery.isFetching &&
     !listQuery.isPlaceholderData;
   const editorNotifications = useAdminNewInformationContextRows({ module: "inbound", scope: String(merchantId), listReady: Boolean(activeInboundIdentity && companyScope.ready && formOpen && editingRow), refs: activeInboundIdentity && companyScope.ready && formOpen && editingRow ? documentMemberIds(editingRow).map(id => `inbound:${id}`) : [] });
+  const listTableRef = useRef<HTMLTableElement | null>(null);
+  const [acknowledgedMemberRefs, setAcknowledgedMemberRefs] = useState<string[]>([]);
+  const [dismissedMemberIds, setDismissedMemberIds] = useState<Set<number>>(() => new Set());
+  useEffect(() => {
+    setAcknowledgedMemberRefs([]);
+    setDismissedMemberIds(new Set());
+  }, [merchantId, storageScope]);
+  const acknowledgeDocumentMembers = useCallback((row: InboundRow) => {
+    const ids = documentMemberIds(row);
+    if (ids.length === 0) return;
+    setDismissedMemberIds((prev) => {
+      let changed = false;
+      for (const id of ids) {
+        if (!prev.has(id)) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return prev;
+      const next = new Set(prev);
+      ids.forEach((id) => next.add(id));
+      return next;
+    });
+    setAcknowledgedMemberRefs((prev) => {
+      const next = new Set(prev);
+      let changed = false;
+      for (const id of ids) {
+        const ref = `inbound:${id}`;
+        if (!next.has(ref)) {
+          next.add(ref);
+          changed = true;
+        }
+      }
+      return changed ? Array.from(next) : prev;
+    });
+  }, []);
+  const openedDocNotifications = useAdminNewInformationContextRows({
+    module: "inbound",
+    scope: String(merchantId),
+    listReady: Boolean(
+      activeInboundIdentity &&
+        companyScope.ready &&
+        acknowledgedMemberRefs.length > 0,
+    ),
+    refs: acknowledgedMemberRefs,
+    retainUnreadWhileVisible: false,
+  });
+  useEffect(() => {
+    const hostNode = listTableRef.current;
+    if (!hostNode || acknowledgedMemberRefs.length === 0) return;
+    const bound = acknowledgedMemberRefs
+      .map((ref) => openedDocNotifications.getRow(ref)?.ref)
+      .filter((callback): callback is (node: HTMLElement | null) => void => typeof callback === "function");
+    bound.forEach((callback) => callback(hostNode));
+    return () => {
+      bound.forEach((callback) => callback(null));
+    };
+  }, [acknowledgedMemberRefs]);
   const newInformationRows = useAdminNewInformationContextRows({
     module: "inbound",
     refs: notificationListReady
@@ -635,11 +693,18 @@ export default function InboundManagement() {
     scope: String(merchantId),
     listReady: notificationListReady,
   });
+  const isRowNew = (row: InboundRow) => {
+    const ids = documentMemberIds(row);
+    if (ids.length > 0 && ids.every((id) => dismissedMemberIds.has(id))) {
+      return false;
+    }
+    return documentHasNew(row, newInformationRows.getRow);
+  };
   // Preserve the original filtered page membership/pagination; only stable-sort this page.
   const displayedPageRows = [...pageRows].sort(
     (a, b) =>
-      Number(documentHasNew(b, newInformationRows.getRow)) -
-      Number(documentHasNew(a, newInformationRows.getRow)),
+      Number(isRowNew(b)) -
+      Number(isRowNew(a)),
   );
 
   const createMutation = trpc.inbound.create.useMutation({
@@ -1235,20 +1300,24 @@ export default function InboundManagement() {
     return presentInboundDocument(result) as InboundRow;
   };
   const openDetail = async (row: InboundRow) => {
+    acknowledgeDocumentMembers(row);
     const ticket = ++editOpenGeneration.current;
     try {
       const document = await loadCompleteDocument(row);
+      acknowledgeDocumentMembers(document);
       if (ticket === editOpenGeneration.current) setDetailRow(document);
     } catch (error) { onAuthorizationError?.(error); toast.error(error instanceof Error ? error.message : "完整入库单读取失败"); }
   };
   const openEdit = async (row: InboundRow) => {
     if (!activeInboundIdentity)
       return toast.error("业务身份尚未核验，请稍后重试");
+    acknowledgeDocumentMembers(row);
     const ticket = ++editOpenGeneration.current;
     let photos: InboundPhoto[] = [];
     let documents: AuthorizedInboundDocument[] = [];
     try {
       row = await loadCompleteDocument(row);
+      acknowledgeDocumentMembers(row);
       [photos, documents] = await Promise.all([
         inboundUtils.photos.fetch({ id: row.id }),
         row.status === "cancelled"
@@ -2199,7 +2268,7 @@ export default function InboundManagement() {
             </div>
           ) : (
             <div className="max-h-[calc(100vh-220px)] overflow-auto">
-              <table className="crm-table inbound-list-table min-w-[980px] table-fixed">
+              <table ref={listTableRef} className="crm-table inbound-list-table min-w-[980px] table-fixed">
                 <colgroup>
                   {batchMode && <col className="w-[4%]" />}
                   <col className={batchMode ? "w-[14%]" : "w-[15%]"} />
@@ -2295,7 +2364,7 @@ export default function InboundManagement() {
                         </button>
                         <AdminNewInformationRowBadge
                           isNew={
-                            documentHasNew(row, newInformationRows.getRow)
+                            isRowNew(row)
                           }
                         />
                         <div className="mt-0.5 text-[11px] text-muted-foreground">
@@ -2320,6 +2389,7 @@ export default function InboundManagement() {
                                   title={documentPartPreviewTitle(row)}
                                   onClick={(event) => {
                                     event.stopPropagation();
+                                    acknowledgeDocumentMembers(row);
                                     setMembersModalDocId(row.id);
                                   }}
                                 >
@@ -3512,6 +3582,15 @@ export default function InboundManagement() {
             detailPhotos={detailPhotos}
             detailPhotosLoading={detailPhotosLoading}
             onClose={() => setDetailRow(null)}
+            onOpenMembers={
+              documentMembers(detailRow).length > 1
+                ? (row) => {
+                    acknowledgeDocumentMembers(row);
+                    setDetailRow(null);
+                    setMembersModalDocId(row.id);
+                  }
+                : undefined
+            }
             onOpenPayment={(row) => {
               setDetailRow(null);
               openPayment(row);
@@ -3547,6 +3626,7 @@ function InboundOrderDetailModal({
   onOpenPayment,
   onOpenReceive,
   onRequestCancel,
+  onOpenMembers,
 }: {
   detailRow: InboundRow;
   merchantId: number;
@@ -3562,12 +3642,25 @@ function InboundOrderDetailModal({
   onOpenPayment?: (row: InboundRow) => void;
   onOpenReceive?: (row: InboundRow) => void;
   onRequestCancel?: (row: InboundRow) => void;
+  onOpenMembers?: (row: InboundRow) => void;
 }) {
   const statusStyle =
     statusMeta[detailRow.status] ?? {
       label: detailRow.status,
       className: "bg-[#F4F5F7] text-[#5F6B7A]",
     };
+  const members = documentMembers(detailRow);
+  const activeMembers = documentActiveMembers(detailRow);
+  const isMultiDocument = members.length > 1;
+  const totalPlannedQty = isMultiDocument
+    ? activeMembers.reduce((sum, item) => sum + (Number(item.qty) || 0), 0)
+    : detailRow.qty;
+  const totalActualQty = isMultiDocument
+    ? activeMembers.reduce(
+        (sum, item) => sum + (Number(item.actualQty ?? (item.status === "received" ? item.qty : 0)) || 0),
+        0,
+      )
+    : detailRow.actualQty;
   return (
     <Modal onClose={onClose} width="650px" label="入库单详情">
       <div className="flex justify-between">
@@ -3586,25 +3679,31 @@ function InboundOrderDetailModal({
             <td className="label-cell">预计到货</td>
             <td>{fmtDate(detailRow.inboundDate)}</td>
           </tr>
-          <tr>
-            <td className="label-cell">料号/型号</td>
-            <td>{detailRow.partNumber}</td>
-            <td className="label-cell">品牌</td>
-            <td>{detailRow.brand || "-"}</td>
-          </tr>
+          {!isMultiDocument && (
+            <tr>
+              <td className="label-cell">料号/型号</td>
+              <td>{detailRow.partNumber}</td>
+              <td className="label-cell">品牌</td>
+              <td>{detailRow.brand || "-"}</td>
+            </tr>
+          )}
           <tr>
             <td className="label-cell">计划数量</td>
-            <td className="inbound-numeric">{fmtQty(detailRow.qty)}</td>
+            <td className="inbound-numeric">{fmtQty(totalPlannedQty)}</td>
             <td className="label-cell">入库数量</td>
             <td className="inbound-numeric">
-              {detailRow.actualQty ? fmtQty(detailRow.actualQty) : "-"}
+              {totalActualQty ? fmtQty(totalActualQty) : "-"}
             </td>
           </tr>
           <tr>
             <td className="label-cell">入库日期</td>
-            <td>{fmtDate(detailRow.actualInboundDate) || "-"}</td>
-            <td className="label-cell">年份/DC</td>
-            <td>{detailRow.prodYear || "-"}</td>
+            <td colSpan={isMultiDocument ? 3 : 1}>{fmtDate(detailRow.actualInboundDate) || "-"}</td>
+            {!isMultiDocument && (
+              <>
+                <td className="label-cell">年份/DC</td>
+                <td>{detailRow.prodYear || "-"}</td>
+              </>
+            )}
           </tr>
           <InboundPricingRows row={detailRow} />
           <InboundPaymentRows row={detailRow} />
@@ -3626,13 +3725,15 @@ function InboundOrderDetailModal({
             <td className="label-cell">供应商联系人</td>
             <td>{detailRow.supplierContact || "-"}</td>
           </tr>
-          <tr>
-            <td className="label-cell">封装</td>
-            <td>{detailRow.packageType || "-"}</td>
-            <td className="label-cell">批次/Lot</td>
-            <td>{detailRow.lotNumber || "-"}</td>
-          </tr>
-          {documentMembers(detailRow).length <= 1 && (
+          {!isMultiDocument && (
+            <tr>
+              <td className="label-cell">封装</td>
+              <td>{detailRow.packageType || "-"}</td>
+              <td className="label-cell">批次/Lot</td>
+              <td>{detailRow.lotNumber || "-"}</td>
+            </tr>
+          )}
+          {!isMultiDocument && (
             <tr>
               <td className="label-cell">拟定价</td>
               <td colSpan={3}>{formatInboundPriceDisplay((detailRow as any).plannedSalePrice)}</td>
@@ -3650,41 +3751,28 @@ function InboundOrderDetailModal({
           )}
         </tbody>
       </table>
-      {detailRow.documentKey && (
-        <>
-          <p className="mt-3">
-            {detailRow.documentItemCount} 种物料 · 合计{" "}
-            {detailRow.documentTotalQty} 件 · 采购总成本{" "}
-            {detailRow.documentCostTotal == null
-              ? "—"
-              : "¥" + __i2_fmt(detailRow.documentCostTotal)}
-          </p>
-          <InboundLogicalDocumentMembers
-            document={detailRow}
-            scope={merchantId}
-            storageScope={`${storageScope}:${authorizationVersion}`}
-            enabled={enabled}
-            isCurrentScope={() => businessStorageScope() === storageScope}
-            utils={inboundUtils}
-            onAuthorizationError={onAuthorizationError}
-          />
-        </>
+      {isMultiDocument && (
+        <div className="i2-detail-members-summary">
+          <span>
+            共 <strong>{detailRow.documentItemCount ?? activeMembers.length}</strong> 种物料 · 合计{" "}
+            <strong>{fmtQty(detailRow.documentTotalQty ?? totalPlannedQty)}</strong> 件 · 采购总成本{" "}
+            <strong>
+              {detailRow.documentCostTotal == null
+                ? "—"
+                : "¥" + __i2_fmt(detailRow.documentCostTotal)}
+            </strong>
+          </span>
+          {onOpenMembers && (
+            <button
+              type="button"
+              className="crm-link text-[12px] font-medium shrink-0"
+              onClick={() => onOpenMembers(detailRow)}
+            >
+              查看物料明细 →
+            </button>
+          )}
+        </div>
       )}
-      {documentMembers(detailRow)
-        .slice(1)
-        .map((member) => (
-          <InboundLogicalDocumentMembers
-            key={member.id}
-            document={member}
-            scope={merchantId}
-            storageScope={`${storageScope}:${authorizationVersion}`}
-            enabled={enabled}
-            isCurrentScope={() => businessStorageScope() === storageScope}
-            utils={inboundUtils}
-            onAuthorizationError={onAuthorizationError}
-            attachments
-          />
-        ))}
       <InboundDocumentDetails
         key={`${storageScope}:${detailRow.id}`}
         id={detailRow.id}

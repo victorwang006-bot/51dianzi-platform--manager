@@ -501,17 +501,51 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
       { id: 2 },
       { staleTime: 0 }
     );
-    expect(
-      host.querySelector('[aria-label="入库单详情"]')?.textContent
-    ).toContain("PN-2");
-    expect(runtime.reads.documents).toHaveBeenCalledWith(
-      { id: 2 },
-      { staleTime: 0 }
-    );
+    const detailDialog = host.querySelector('[aria-label="入库单详情"]')!;
+    expect(detailDialog.textContent).toContain("共 2 种物料");
+    expect(detailDialog.querySelector(".i2-members-table")).toBeNull();
+    expect(detailDialog.textContent).toContain("查看物料明细");
     expect(runtime.reads.documents).toHaveBeenCalledWith(
       { id: 1 },
       { staleTime: 0 }
     );
+    // 从详情弹窗点击「查看物料明细 →」可直接切换至大弹窗
+    const jumpBtn = Array.from(detailDialog.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes("查看物料明细")
+    )!;
+    await act(async () => jumpBtn.click());
+    expect(host.querySelector('[aria-label="入库单详情"]')).toBeNull();
+    expect(host.querySelector('[role="dialog"][aria-label="物料明细"]')?.textContent).toContain("PN-2");
+  });
+
+  it("点击入库单号或查看物料后立即整单消红并批量确认全部子物料已读", async () => {
+    runtime.newIds.add("inbound:1");
+    runtime.newIds.add("inbound:2");
+    await render();
+    const mainRow = host.querySelector(".inbound-list-table tbody > tr")!;
+    expect(mainRow.textContent).toContain("新");
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[aria-label="查看物料 RK-1"]')!.click();
+    });
+    expect(host.querySelector(".inbound-list-table tbody > tr")?.textContent).not.toContain("新");
+    expect(runtime.refs.has("inbound:1")).toBe(true);
+    expect(runtime.refs.has("inbound:2")).toBe(true);
+  });
+
+  it("点击入库单号同样立即整单消红并批量确认全部子物料已读", async () => {
+    runtime.newIds.add("inbound:2");
+    await render();
+    const mainRow = host.querySelector(".inbound-list-table tbody > tr")!;
+    expect(mainRow.textContent).toContain("新");
+    await act(async () => {
+      const slipBtn = Array.from(mainRow.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("RK-1")
+      )!;
+      slipBtn.click();
+    });
+    expect(host.querySelector(".inbound-list-table tbody > tr")?.textContent).not.toContain("新");
+    expect(runtime.refs.has("inbound:1")).toBe(true);
+    expect(runtime.refs.has("inbound:2")).toBe(true);
   });
   it("编辑完整全部物料，不能增删；公共资料与两行保存只有一次updateDocument", async () => {
     await edit();

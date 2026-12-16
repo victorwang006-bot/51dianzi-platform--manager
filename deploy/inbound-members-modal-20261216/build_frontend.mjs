@@ -375,10 +375,13 @@ async function main() {
   assert(listBuild.code.includes('noteOnly'), 'Missing lightweight noteOnly save call in compiled list');
   assert(listBuild.code.includes('plannedSalePriceOnly'), 'Missing quick plannedSalePrice save in compiled list');
   assert(listBuild.code.includes('allowSinglePackageMember'), 'Missing single package member delete in compiled list');
-  assert(listBuild.code.includes('明细号'), 'Missing compact RK header in compiled list');
+  assert(listBuild.code.includes('序号'), 'Missing sequence column header in compiled list');
+  assert(listBuild.code.includes('i2-detail-members-summary'), 'Missing streamlined detail summary strip in compiled list');
+  assert(listBuild.code.includes('retainUnreadWhileVisible'), 'Missing whole-document acknowledge in compiled list');
   assert(listBuild.code.includes('min(1240px, 94vw)'), 'Missing large modal width prop in compiled list');
   assert(listBuild.css.includes('max-height: 85vh'), 'Missing large modal max-height CSS in compiled list');
-  assert(listBuild.css.includes('width: 230px'), 'Missing compact 230px part/brand column CSS in compiled list');
+  assert(listBuild.css.includes('width: 48px'), 'Missing compact 48px sequence column CSS in compiled list');
+  assert(listBuild.css.includes('min-width: 880px'), 'Missing no-horizontal-scroll table min-width CSS in compiled list');
   assert(listBuild.css.includes('flex: 0 1 auto'), 'Missing flush copy button alignment CSS in compiled list');
   assert(listBuild.css.includes('table-layout: fixed'), 'Missing fixed table layout CSS in compiled list');
   assert(editorBuild.code.includes('plannedSalePrice'), 'Missing plannedSalePrice in compiled editor');
