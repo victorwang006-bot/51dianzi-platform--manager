@@ -203,10 +203,14 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
     expect(host.querySelector(`button[aria-label="复制料号 ${longPart}"]`)).not.toBeNull();
 
     // 打包主行删除禁用，非主行删除可用
+    // 多物料打包单主行（第 1 行）同样允许删除（后端自动无损迁移主单与打包总价），非主行亦可用
     const primaryDel = host.querySelector<HTMLButtonElement>('button[aria-label="删除物料 RK202612140029"]');
     const secondaryDel = host.querySelector<HTMLButtonElement>('button[aria-label="删除物料 RK202612140030"]');
-    expect(primaryDel?.disabled).toBe(true);
+    expect(primaryDel?.disabled).toBe(false);
+    expect(primaryDel?.title).toContain("迁移至下一条有效物料");
     expect(secondaryDel?.disabled).toBe(false);
+    await act(async () => primaryDel!.click());
+    expect(onDeleteMember).toHaveBeenCalledWith(doc.items[0], doc);
     await act(async () => secondaryDel!.click());
     expect(onDeleteMember).toHaveBeenCalledWith(doc.items[1], doc);
 

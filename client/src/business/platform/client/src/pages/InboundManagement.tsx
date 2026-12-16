@@ -10,7 +10,7 @@ import {
 } from "../lib/inboundOrderEditorModel";
 import { documentActiveMembers, documentMembers, documentMemberIds, documentHasNew, documentHasSales, documentStatusLabel, documentPartPreviewTitle, presentInboundDocument } from "../lib/inboundLogicalDocument";
 import { buildSupplierCorrection, hasSinglePaymentSupplier, paymentSupplierNames, supplierCategoryOptions, supplierPaymentAcknowledgementRequired, type SupplierCorrectionPayload } from "../lib/inboundSupplierCorrection";
-import { InboundLogicalDocumentMembers, InboundReceiveMembers, type ReceiveMemberDraft } from "../components/inbound/InboundLogicalDocumentMembers";
+import { InboundLogicalDocumentMembers, InboundReceiveMembers, isPackagePrimaryMember, type ReceiveMemberDraft } from "../components/inbound/InboundLogicalDocumentMembers";
 import { inboundPackageFormValues } from "../lib/inboundPackagePricing";
 import { InboundOrderEditor } from "../components/inbound/InboundOrderEditor";
 import {
@@ -582,7 +582,14 @@ export default function InboundManagement() {
   }, [initialPaidPreview, payablePreview]);
   const list = useMemo(() => (rows as any[]).map(presentInboundDocument) as InboundRow[], [rows]);
   const membersModalDoc = useMemo(
-    () => (membersModalDocId != null ? list.find((item) => item.id === membersModalDocId) ?? null : null),
+    () =>
+      membersModalDocId != null
+        ? list.find(
+            (item) =>
+              item.id === membersModalDocId ||
+              documentMemberIds(item).includes(membersModalDocId),
+          ) ?? null
+        : null,
     [list, membersModalDocId],
   );
   const filteredPaidSummary = useMemo(() => {
@@ -1001,16 +1008,26 @@ export default function InboundManagement() {
     setMemberDeleteSaving(true);
     setMemberDeleteError("");
     try {
-      await memberCancelMutation.mutateAsync({
+      const cancelRes = await memberCancelMutation.mutateAsync({
         id: member.id,
         reason: reason.trim(),
         ...(member.packagePoolId != null ? { allowSinglePackageMember: true } : {}),
       });
+      const migrationInfo = cancelRes as {
+        promotedPrimaryInboundOrderId?: number;
+        promotedPrimarySlipNo?: string;
+      } | undefined;
+      if (migrationInfo?.promotedPrimaryInboundOrderId) {
+        const nextPrimaryId = Number(migrationInfo.promotedPrimaryInboundOrderId);
+        setMembersModalDocId((prev) => (prev === member.id ? nextPrimaryId : prev));
+      }
       toast.success(
-        member.status === "received"
-          ? `已删除 ${member.partNumber} 并扣回库存`
-          : `已删除在途物料 ${member.partNumber}`,
-        { position: "bottom-right", duration: 2200 },
+        migrationInfo?.promotedPrimarySlipNo
+          ? `已删除 ${member.partNumber}${member.status === "received" ? " 并扣回库存" : ""}，整单打包总价与主单已自动迁移至 ${migrationInfo.promotedPrimarySlipNo}`
+          : member.status === "received"
+            ? `已删除 ${member.partNumber} 并扣回库存`
+            : `已删除在途物料 ${member.partNumber}`,
+        { position: "bottom-right", duration: 2800 },
       );
       setMemberDeleteState(null);
       await refreshAfterMemberAction();
@@ -3206,6 +3223,11 @@ export default function InboundManagement() {
               {memberDeleteState.member.status === "received"
                 ? "该物料已入库，删除将自动扣回对应库存批次；若已有出库、预留或未退回的单独付款，系统会拦截并提示。"
                 : "将删除该条在途物料明细，不影响本单其余物料。"}
+              {isPackagePrimaryMember(memberDeleteState.member) && (
+                <div className="mt-1.5 font-medium text-[#7c2d12]">
+                  该条为整单打包主行，删除后系统将自动把打包总价、采购费用、付款记录与单据附件无损迁移至下一条有效物料，整单其他信息保持不变。
+                </div>
+              )}
             </div>
             <div className="mt-3">
               <Field label="删除原因" required>

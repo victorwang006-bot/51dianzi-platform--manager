@@ -60,7 +60,7 @@ async function copyText(text: string, label: string) {
   }
 }
 
-function isPackagePrimaryMember(member: any): boolean {
+export function isPackagePrimaryMember(member: any): boolean {
   if (member?.packagePoolId == null) return false;
   if (typeof member.isPackagePrimaryRow === "boolean") return member.isPackagePrimaryRow;
   if (member.packagePrimaryInboundOrderId != null) {
@@ -460,9 +460,7 @@ export function InboundLogicalDocumentMembers({
                   ? "该明细已删除"
                   : activeMembers.length <= 1
                     ? "整单仅剩最后 1 条物料，请在外层操作菜单中使用「作废」"
-                    : isPrimaryPoolRow
-                      ? "该条为整单打包主单号，承载整单打包总价，请在外层使用「作废」"
-                      : "";
+                    : "";
                 return (
                 <tr
                   key={member.id}
@@ -687,7 +685,12 @@ export function InboundLogicalDocumentMembers({
                             type="button"
                             className="i2-member-action-btn i2-member-action-danger"
                             disabled={Boolean(deleteBlockedReason)}
-                            title={deleteBlockedReason || "删除本条物料并冲销库存"}
+                            title={
+                              deleteBlockedReason ||
+                              (isPrimaryPoolRow
+                                ? "删除本条物料并自动将打包总价与主单归属迁移至下一条有效物料"
+                                : "删除本条物料并冲销库存")
+                            }
                             aria-label={`删除物料 ${member.slipNo}`}
                             onClick={event => {
                               event.stopPropagation();
