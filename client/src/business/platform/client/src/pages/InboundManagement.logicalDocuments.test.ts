@@ -446,15 +446,23 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
     expect(rows[1].textContent).toContain("PN-7");
     expect(rows[1].textContent).toContain("已付全款");
     expect(rows[1].textContent).not.toContain("应付 ¥");
-    const link = rows[0].querySelector<HTMLButtonElement>('[aria-label="展开物料 RK-1"]')!;
+    const link = rows[0].querySelector<HTMLButtonElement>('[aria-label="查看物料 RK-1"]')!;
     await act(async () => link.click());
-    expect(link.textContent).toBe("收起物料 (6)");
-    expect(host.textContent).toContain("供应商：合成供应商");
-    const memberHeaders = Array.from(host.querySelectorAll(".i2-members-table th")).map(th => th.textContent);
+    expect(link.textContent).toBe("查看物料 (6)");
+    expect(host.querySelector(".i2-expand-row")).toBeNull();
+    const membersDialog = host.querySelector('[role="dialog"][aria-label="物料明细"]')!;
+    expect(membersDialog).toBeTruthy();
+    expect(membersDialog.textContent).toContain("供应商：合成供应商");
+    const memberHeaders = Array.from(membersDialog.querySelectorAll(".i2-members-table th")).map(th => th.textContent);
     expect(memberHeaders).not.toContain("供应商");
+    expect(memberHeaders).toContain("备注");
     await fill("筛选本单物料", "PN-6");
-    expect(host.querySelectorAll(".i2-members-table tbody tr")).toHaveLength(1);
-    expect(host.querySelector(".i2-members-table tbody")?.textContent).toContain("PN-6");
+    expect(membersDialog.querySelectorAll(".i2-members-table tbody tr")).toHaveLength(1);
+    expect(membersDialog.querySelector(".i2-members-table tbody")?.textContent).toContain("PN-6");
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(host.querySelector('[role="dialog"][aria-label="物料明细"]')).toBeNull();
   });
   it("整单金额未返回时列表与详情保持未知，不把已付金额补为零", async () => {
     const document = runtime.documents[0];
@@ -480,9 +488,10 @@ describe("逻辑入库单实际render（纯合成API，无生产写入）", () =
     expect(runtime.refs.has("inbound:1")).toBe(true);
     expect(runtime.refs.has("inbound:2")).toBe(false);
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('[aria-label="展开物料 RK-1"]')!.click();
+      host.querySelector<HTMLButtonElement>('[aria-label="查看物料 RK-1"]')!.click();
     });
-    expect(host.textContent).toContain("PN-2");
+    const membersDialog = host.querySelector('[role="dialog"][aria-label="物料明细"]')!;
+    expect(membersDialog.textContent).toContain("PN-2");
     expect(runtime.refs.has("inbound:2")).toBe(true);
   });
   it("旧RK号链接通过getDocument任一member打开完整包并读取精确附件", async () => {

@@ -321,7 +321,7 @@ export default function InboundManagement() {
     location: "",
   });
   const [receiveMembers, setReceiveMembers] = useState<ReceiveMemberDraft[]>([]);
-  const [expandedDocuments, setExpandedDocuments] = useState<Set<number>>(new Set());
+  const [membersModalDocId, setMembersModalDocId] = useState<number | null>(null);
   const [documentPaymentData, setDocumentPaymentData] = useState<any>(null);
   const [documentPaymentLoading, setDocumentPaymentLoading] = useState(false);
   const [documentPaymentError, setDocumentPaymentError] = useState("");
@@ -581,6 +581,10 @@ export default function InboundManagement() {
     );
   }, [initialPaidPreview, payablePreview]);
   const list = useMemo(() => (rows as any[]).map(presentInboundDocument) as InboundRow[], [rows]);
+  const membersModalDoc = useMemo(
+    () => (membersModalDocId != null ? list.find((item) => item.id === membersModalDocId) ?? null : null),
+    [list, membersModalDocId],
+  );
   const filteredPaidSummary = useMemo(() => {
     let totalCents = BigInt(0);
     let inTransitCents = BigInt(0);
@@ -712,10 +716,6 @@ export default function InboundManagement() {
           plannedSalePrice: value,
           plannedSalePriceOnly: true,
         });
-        toast.success(value == null ? "已清空拟定价" : "拟定价已保存", {
-          position: "bottom-right",
-          duration: 1500,
-        });
         await refreshAfterMemberAction();
       } catch (error: any) {
         toast.error(error?.message || "保存拟定价失败");
@@ -724,6 +724,34 @@ export default function InboundManagement() {
     },
     [memberUpdateDetailsMutation, refreshAfterMemberAction],
   );
+
+  const handleSaveMemberNote = useCallback(
+    async (member: any, note: string) => {
+      try {
+        await memberUpdateDetailsMutation.mutateAsync({
+          id: member.id,
+          note,
+          noteOnly: true,
+        });
+        await refreshAfterMemberAction();
+      } catch (error: any) {
+        toast.error(error?.message || "保存备注失败");
+        throw error;
+      }
+    },
+    [memberUpdateDetailsMutation, refreshAfterMemberAction],
+  );
+
+  useEffect(() => {
+    if (!membersModalDoc) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (memberEditState || memberDeleteState) return;
+      setMembersModalDocId(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [membersModalDoc, memberEditState, memberDeleteState]);
 
   const handleOpenEditMember = useCallback((member: any, parentDoc: any) => {
     setMemberEditError("");
@@ -2281,26 +2309,21 @@ export default function InboundManagement() {
                           const activeMembers = documentActiveMembers(row);
                           const isMulti = members.length > 1;
                           const itemCount = activeMembers.length;
-                          const expanded = expandedDocuments.has(row.id);
                           if (isMulti) {
                             return (
                               <div className="i2-multi-action-cell">
                                 <button
                                   type="button"
                                   className="i2-multi-link"
-                                  aria-label={`展开物料 ${row.slipNo}`}
-                                  aria-expanded={expanded}
+                                  aria-label={`查看物料 ${row.slipNo}`}
+                                  aria-haspopup="dialog"
                                   title={documentPartPreviewTitle(row)}
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    setExpandedDocuments((previous) => {
-                                      const next = new Set(previous);
-                                      next.has(row.id) ? next.delete(row.id) : next.add(row.id);
-                                      return next;
-                                    });
+                                    setMembersModalDocId(row.id);
                                   }}
                                 >
-                                  {expanded ? `收起物料 (${itemCount})` : `查看物料 (${itemCount})`}
+                                  查看物料 ({itemCount})
                                 </button>
                                 {Boolean(row.priceMissing) && (
                                   <div className="mt-0.5 text-[11px] text-amber-700">
@@ -2482,20 +2505,6 @@ export default function InboundManagement() {
                         </button>
                       </td>
                     </tr>
-                    {expandedDocuments.has(row.id) && (
-                      <tr className="i2-expand-row">
-                        <td className="i2-expand-cell" colSpan={batchMode ? 10 : 9}>
-                          <InboundLogicalDocumentMembers
-                            document={row}
-                            scope={merchantId}
-                            enabled={notificationListReady}
-                            onSavePlannedSalePrice={handleSaveMemberPlannedSalePrice}
-                            onEditMember={handleOpenEditMember}
-                            onDeleteMember={handleOpenDeleteMember}
-                          />
-                        </td>
-                      </tr>
-                    )}
                     </React.Fragment>
                   ))}
                 </tbody>
@@ -2893,6 +2902,56 @@ export default function InboundManagement() {
           </Modal>
         )}
 
+        {membersModalDoc && (
+          <Modal
+            onClose={() => setMembersModalDocId(null)}
+            width="min(1240px, 94vw)"
+            label="物料明细"
+            className="i2-members-modal"
+          >
+            <div className="i2-members-modal-header">
+              <div className="i2-members-modal-title-group">
+                <h3 className="i2-members-modal-title">
+                  物料明细 · {membersModalDoc.slipNo}
+                </h3>
+                <span className="i2-members-modal-status">
+                  <span
+                    className={`mr-1 text-[10px] ${inboundStatusDotClass[membersModalDoc.status] || "text-slate-400"}`}
+                    aria-hidden="true"
+                  >
+                    ●
+                  </span>
+                  {documentStatusLabel(membersModalDoc)}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="crm-btn i2-members-modal-close"
+                aria-label="关闭物料明细弹窗"
+                onClick={() => setMembersModalDocId(null)}
+              >
+                关闭
+              </button>
+            </div>
+            <InboundLogicalDocumentMembers
+              document={membersModalDoc}
+              scope={merchantId}
+              enabled={notificationListReady}
+              modalMode
+              inboundDateText={fmtDate(membersModalDoc.actualInboundDate || membersModalDoc.inboundDate)}
+              costTotalText={
+                membersModalDoc.documentCostTotal == null
+                  ? "—"
+                  : "¥" + __i2_fmt(membersModalDoc.documentCostTotal)
+              }
+              onSavePlannedSalePrice={handleSaveMemberPlannedSalePrice}
+              onSaveNote={handleSaveMemberNote}
+              onEditMember={handleOpenEditMember}
+              onDeleteMember={handleOpenDeleteMember}
+            />
+          </Modal>
+        )}
+
         {memberEditState && (
           <Modal
             onClose={() => {
@@ -2900,6 +2959,7 @@ export default function InboundManagement() {
             }}
             width="560px"
             label="编辑物料明细"
+            overlayClassName="z-[60]"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -3066,6 +3126,7 @@ export default function InboundManagement() {
             }}
             width="480px"
             label="删除物料明细"
+            overlayClassName="z-[60]"
           >
             <h3 className="text-[18px] font-semibold">确认删除该物料？</h3>
             <p className="mt-1 text-[12px] text-[#64748b] break-all">
@@ -3836,16 +3897,18 @@ function Modal({
   width,
   label,
   className = "",
+  overlayClassName = "z-50",
 }: {
   children: React.ReactNode;
   onClose: () => void;
   width: string;
   label?: string;
   className?: string;
+  overlayClassName?: string;
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+      className={`fixed inset-0 ${overlayClassName} bg-black/45 flex items-center justify-center p-4`}
       onClick={onClose}
     >
       <div

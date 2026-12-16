@@ -21,6 +21,11 @@ const memberStatusDotClass: Record<string, string> = {
   cancelled: "text-[#94A3B8]",
 };
 
+type InlineCellFeedback = {
+  status: "idle" | "saving" | "saved" | "error";
+  message?: string;
+};
+
 function formatMemberQty(value: unknown): string {
   const num = Number(value);
   return Number.isFinite(num) ? num.toLocaleString("zh-CN") : "—";
@@ -74,8 +79,12 @@ export function InboundLogicalDocumentMembers({
   onAuthorizationError,
   attachments = false,
   onSavePlannedSalePrice,
+  onSaveNote,
   onEditMember,
   onDeleteMember,
+  modalMode = false,
+  inboundDateText,
+  costTotalText,
 }: any) {
   const allMembers: any[] = documentMembers(document);
   const activeMembers: any[] = documentActiveMembers(document);
@@ -86,9 +95,84 @@ export function InboundLogicalDocumentMembers({
   const [showCancelled, setShowCancelled] = React.useState(false);
   const members: any[] = documentIsCancelled || showCancelled ? allMembers : activeMembers;
   const [keyword, setKeyword] = React.useState("");
-  const [editingPriceId, setEditingPriceId] = React.useState<number | null>(null);
-  const [priceDraft, setPriceDraft] = React.useState("");
-  const [savingPriceId, setSavingPriceId] = React.useState<number | null>(null);
+  const [priceDrafts, setPriceDrafts] = React.useState<Record<number, string>>({});
+  const [priceFeedback, setPriceFeedback] = React.useState<Record<number, InlineCellFeedback>>({});
+  const [noteDrafts, setNoteDrafts] = React.useState<Record<number, string>>({});
+  const [noteFeedback, setNoteFeedback] = React.useState<Record<number, InlineCellFeedback>>({});
+
+  const priceInputRefs = React.useRef<Record<number, HTMLInputElement | null>>({});
+  const noteInputRefs = React.useRef<Record<number, HTMLInputElement | null>>({});
+  const priceSkipBlurRef = React.useRef<Record<number, boolean>>({});
+  const noteSkipBlurRef = React.useRef<Record<number, boolean>>({});
+  const priceInFlightRef = React.useRef<Record<number, string>>({});
+  const noteInFlightRef = React.useRef<Record<number, string>>({});
+  const priceSeqRef = React.useRef<Record<number, number>>({});
+  const noteSeqRef = React.useRef<Record<number, number>>({});
+  const priceTimersRef = React.useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  const noteTimersRef = React.useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  const lastServerPriceRef = React.useRef<Record<number, string>>({});
+  const lastServerNoteRef = React.useRef<Record<number, string>>({});
+
+  React.useEffect(() => {
+    return () => {
+      for (const timer of Object.values(priceTimersRef.current)) clearTimeout(timer);
+      for (const timer of Object.values(noteTimersRef.current)) clearTimeout(timer);
+    };
+  }, []);
+
+  // Sync server updates (e.g. from Edit Modal or refetch) back into idle inline cells.
+  React.useEffect(() => {
+    const priceToClear: number[] = [];
+    const noteToClear: number[] = [];
+    for (const member of allMembers) {
+      const id = Number(member.id);
+      const serverPrice = formatInboundPricePlain(member.plannedSalePrice);
+      const serverNote = String(member.note ?? "");
+      if (
+        id in lastServerPriceRef.current &&
+        lastServerPriceRef.current[id] !== serverPrice &&
+        priceInputRefs.current[id] !== window.document.activeElement
+      ) {
+        priceToClear.push(id);
+      }
+      if (
+        id in lastServerNoteRef.current &&
+        lastServerNoteRef.current[id] !== serverNote &&
+        noteInputRefs.current[id] !== window.document.activeElement
+      ) {
+        noteToClear.push(id);
+      }
+      lastServerPriceRef.current[id] = serverPrice;
+      lastServerNoteRef.current[id] = serverNote;
+    }
+    if (priceToClear.length > 0) {
+      setPriceDrafts(prev => {
+        let changed = false;
+        const next = { ...prev };
+        for (const id of priceToClear) {
+          if (id in next) {
+            delete next[id];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
+    if (noteToClear.length > 0) {
+      setNoteDrafts(prev => {
+        let changed = false;
+        const next = { ...prev };
+        for (const id of noteToClear) {
+          if (id in next) {
+            delete next[id];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
+  }, [allMembers]);
+
   const suppliers = documentSuppliers(document).filter(Boolean);
   const showSupplierColumn = suppliers.length > 1;
   const showActionsColumn = Boolean(onEditMember || onDeleteMember);
@@ -106,6 +190,7 @@ export function InboundLogicalDocumentMembers({
           member.brand,
           member.prodYear,
           member.location,
+          member.note,
           member.supplierName,
         ]
           .map(value => String(value || "").toLowerCase())
@@ -118,51 +203,169 @@ export function InboundLogicalDocumentMembers({
     listReady: Boolean(enabled),
     refs: enabled ? members.map(member => `inbound:${member.id}`) : [],
   });
-  const columnCount = 7 + (showSupplierColumn ? 1 : 0) + (showActionsColumn ? 1 : 0);
+  const columnCount = 8 + (showSupplierColumn ? 1 : 0) + (showActionsColumn ? 1 : 0);
 
-  const startPriceEdit = (member: any) => {
-    if (!onSavePlannedSalePrice || member.status === "cancelled" || savingPriceId != null) return;
-    setEditingPriceId(member.id);
-    setPriceDraft(formatInboundPricePlain(member.plannedSalePrice));
+  const flashCellSaved = (
+    id: number,
+    setFeedback: React.Dispatch<React.SetStateAction<Record<number, InlineCellFeedback>>>,
+    timersRef: React.MutableRefObject<Record<number, ReturnType<typeof setTimeout>>>,
+  ) => {
+    if (timersRef.current[id]) clearTimeout(timersRef.current[id]);
+    setFeedback(prev => ({ ...prev, [id]: { status: "saved" } }));
+    timersRef.current[id] = setTimeout(() => {
+      delete timersRef.current[id];
+      setFeedback(prev => (prev[id]?.status === "saved" ? { ...prev, [id]: { status: "idle" } } : prev));
+    }, 1200);
   };
 
-  const cancelPriceEdit = () => {
-    setEditingPriceId(null);
-    setPriceDraft("");
-  };
-
-  const commitPriceEdit = async (member: any) => {
-    if (!onSavePlannedSalePrice || editingPriceId !== member.id || savingPriceId === member.id) return;
-    const parsed = parsePlannedSalePriceInput(priceDraft);
-    if (!parsed.ok) {
-      toast.error(parsed.message, { position: "bottom-right", duration: 2200 });
-      return;
-    }
+  const savePriceValue = async (member: any, numericValue: number | null, nextPlain: string) => {
+    if (!onSavePlannedSalePrice || member.status === "cancelled") return;
+    const id = Number(member.id);
     const prevPlain = formatInboundPricePlain(member.plannedSalePrice);
-    const nextPlain = formatInboundPricePlain(parsed.value);
-    if (prevPlain === nextPlain) {
-      cancelPriceEdit();
+    if (prevPlain === nextPlain && !(id in priceInFlightRef.current)) {
+      setPriceDrafts(prev => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setPriceFeedback(prev => (prev[id]?.status === "error" ? { ...prev, [id]: { status: "idle" } } : prev));
       return;
     }
-    setSavingPriceId(member.id);
+    if (priceInFlightRef.current[id] === nextPlain) return;
+    const seq = (priceSeqRef.current[id] || 0) + 1;
+    priceSeqRef.current[id] = seq;
+    priceInFlightRef.current[id] = nextPlain;
+    setPriceDrafts(prev => ({ ...prev, [id]: nextPlain }));
+    setPriceFeedback(prev => ({ ...prev, [id]: { status: "saving" } }));
     try {
-      await onSavePlannedSalePrice(member, parsed.value);
-      setEditingPriceId(null);
-      setPriceDraft("");
-    } catch {
-      // Error toast is handled by caller; keep input open so user can retry or adjust.
-    } finally {
-      setSavingPriceId(null);
+      await onSavePlannedSalePrice(member, numericValue);
+      if (priceSeqRef.current[id] === seq) {
+        delete priceInFlightRef.current[id];
+        flashCellSaved(id, setPriceFeedback, priceTimersRef);
+      }
+    } catch (error: any) {
+      if (priceSeqRef.current[id] === seq) {
+        delete priceInFlightRef.current[id];
+        setPriceFeedback(prev => ({
+          ...prev,
+          [id]: { status: "error", message: error?.message || "保存拟定价失败" },
+        }));
+      }
     }
+  };
+
+  const commitPriceCell = (member: any, rowIndex: number, moveNext: boolean) => {
+    if (!onSavePlannedSalePrice || member.status === "cancelled") return;
+    const id = Number(member.id);
+    const raw = priceDrafts[id] ?? formatInboundPricePlain(member.plannedSalePrice);
+    const parsed = parsePlannedSalePriceInput(raw);
+    if (!parsed.ok) {
+      setPriceFeedback(prev => ({ ...prev, [id]: { status: "error", message: parsed.message } }));
+      return;
+    }
+    const nextPlain = formatInboundPricePlain(parsed.value);
+    if (moveNext) {
+      priceSkipBlurRef.current[id] = true;
+      const nextEditable = visibleMembers.slice(rowIndex + 1).find(item => item.status !== "cancelled");
+      if (nextEditable) {
+        const target = priceInputRefs.current[Number(nextEditable.id)];
+        if (target) {
+          target.focus();
+          target.select();
+        }
+      } else {
+        priceInputRefs.current[id]?.blur();
+      }
+    }
+    void savePriceValue(member, parsed.value, nextPlain);
+  };
+
+  const saveNoteValue = async (member: any, rawNote: string) => {
+    if (!onSaveNote || member.status === "cancelled") return;
+    const id = Number(member.id);
+    const nextNote = rawNote.trim();
+    if (nextNote.length > 500) {
+      setNoteFeedback(prev => ({ ...prev, [id]: { status: "error", message: "备注最多 500 字" } }));
+      return;
+    }
+    const prevNote = String(member.note ?? "").trim();
+    if (prevNote === nextNote && !(id in noteInFlightRef.current)) {
+      setNoteDrafts(prev => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setNoteFeedback(prev => (prev[id]?.status === "error" ? { ...prev, [id]: { status: "idle" } } : prev));
+      return;
+    }
+    if (noteInFlightRef.current[id] === nextNote) return;
+    const seq = (noteSeqRef.current[id] || 0) + 1;
+    noteSeqRef.current[id] = seq;
+    noteInFlightRef.current[id] = nextNote;
+    setNoteDrafts(prev => ({ ...prev, [id]: nextNote }));
+    setNoteFeedback(prev => ({ ...prev, [id]: { status: "saving" } }));
+    try {
+      await onSaveNote(member, nextNote);
+      if (noteSeqRef.current[id] === seq) {
+        delete noteInFlightRef.current[id];
+        flashCellSaved(id, setNoteFeedback, noteTimersRef);
+      }
+    } catch (error: any) {
+      if (noteSeqRef.current[id] === seq) {
+        delete noteInFlightRef.current[id];
+        setNoteFeedback(prev => ({
+          ...prev,
+          [id]: { status: "error", message: error?.message || "保存备注失败" },
+        }));
+      }
+    }
+  };
+
+  const commitNoteCell = (member: any, rowIndex: number, moveNext: boolean) => {
+    if (!onSaveNote || member.status === "cancelled") return;
+    const id = Number(member.id);
+    const raw = noteDrafts[id] ?? String(member.note ?? "");
+    if (raw.trim().length > 500) {
+      setNoteFeedback(prev => ({ ...prev, [id]: { status: "error", message: "备注最多 500 字" } }));
+      return;
+    }
+    if (moveNext) {
+      noteSkipBlurRef.current[id] = true;
+      const nextEditable = visibleMembers.slice(rowIndex + 1).find(item => item.status !== "cancelled");
+      if (nextEditable) {
+        const target = noteInputRefs.current[Number(nextEditable.id)];
+        if (target) {
+          target.focus();
+          target.select();
+        }
+      } else {
+        noteInputRefs.current[id]?.blur();
+      }
+    }
+    void saveNoteValue(member, raw);
   };
 
   return (
-    <div className="inbound-document-members">
+    <div className={modalMode ? "inbound-document-members i2-members-in-modal" : "inbound-document-members"}>
       <div className="i2-members-head">
         <div className="i2-members-meta">
           <span>共 <strong>{activeMembers.length}</strong> 种物料</span>
           <span className="i2-members-sep">·</span>
           <span>合计 <strong>{formatMemberQty(totalQty)}</strong> 件</span>
+          {costTotalText && (
+            <>
+              <span className="i2-members-sep">·</span>
+              <span>采购总成本 <strong>{costTotalText}</strong></span>
+            </>
+          )}
+          {inboundDateText && (
+            <>
+              <span className="i2-members-sep">·</span>
+              <span>日期 <strong>{inboundDateText}</strong></span>
+            </>
+          )}
           {cancelledCount > 0 && (
             <>
               <span className="i2-members-sep">·</span>
@@ -187,12 +390,12 @@ export function InboundLogicalDocumentMembers({
             </>
           )}
         </div>
-        {allMembers.length > 5 && (
+        {(modalMode || allMembers.length > 5) && (
           <input
             type="search"
             className="i2-members-filter"
             aria-label="筛选本单物料"
-            placeholder="筛选料号 / 品牌 / RK / 库房"
+            placeholder="筛选料号 / 品牌 / RK / 库房 / 备注"
             value={keyword}
             onChange={event => setKeyword(event.target.value)}
             onClick={event => event.stopPropagation()}
@@ -208,6 +411,7 @@ export function InboundLogicalDocumentMembers({
             <col className="i2-members-col-price" />
             <col className="i2-members-col-qty" />
             <col className="i2-members-col-loc" />
+            <col className="i2-members-col-note" />
             <col className="i2-members-col-status" />
             {showSupplierColumn && <col className="i2-members-col-supplier" />}
             {showActionsColumn && <col className="i2-members-col-actions" />}
@@ -217,9 +421,10 @@ export function InboundLogicalDocumentMembers({
               <th title="明细入库流水号（显示后4位，悬停查看或点击复制完整RK）">明细号</th>
               <th>料号 / 品牌</th>
               <th>DC</th>
-              <th className="inbound-numeric" title="预计出货价格，不参与采购成本核算">拟定价（元）</th>
+              <th className="inbound-numeric" title="预计出货价格，直接输入后回车自动保存并跳下一行，不参与采购成本核算">拟定价（元）</th>
               <th className="inbound-numeric">计划 / 实到</th>
               <th>库房位置</th>
+              <th title="每条物料备注，直接输入后回车或失焦自动保存">备注</th>
               <th>状态</th>
               {showSupplierColumn && <th>供应商</th>}
               {showActionsColumn && <th className="i2-members-actions-col">操作</th>}
@@ -233,10 +438,13 @@ export function InboundLogicalDocumentMembers({
                 </td>
               </tr>
             ) : (
-              visibleMembers.map(member => {
+              visibleMembers.map((member, rowIndex) => {
                 const isCancelled = member.status === "cancelled";
-                const isEditingPrice = editingPriceId === member.id;
-                const isSavingPrice = savingPriceId === member.id;
+                const id = Number(member.id);
+                const priceValue = priceDrafts[id] ?? formatInboundPricePlain(member.plannedSalePrice);
+                const priceCellState = priceFeedback[id] || { status: "idle" };
+                const noteValue = noteDrafts[id] ?? String(member.note ?? "");
+                const noteCellState = noteFeedback[id] || { status: "idle" };
                 const isPrimaryPoolRow = isPackagePrimaryMember(member);
                 const deleteBlockedReason = isCancelled
                   ? "该明细已删除"
@@ -294,51 +502,62 @@ export function InboundLogicalDocumentMembers({
                     {member.prodYear || "—"}
                   </td>
                   <td className="inbound-numeric i2-members-price-cell">
-                    {isEditingPrice ? (
+                    {onSavePlannedSalePrice && !isCancelled ? (
                       <input
+                        ref={node => {
+                          priceInputRefs.current[id] = node;
+                        }}
                         type="text"
                         inputMode="decimal"
-                        autoFocus
-                        className="crm-input i2-members-price-input"
+                        className={`crm-input i2-members-inline-input i2-members-price-input${
+                          priceCellState.status !== "idle" ? ` is-${priceCellState.status}` : ""
+                        }`}
                         aria-label={`拟定价 ${member.slipNo}`}
-                        placeholder="0.00"
-                        value={priceDraft}
-                        disabled={isSavingPrice}
+                        aria-invalid={priceCellState.status === "error" || undefined}
+                        placeholder="输入价格"
+                        title={
+                          priceCellState.status === "error"
+                            ? priceCellState.message
+                            : priceCellState.status === "saving"
+                              ? "正在保存拟定价…"
+                              : "预计出货拟定价（回车保存并跳下一行，失焦自动保存）"
+                        }
+                        value={priceValue}
                         onClick={event => event.stopPropagation()}
-                        onChange={event => setPriceDraft(event.target.value)}
-                        onBlur={() => void commitPriceEdit(member)}
+                        onChange={event => {
+                          const nextVal = event.target.value;
+                          setPriceDrafts(prev => ({ ...prev, [id]: nextVal }));
+                          if (priceCellState.status === "error" || priceCellState.status === "saved") {
+                            setPriceFeedback(prev => ({ ...prev, [id]: { status: "idle" } }));
+                          }
+                        }}
+                        onBlur={() => {
+                          if (priceSkipBlurRef.current[id]) {
+                            priceSkipBlurRef.current[id] = false;
+                            return;
+                          }
+                          commitPriceCell(member, rowIndex, false);
+                        }}
                         onKeyDown={event => {
                           if (event.key === "Enter") {
                             event.preventDefault();
-                            void commitPriceEdit(member);
+                            commitPriceCell(member, rowIndex, true);
                           } else if (event.key === "Escape") {
                             event.preventDefault();
-                            cancelPriceEdit();
+                            event.stopPropagation();
+                            event.nativeEvent.stopImmediatePropagation?.();
+                            priceSkipBlurRef.current[id] = true;
+                            setPriceDrafts(prev => {
+                              if (!(id in prev)) return prev;
+                              const next = { ...prev };
+                              delete next[id];
+                              return next;
+                            });
+                            setPriceFeedback(prev => ({ ...prev, [id]: { status: "idle" } }));
+                            event.currentTarget.blur();
                           }
                         }}
                       />
-                    ) : onSavePlannedSalePrice && !isCancelled ? (
-                      <button
-                        type="button"
-                        className={
-                          member.plannedSalePrice != null
-                            ? "i2-members-price-btn"
-                            : "i2-members-price-btn i2-members-price-empty"
-                        }
-                        title="预计出货拟定价（点击可直接录入或修改）"
-                        aria-label={`修改拟定价 ${member.slipNo}`}
-                        disabled={isSavingPrice}
-                        onClick={event => {
-                          event.stopPropagation();
-                          startPriceEdit(member);
-                        }}
-                      >
-                        {isSavingPrice
-                          ? "保存中..."
-                          : member.plannedSalePrice != null
-                            ? formatInboundPriceDisplay(member.plannedSalePrice)
-                            : "点击录入"}
-                      </button>
                     ) : (
                       <span className="tabular-nums text-slate-600">
                         {formatInboundPriceDisplay(member.plannedSalePrice)}
@@ -350,6 +569,69 @@ export function InboundLogicalDocumentMembers({
                   </td>
                   <td className="i2-members-truncate" title={member.location || "未填库房位置"}>
                     {member.location || "未填库房位置"}
+                  </td>
+                  <td className="i2-members-note-cell">
+                    {onSaveNote && !isCancelled ? (
+                      <input
+                        ref={node => {
+                          noteInputRefs.current[id] = node;
+                        }}
+                        type="text"
+                        maxLength={500}
+                        className={`crm-input i2-members-inline-input i2-members-note-input${
+                          noteCellState.status !== "idle" ? ` is-${noteCellState.status}` : ""
+                        }`}
+                        aria-label={`备注 ${member.slipNo}`}
+                        aria-invalid={noteCellState.status === "error" || undefined}
+                        placeholder="填写备注"
+                        title={
+                          noteCellState.status === "error"
+                            ? noteCellState.message
+                            : noteCellState.status === "saving"
+                              ? "正在保存备注…"
+                              : noteValue || "点击填写备注（回车保存并跳下一行，失焦自动保存）"
+                        }
+                        value={noteValue}
+                        onClick={event => event.stopPropagation()}
+                        onChange={event => {
+                          const nextVal = event.target.value;
+                          setNoteDrafts(prev => ({ ...prev, [id]: nextVal }));
+                          if (noteCellState.status === "error" || noteCellState.status === "saved") {
+                            setNoteFeedback(prev => ({ ...prev, [id]: { status: "idle" } }));
+                          }
+                        }}
+                        onBlur={() => {
+                          if (noteSkipBlurRef.current[id]) {
+                            noteSkipBlurRef.current[id] = false;
+                            return;
+                          }
+                          commitNoteCell(member, rowIndex, false);
+                        }}
+                        onKeyDown={event => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            commitNoteCell(member, rowIndex, true);
+                          } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            event.nativeEvent.stopImmediatePropagation?.();
+                            noteSkipBlurRef.current[id] = true;
+                            setNoteDrafts(prev => {
+                              if (!(id in prev)) return prev;
+                              const next = { ...prev };
+                              delete next[id];
+                              return next;
+                            });
+                            setNoteFeedback(prev => ({ ...prev, [id]: { status: "idle" } }));
+                            event.currentTarget.blur();
+                          }
+                        }}
+                      />
+                    ) : (
+                      <div className="i2-members-truncate text-slate-600" title={member.note || ""}>
+                        {member.note || "—"}
+                      </div>
+                    )}
                   </td>
                   <td className="whitespace-nowrap">
                     <span

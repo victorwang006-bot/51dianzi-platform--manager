@@ -312,6 +312,74 @@
   background: #fff;
   padding: 10px 12px;
 }
+.inbound-modal.i2-members-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+  overflow: hidden;
+  padding: 16px 20px 18px;
+}
+.i2-members-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e2e8f0;
+  flex-shrink: 0;
+}
+.i2-members-modal-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+.i2-members-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.i2-members-modal-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  font-size: 12px;
+  font-weight: 500;
+  color: #334155;
+  white-space: nowrap;
+}
+.i2-members-modal-close {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.inbound-document-members.i2-members-in-modal {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 0;
+  border-left: 0;
+  border-radius: 0;
+  padding: 10px 0 0;
+}
+.inbound-document-members.i2-members-in-modal .i2-members-head {
+  flex-shrink: 0;
+  margin-bottom: 10px;
+}
+.inbound-document-members.i2-members-in-modal .i2-members-scroll {
+  flex: 1 1 auto;
+  min-height: 220px;
+  max-height: none;
+  overflow: auto;
+}
 .inbound-document-members .i2-members-head {
   display: flex;
   align-items: center;
@@ -345,7 +413,7 @@
 }
 .inbound-document-members .i2-members-filter {
   height: 28px;
-  width: 210px;
+  width: 240px;
   padding: 0 10px;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
@@ -365,55 +433,61 @@
 }
 .inbound-document-members .i2-members-table {
   width: 100%;
+  min-width: 1020px;
   margin: 0;
   border-collapse: collapse;
   table-layout: fixed;
 }
 .inbound-document-members .i2-members-col-rk {
-  width: 84px;
+  width: 68px;
 }
 .inbound-document-members .i2-members-col-part {
-  width: auto;
+  width: 230px;
 }
 .inbound-document-members .i2-members-col-dc {
-  width: 108px;
+  width: 88px;
 }
 .inbound-document-members .i2-members-col-price {
-  width: 118px;
+  width: 112px;
 }
 .inbound-document-members .i2-members-col-qty {
-  width: 124px;
+  width: 116px;
 }
 .inbound-document-members .i2-members-col-loc {
-  width: 104px;
+  width: 92px;
+}
+.inbound-document-members .i2-members-col-note {
+  width: auto;
+  min-width: 160px;
 }
 .inbound-document-members .i2-members-col-status {
-  width: 80px;
+  width: 76px;
 }
 .inbound-document-members .i2-members-col-supplier {
-  width: 132px;
+  width: 120px;
 }
 .inbound-document-members .i2-members-col-actions {
-  width: 100px;
+  width: 84px;
 }
 .inbound-document-members .i2-members-table thead th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   background: #f1f5f9;
   color: #475569;
   font-size: 11px;
   font-weight: 600;
-  padding: 6px 10px;
+  padding: 7px 8px;
   border-bottom: 1px solid #e2e8f0;
   white-space: nowrap;
 }
 .inbound-document-members .i2-members-table tbody td {
-  padding: 6px 10px;
+  padding: 5px 8px;
   font-size: 12px;
   line-height: 18px;
   border-bottom: 1px solid #f1f5f9;
   color: #334155;
+  vertical-align: middle;
 }
 .inbound-document-members .i2-members-table tbody tr:last-child td {
   border-bottom: 0;
@@ -443,11 +517,13 @@
 .inbound-document-members .i2-members-part-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-start;
+  gap: 5px;
   min-width: 0;
+  max-width: 100%;
 }
 .inbound-document-members .i2-members-part {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -491,39 +567,59 @@
 .inbound-document-members .i2-members-price-cell {
   white-space: nowrap;
 }
-.inbound-document-members .i2-members-price-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 72px;
-  max-width: 100%;
-  padding: 2px 6px;
-  border: 1px dashed transparent;
+.inbound-document-members .i2-members-note-cell {
+  min-width: 0;
+}
+.inbound-document-members .i2-members-inline-input {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  border: 1px solid #e2e8f0;
   border-radius: 4px;
-  background: transparent;
+  background: #fcfdff;
   color: #0f172a;
   font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
+  line-height: 24px;
+  outline: none;
+  transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
-.inbound-document-members .i2-members-price-btn:hover {
-  border-color: #93c5fd;
-  background: #eff6ff;
-  color: #185fa5;
-}
-.inbound-document-members .i2-members-price-empty {
+.inbound-document-members .i2-members-inline-input::placeholder {
   color: #94a3b8;
   font-weight: 400;
-  border-color: #e2e8f0;
+}
+.inbound-document-members .i2-members-inline-input:hover {
+  border-color: #cbd5e1;
+  background: #fff;
+}
+.inbound-document-members .i2-members-inline-input:focus {
+  border-color: #185fa5;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(24, 95, 165, 0.14);
+}
+.inbound-document-members .i2-members-inline-input.is-saving {
+  background: #f8fafc;
+  color: #64748b;
+  border-color: #cbd5e1;
+}
+.inbound-document-members .i2-members-inline-input.is-saved {
+  border-color: #16a34a;
+  background: #f0fdf4;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.14);
+}
+.inbound-document-members .i2-members-inline-input.is-error {
+  border-color: #dc2626;
+  background: #fef2f2;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.14);
 }
 .inbound-document-members .i2-members-price-input {
-  width: 96px;
-  height: 24px;
-  padding: 0 6px;
-  font-size: 12px;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+.inbound-document-members .i2-members-note-input {
+  text-align: left;
+  text-overflow: ellipsis;
 }
 .inbound-document-members .i2-members-actions-col,
 .inbound-document-members .i2-members-actions-cell {
@@ -533,7 +629,7 @@
 .inbound-document-members .i2-members-actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 .inbound-document-members .i2-member-action-btn {
   border: 0;

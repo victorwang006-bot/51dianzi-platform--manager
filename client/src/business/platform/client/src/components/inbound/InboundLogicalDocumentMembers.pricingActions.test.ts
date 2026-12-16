@@ -83,6 +83,7 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
 
   it("展开明细表渲染明细号、长料号省略+复制、行内拟定价快改，以及主行/非主行编辑与删除权限", async () => {
     const onSavePlannedSalePrice = vi.fn().mockResolvedValue(undefined);
+    const onSaveNote = vi.fn().mockResolvedValue(undefined);
     const onEditMember = vi.fn();
     const onDeleteMember = vi.fn();
     const longPart = "STM32H743VIT6-VERY-LONG-SPEC-DESCRIPTION-FOR-ABBREVIATION-TEST-2026";
@@ -102,6 +103,7 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
           qty: 100,
           actualQty: 100,
           location: "A1",
+          note: "原厂整盘",
           status: "received",
           supplierName: "华强芯",
           packagePoolId: 9,
@@ -118,6 +120,7 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
           qty: 200,
           actualQty: 200,
           location: "A2",
+          note: "",
           status: "received",
           supplierName: "华强芯",
           packagePoolId: 9,
@@ -134,6 +137,7 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
           qty: 50,
           actualQty: 50,
           location: "A3",
+          note: "已作废行",
           status: "cancelled",
           supplierName: "华强芯",
           packagePoolId: 9,
@@ -149,18 +153,28 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
           document: doc,
           enabled: true,
           scope: 1,
+          modalMode: true,
+          inboundDateText: "2026-12-14",
+          costTotalText: "¥13,559.69",
           onSavePlannedSalePrice,
+          onSaveNote,
           onEditMember,
           onDeleteMember,
         }),
       );
     });
 
-    // 表头包含 明细号、拟定价（元）、操作
+    // 表头包含 明细号、拟定价（元）、备注（位于库房位置与状态之间）、操作
     const headers = Array.from(host.querySelectorAll("thead th")).map(th => th.textContent?.trim());
     expect(headers).toContain("明细号");
     expect(headers).toContain("拟定价（元）");
+    expect(headers).toContain("备注");
     expect(headers).toContain("操作");
+    expect(headers.indexOf("备注")).toBe(headers.indexOf("库房位置") + 1);
+    expect(headers.indexOf("状态")).toBe(headers.indexOf("备注") + 1);
+    expect(host.textContent).toContain("¥13,559.69");
+    expect(host.textContent).toContain("2026-12-14");
+    expect(host.textContent).not.toContain("点击录入");
 
     // 默认隐藏已删除行（仅显示 2 条活跃物料），但有「已删 1 条」切换入口
     expect(host.querySelectorAll("tbody tr")).toHaveLength(2);
@@ -189,20 +203,115 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
     await act(async () => editBtn!.click());
     expect(onEditMember).toHaveBeenCalledWith(doc.items[1], doc);
 
-    // 行内快改拟定价
-    const priceBtn = host.querySelector<HTMLButtonElement>('button[aria-label="修改拟定价 RK202612140030"]');
-    expect(priceBtn?.textContent).toBe("点击录入");
-    await act(async () => priceBtn!.click());
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="拟定价 RK202612140030"]');
-    expect(input).not.toBeNull();
+    // 拟定价常驻直接输入：第 1 行输入后回车自动保存，并自动将光标跳到第 2 行拟定价输入框（且不触发重复保存）
+    const priceInput1 = host.querySelector<HTMLInputElement>('input[aria-label="拟定价 RK202612140029"]');
+    const priceInput2 = host.querySelector<HTMLInputElement>('input[aria-label="拟定价 RK202612140030"]');
+    expect(priceInput1?.value).toBe("15.5");
+    expect(priceInput2?.value).toBe("");
+    expect(priceInput2?.placeholder).toBe("输入价格");
+    priceInput1!.focus();
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
-      setter.call(input, "28.8");
-      input!.dispatchEvent(new Event("input", { bubbles: true }));
+      setter.call(priceInput1, "18.25");
+      priceInput1!.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => {
-      input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      priceInput1!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onSavePlannedSalePrice).toHaveBeenCalledTimes(1);
+    expect(onSavePlannedSalePrice).toHaveBeenCalledWith(doc.items[0], 18.25);
+    expect(document.activeElement).toBe(priceInput2);
+
+    // 第 2 行输入非法拟定价时红框标记且不触发保存
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(priceInput2, "-5");
+      priceInput2!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      priceInput2!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onSavePlannedSalePrice).toHaveBeenCalledTimes(1);
+    expect(priceInput2?.getAttribute("aria-invalid")).toBe("true");
+
+    // 第 2 行改为合法值后回车保存
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(priceInput2, "28.8");
+      priceInput2!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      priceInput2!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(onSavePlannedSalePrice).toHaveBeenCalledWith(doc.items[1], 28.8);
+
+    // 备注列（方案 3A）常驻行内直接输入：第 1 行回车保存并跳到第 2 行备注输入框
+    const noteInput1 = host.querySelector<HTMLInputElement>('input[aria-label="备注 RK202612140029"]');
+    const noteInput2 = host.querySelector<HTMLInputElement>('input[aria-label="备注 RK202612140030"]');
+    expect(noteInput1?.value).toBe("原厂整盘");
+    expect(noteInput2?.placeholder).toBe("填写备注");
+    noteInput1!.focus();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(noteInput1, "原厂整盘-优先出货");
+      noteInput1!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      noteInput1!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onSaveNote).toHaveBeenCalledTimes(1);
+    expect(onSaveNote).toHaveBeenCalledWith(doc.items[0], "原厂整盘-优先出货");
+    expect(document.activeElement).toBe(noteInput2);
+
+    // 备注列支持 Escape 撤销修改且不向外冒泡
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(noteInput2, "临时内容");
+      noteInput2!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const escEvent = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(async () => {
+      noteInput2!.dispatchEvent(escEvent);
+    });
+    expect(escEvent.defaultPrevented).toBe(true);
+    expect(noteInput2?.value).toBe("");
+    expect(onSaveNote).toHaveBeenCalledTimes(1);
+  });
+
+  it("只读模式（详情弹窗/个人中心）正确展示格式化拟定价与备注原文", async () => {
+    const doc = {
+      id: 201,
+      slipNo: "RK202612140099",
+      documentStatus: "received",
+      status: "received",
+      items: [
+        {
+          id: 201,
+          slipNo: "RK202612140099",
+          partNumber: "TPS5430DDAR",
+          brand: "TI",
+          prodYear: "25+",
+          plannedSalePrice: "3.250000",
+          qty: 500,
+          actualQty: 500,
+          location: "B2",
+          note: "样品优先留存",
+          status: "received",
+          supplierName: "科通",
+        },
+      ],
+    };
+    await act(async () => {
+      root.render(
+        createElement(InboundLogicalDocumentMembers, {
+          document: doc,
+          enabled: true,
+          scope: 1,
+        }),
+      );
+    });
+    expect(host.querySelectorAll("input")).toHaveLength(0);
+    expect(host.textContent).toContain("¥3.25");
+    expect(host.textContent).toContain("样品优先留存");
   });
 });

@@ -1494,6 +1494,7 @@ export const inboundRouter = router({
       prodYear: z.string().trim().min(1, "请输入年份/DC").max(16).optional(),
       plannedSalePrice: z.number().nonnegative("拟定价不能为负数").max(MAX_INBOUND_UNIT_COST).nullable().optional(),
       plannedSalePriceOnly: z.boolean().optional(),
+      noteOnly: z.boolean().optional(),
       syncUnsoldMetadata: z.boolean().optional(),
       photos: z.array(inboundPhotoRefSchema).max(MAX_INBOUND_PHOTOS).optional(),
       documents: inboundDocumentsSchema.optional(),
