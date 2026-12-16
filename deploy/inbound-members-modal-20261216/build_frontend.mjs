@@ -376,12 +376,16 @@ async function main() {
   assert(listBuild.code.includes('plannedSalePriceOnly'), 'Missing quick plannedSalePrice save in compiled list');
   assert(listBuild.code.includes('allowSinglePackageMember'), 'Missing single package member delete in compiled list');
   assert(listBuild.code.includes('序号'), 'Missing sequence column header in compiled list');
+  assert(listBuild.code.includes('筛选料号 / 品牌 / DC / 库房 / 备注'), 'Missing updated filter placeholder without RK');
+  assert(listBuild.code.includes('i2-members-qty-cell'), 'Missing overflow-safe qty cell class in compiled list');
   assert(listBuild.code.includes('i2-detail-members-summary'), 'Missing streamlined detail summary strip in compiled list');
   assert(listBuild.code.includes('retainUnreadWhileVisible'), 'Missing whole-document acknowledge in compiled list');
   assert(listBuild.code.includes('min(1240px, 94vw)'), 'Missing large modal width prop in compiled list');
   assert(listBuild.css.includes('max-height: 85vh'), 'Missing large modal max-height CSS in compiled list');
-  assert(listBuild.css.includes('width: 48px'), 'Missing compact 48px sequence column CSS in compiled list');
-  assert(listBuild.css.includes('min-width: 880px'), 'Missing no-horizontal-scroll table min-width CSS in compiled list');
+  assert(listBuild.css.includes('width: 44px'), 'Missing compact 44px sequence column CSS in compiled list');
+  assert(listBuild.css.includes('width: 140px'), 'Missing expanded 140px qty column CSS in compiled list');
+  assert(listBuild.css.includes('width: 156px'), 'Missing compact 156px note column CSS in compiled list');
+  assert(listBuild.css.includes('min-width: 960px'), 'Missing balanced table min-width CSS in compiled list');
   assert(listBuild.css.includes('flex: 0 1 auto'), 'Missing flush copy button alignment CSS in compiled list');
   assert(listBuild.css.includes('table-layout: fixed'), 'Missing fixed table layout CSS in compiled list');
   assert(editorBuild.code.includes('plannedSalePrice'), 'Missing plannedSalePrice in compiled editor');

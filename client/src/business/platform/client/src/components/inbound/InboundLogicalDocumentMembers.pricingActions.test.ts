@@ -180,6 +180,15 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
     expect(host.querySelectorAll("tbody tr")).toHaveLength(2);
     expect(host.textContent).toContain("已删 1 条");
 
+    // 筛选框不再提示 RK
+    const filterInput = host.querySelector<HTMLInputElement>('input[aria-label="筛选本单物料"]');
+    expect(filterInput?.placeholder).toBe("筛选料号 / 品牌 / DC / 库房 / 备注");
+    expect(filterInput?.placeholder).not.toContain("RK");
+
+    // 计划/实到单元格带防溢出裁剪与悬停完整文本
+    const qtyCell = host.querySelector<HTMLTableCellElement>("td.i2-members-qty-cell");
+    expect(qtyCell?.title).toBe("100 / 100");
+
     // 方案 A：首列显示本单连续序号（1, 2...），悬停与点击复制底层完整子单号
     const rkBtn = host.querySelector<HTMLButtonElement>('button[aria-label="复制单号 RK202612140029"]');
     expect(rkBtn?.textContent).toBe("1");

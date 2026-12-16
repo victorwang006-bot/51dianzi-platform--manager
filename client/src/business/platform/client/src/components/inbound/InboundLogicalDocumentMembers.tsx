@@ -404,7 +404,7 @@ export function InboundLogicalDocumentMembers({
             type="search"
             className="i2-members-filter"
             aria-label="筛选本单物料"
-            placeholder="筛选料号 / 品牌 / RK / 库房 / 备注"
+            placeholder="筛选料号 / 品牌 / DC / 库房 / 备注"
             value={keyword}
             onChange={event => setKeyword(event.target.value)}
             onClick={event => event.stopPropagation()}
@@ -576,9 +576,14 @@ export function InboundLogicalDocumentMembers({
                       </span>
                     )}
                   </td>
-                  <td className="inbound-numeric whitespace-nowrap">
-                    {formatMemberQty(member.qty)} / {member.actualQty == null ? "—" : formatMemberQty(member.actualQty)}
-                  </td>
+                  {(() => {
+                    const qtyText = `${formatMemberQty(member.qty)} / ${member.actualQty == null ? "—" : formatMemberQty(member.actualQty)}`;
+                    return (
+                      <td className="inbound-numeric i2-members-qty-cell" title={qtyText}>
+                        {qtyText}
+                      </td>
+                    );
+                  })()}
                   <td className="i2-members-truncate" title={member.location || "未填库房位置"}>
                     {member.location || "未填库房位置"}
                   </td>
