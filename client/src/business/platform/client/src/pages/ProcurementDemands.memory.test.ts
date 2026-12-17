@@ -39,7 +39,7 @@ describe("采购真实页面记忆接入", () => {
     runtime.y = 640; memory.flushPagePosition(); runtime.y = 0;
     render(); await frames();
     expect(runtime.query.mock.calls.at(-1)?.[0]).toEqual({ view: "quoted", sort: "urgent", keyword: "OLD", page: 3, pageSize: 20 });
-    expect(host.querySelector<HTMLInputElement>("input")?.value).toBe("NEW"); expect(host.textContent).toContain("输入尚未应用");
+    expect(host.querySelector<HTMLInputElement>("input")?.value).toBe("NEW"); expect(host.querySelector('[aria-label="已应用采购条件"]')).toBeNull();
     expect(runtime.y).toBe(640);
   });
   it("does not restore scroll from unproven cached data; restores once the current first read succeeds", async () => {

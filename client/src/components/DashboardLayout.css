@@ -2661,3 +2661,45 @@
   }
 }
 /* admin-polish-20261121-v1 END */
+
+/* admin-compact-top-20261217-v1 BEGIN — site-wide compact top spacing */
+/* Visually hide the redundant read-only breadcrumb bar across all admin pages
+ * while preserving DOM presence, accessibility tree (aria-current), and every
+ * :has(> [data-admin-navigation="current-location"]) CSS contract (e.g. AdminListPage.css). */
+.admin-workspace-shell[data-admin-layout="top-two-level-v1"] > main.admin-workspace-shell__main.admin-unified-content > nav[data-admin-navigation="current-location"],
+.admin-workspace-shell > main.admin-workspace-shell__main > nav[data-admin-navigation="current-location"] {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Uniform compact 10px top padding on <main> across standard admin pages,
+ * replacing legacy 24px padding + 32-54px breadcrumb gap without changing fonts. */
+.admin-workspace-shell[data-admin-layout="top-two-level-v1"] > main.admin-workspace-shell__main.admin-unified-content {
+  padding-top: 10px !important;
+}
+
+@supports selector(:has(*)) {
+  .admin-workspace-shell[data-admin-layout="top-two-level-v1"] > main.admin-workspace-shell__main.admin-unified-content:has([data-inquiry-reception]),
+  .admin-workspace-shell[data-admin-layout="top-two-level-v1"] > main.admin-workspace-shell__main.admin-unified-content:has(> section[data-business-context-verification] > div[data-business-context-content] > .h-screen) {
+    padding-top: 0 !important;
+  }
+
+  .admin-workspace-shell[data-admin-layout="top-two-level-v1"] > main.admin-workspace-shell__main.admin-unified-content:has(> nav[data-admin-navigation="current-location"]):not(:has([data-inquiry-reception])) {
+    display: block !important;
+    grid-template-columns: none !important;
+    grid-template-rows: none !important;
+    grid-auto-rows: auto;
+  }
+}
+/* admin-compact-top-20261217-v1 END */

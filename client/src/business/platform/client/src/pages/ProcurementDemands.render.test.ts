@@ -331,12 +331,14 @@ describe("采购需求摘要与完整物料详情", () => {
       "100片",
       "2天",
       "合成销售",
-      "1家 · 累计2轮",
+      "已报价 · 2轮",
       "09:04",
     ])
       expect(host.textContent).toContain(value);
     expect(host.textContent).not.toContain("SYNTHETIC-402");
     expect(host.textContent).toContain("共4项 · 查看全部物料");
+    expect(host.querySelector('[aria-label="已应用采购条件"]')).toBeNull();
+    expect(host.textContent).not.toContain("仅显示当前账号获授权的内部已提交需求");
   });
   it("restores nine independent columns and a real view button without opening the quote editor", async () => {
     render();
@@ -353,7 +355,7 @@ describe("采购需求摘要与完整物料详情", () => {
     expect(cells[4].textContent).toContain("2天");
     expect(cells[5].textContent).toBe("2026-11-14 09:04");
     expect(cells[6].textContent).toBe("合成销售");
-    expect(cells[7].textContent).toContain("1家 · 累计2轮");
+    expect(cells[7].textContent).toContain("已报价 · 2轮");
     await click("查看需求 SYNTHETIC-XQ-41");
     expect(runtime.detailQuery).toHaveBeenCalledWith({ id: 41 });
     expect(runtime.quoteDialog).not.toHaveBeenCalled();
@@ -553,10 +555,10 @@ describe("采购新排序、条件记忆、授权与增量提醒", () => {
       page: 3,
       pageSize: 20,
     });
-    expect(
-      host.querySelector('[aria-label="已应用采购条件"]')?.textContent
-    ).toContain("搜索“OLD”");
-    expect(host.textContent).toContain("输入尚未应用");
+    expect(host.querySelector('[aria-label="已应用采购条件"]')).toBeNull();
+    expect(host.textContent).not.toContain("已应用：");
+    expect(host.textContent).not.toContain("仅显示当前账号获授权的内部已提交需求");
+    expect(host.querySelector<HTMLInputElement>("input")?.value).toBe("NEW");
     await click("查看最新");
     expect(lastMain()).toMatchObject({
       view: "all",
@@ -862,7 +864,7 @@ describe("采购新排序、条件记忆、授权与增量提醒", () => {
         .querySelector('[data-page-memory-row="43"] .procurement-demand-quote-action')
         ?.hasAttribute("disabled")
     ).toBe(true);
-    expect(host.textContent).toContain("旧版报价待重新确认");
+    expect(host.textContent).toContain("待重新确认");
     const output =
       process.env.PROCUREMENT_DOM_FIXTURE_OUTPUT ??
       "/home/ubuntu/work/demand-redesign-implementation-20261122-1302/frontend/dom-fixture.html";
