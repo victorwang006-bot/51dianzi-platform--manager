@@ -5,6 +5,9 @@ export const FINANCE_EQUITY_COMPANY_ID = "51dianzi-platform" as const;
 export const FINANCE_EQUITY_COMPANY_NAME = "51电子平台";
 export const MONEY_LIMIT = 9_000_000_000_000;
 export const DEFAULT_PERSONAL_SOCIAL_INSURANCE_CENTS = 48072;
+export const WORK_DAYS_MAX_HUNDREDTHS = 3100;
+export const financeExpectedWorkDaysSchema = z.number().int().min(1).max(WORK_DAYS_MAX_HUNDREDTHS);
+export const financeActualWorkDaysSchema = z.number().int().min(0).max(WORK_DAYS_MAX_HUNDREDTHS);
 export const financeMoneySchema = z.number().int().min(0).max(MONEY_LIMIT);
 export const financeSignedMoneySchema = z
   .number()
@@ -102,6 +105,47 @@ function payrollOtherSum(items: readonly FinancePayrollOtherItem[], include: (it
 export function payrollOtherTotal(items: readonly FinancePayrollOtherItem[] = []): number { return payrollOtherSum(items, () => true); }
 export function payrollReimbursement(items: readonly FinancePayrollOtherItem[] = []): number { return payrollOtherSum(items, item => item.kind === "reimbursement"); }
 export function payrollTaxableOther(items: readonly FinancePayrollOtherItem[] = []): number { return payrollOtherSum(items, item => item.kind !== "reimbursement"); }
+/** 按出勤比例折算固定工资（整数分，四舍五入 HALF_UP）；满勤直接返回标准固定工资。 */
+export function payrollProratedFixedCents(
+  baseFixedCents: number,
+  expectedWorkDaysHundredths: number,
+  actualWorkDaysHundredths: number
+): number {
+  if (!Number.isSafeInteger(baseFixedCents) || baseFixedCents < 0 || baseFixedCents > MONEY_LIMIT) {
+    throw new Error("标准固定工资须为限额内的非负整数分");
+  }
+  if (!Number.isSafeInteger(expectedWorkDaysHundredths) || expectedWorkDaysHundredths < 1 || expectedWorkDaysHundredths > WORK_DAYS_MAX_HUNDREDTHS) {
+    throw new Error("应出勤天数须在 0.01 至 31 天之间");
+  }
+  if (!Number.isSafeInteger(actualWorkDaysHundredths) || actualWorkDaysHundredths < 0 || actualWorkDaysHundredths > WORK_DAYS_MAX_HUNDREDTHS) {
+    throw new Error("实际出勤天数须在 0 至 31 天之间");
+  }
+  if (actualWorkDaysHundredths > expectedWorkDaysHundredths) {
+    throw new Error("实际出勤天数不能超过应出勤天数");
+  }
+  if (actualWorkDaysHundredths === expectedWorkDaysHundredths) return baseFixedCents;
+  const num = BigInt(baseFixedCents) * BigInt(actualWorkDaysHundredths);
+  const den = BigInt(expectedWorkDaysHundredths);
+  return Number((num * 2n + den) / (den * 2n));
+}
+export function parseWorkDaysToHundredths(raw: string, label = "出勤天数"): number {
+  const trimmed = raw.trim();
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(trimmed)) {
+    throw new Error(`${label}须为非负数字，最多2位小数`);
+  }
+  const [whole, frac = ""] = trimmed.split(".");
+  const hundredths = Number(whole) * 100 + Number(frac.padEnd(2, "0"));
+  if (!Number.isSafeInteger(hundredths) || hundredths > WORK_DAYS_MAX_HUNDREDTHS) {
+    throw new Error(`${label}不能超过31天`);
+  }
+  return hundredths;
+}
+export function formatWorkDaysHundredths(hundredths: number): string {
+  const whole = Math.floor(hundredths / 100);
+  const rem = hundredths % 100;
+  if (rem === 0) return String(whole);
+  return `${whole}.${String(rem).padStart(2, "0").replace(/0+$/, "")}`;
+}
 export const financeEntryKindSchema = z.enum([
   "income",
   "salesCost",
@@ -137,6 +181,9 @@ export const financeEntryInputSchema = z
     payrollOtherItems: financePayrollOtherItemsSchema.optional(),
     payrollNote: z.string().max(2000).optional(),
     payrollCommissionSources: financePayrollCommissionSourcesSchema.optional(),
+    baseFixedSalaryCents: financeMoneySchema.optional(),
+    expectedWorkDaysHundredths: financeExpectedWorkDaysSchema.optional(),
+    actualWorkDaysHundredths: financeActualWorkDaysSchema.optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -152,6 +199,9 @@ export const financeEntryInputSchema = z
       v.taxCents,
       v.personalSocialInsuranceCents,
       v.personalDeductionsCents,
+      v.baseFixedSalaryCents,
+      v.expectedWorkDaysHundredths,
+      v.actualWorkDaysHundredths,
     ];
     if (v.kind !== "payroll") {
       if (
@@ -186,6 +236,41 @@ export const financeEntryInputSchema = z
         code: "custom",
         message: "提成及非报销其他为gross子项，不得重复计入或超过应发工资",
       });
+    const hasAttendance =
+      v.baseFixedSalaryCents !== undefined ||
+      v.expectedWorkDaysHundredths !== undefined ||
+      v.actualWorkDaysHundredths !== undefined;
+    if (hasAttendance) {
+      if (
+        v.baseFixedSalaryCents === undefined ||
+        v.expectedWorkDaysHundredths === undefined ||
+        v.actualWorkDaysHundredths === undefined
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "出勤折算须同时提供标准固定工资、应出勤天数与实际出勤天数",
+        });
+      } else if (v.actualWorkDaysHundredths > v.expectedWorkDaysHundredths) {
+        ctx.addIssue({
+          code: "custom",
+          message: "实际出勤天数不能超过应出勤天数",
+        });
+      } else {
+        const expectedFixed = BigInt(
+          payrollProratedFixedCents(
+            v.baseFixedSalaryCents,
+            v.expectedWorkDaysHundredths,
+            v.actualWorkDaysHundredths
+          )
+        );
+        if (gross !== expectedFixed + commission + taxableOther) {
+          ctx.addIssue({
+            code: "custom",
+            message: "出勤折算后固定工资加提成及额外工资须等于应发工资",
+          });
+        }
+      }
+    }
     if (v.payrollCommissionSources !== undefined && v.payrollCommissionSources.reduce((sum, item) => sum + BigInt(item.amountCents), 0n) !== commission)
       ctx.addIssue({ code: "custom", message: "关联来源合计必须等于提成，不能手工覆盖" });
     if (
@@ -749,6 +834,9 @@ export interface FinanceMyPayrollRecord {
   period: string;
   status: "draft" | "review" | "confirmed";
   fixedCents: number;
+  baseFixedCents?: number;
+  expectedWorkDaysHundredths?: number;
+  actualWorkDaysHundredths?: number;
   grossCents: number;
   commissionCents: number;
   commissionLinked: boolean;

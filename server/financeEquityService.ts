@@ -1389,6 +1389,15 @@ export function financeMyPayroll(
         period: e.data.period,
         status: e.workflow.status,
         fixedCents,
+        ...(e.data.baseFixedSalaryCents !== undefined
+          ? { baseFixedCents: e.data.baseFixedSalaryCents }
+          : {}),
+        ...(e.data.expectedWorkDaysHundredths !== undefined
+          ? { expectedWorkDaysHundredths: e.data.expectedWorkDaysHundredths }
+          : {}),
+        ...(e.data.actualWorkDaysHundredths !== undefined
+          ? { actualWorkDaysHundredths: e.data.actualWorkDaysHundredths }
+          : {}),
         grossCents,
         commissionCents,
         commissionLinked,

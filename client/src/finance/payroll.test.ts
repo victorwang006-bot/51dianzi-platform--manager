@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { financeEntryInputSchema, financeEquityActionSchema, financePayrollSourcesInputSchema, MONEY_LIMIT, type FinanceEntry, type FinanceEmployee, type FinancePayrollOtherItem, type FinancePayrollCommissionSource } from "@shared/financeEquity";
 import { DEFAULT_PERSONAL_SOCIAL_INSURANCE_CENTS } from "@shared/financeEquity";
 import { previousCommissionPeriod } from "@shared/payrollCommissionPeriod";
-import { activePayroll, applyPayrollFixedSalary, applyPayrollOther, applyPayrollCommission, copyPreviousPayroll, entryPayrollRow, initialPayrollMonth, newPayrollRow, payrollAnnual, payrollFixedSalary, payrollNet, payrollOtherTotal, payrollReimbursement, payrollTaxableOther, payrollPasteMoney, payrollRowData, payrollSaveRows, payrollTotals, rowNet } from "./payroll";
+import { activePayroll, applyPayrollAttendance, applyPayrollFixedSalary, applyPayrollOther, applyPayrollCommission, copyPreviousPayroll, entryPayrollRow, initialPayrollMonth, newPayrollRow, payrollAnnual, payrollFixedSalary, payrollNet, payrollOtherTotal, payrollProratedFixed, payrollReimbursement, payrollTaxableOther, payrollPasteMoney, payrollRowData, payrollSaveRows, payrollTotals, rowNet } from "./payroll";
 import { moneyInputToCents } from "./input";
 const employees: FinanceEmployee[] = [{ id: 1, name: "测试甲", status: "active" }, { id: 2, name: "测试乙", status: "active" }];
 function record(status: FinanceEntry["workflow"]["status"] = "draft"): FinanceEntry {
@@ -216,9 +216,50 @@ describe("payroll other items and linked snapshots", () => {
   });
   it("forbids even empty new payroll fields on non-payroll entries and validates source query scope", () => {
     const input = { kind: "expense", period: "2026-12", amountCents: 0, description: "费用", proof: "凭证", sourceKey: "expense" };
-    for (const extension of [{ payrollOtherItems: [] }, { payrollNote: "" }, { payrollCommissionSources: [] }]) expect(() => financeEntryInputSchema.parse({ ...input, ...extension })).toThrow("非工资");
+    for (const extension of [{ payrollOtherItems: [] }, { payrollNote: "" }, { payrollCommissionSources: [] }, { expectedWorkDaysHundredths: 2100 }, { actualWorkDaysHundredths: 2100 }, { baseFixedSalaryCents: 600000 }]) expect(() => financeEntryInputSchema.parse({ ...input, ...extension })).toThrow("非工资");
     expect(financePayrollSourcesInputSchema.parse({ period: "2026-12", employeeId: 1 })).toEqual({ period: "2026-12", employeeId: 1 });
     expect(financePayrollSourcesInputSchema.parse({ period: "2026-12", employeeId: 1, scope: "arrears" })).toEqual({ period: "2026-12", employeeId: 1, scope: "arrears" });
     for (const invalid of [{ period: "2026-13", employeeId: 1 }, { period: "2026-12", employeeId: 0 }, { period: "2026-12", employeeId: 1, enterpriseId: 3 }]) expect(() => financePayrollSourcesInputSchema.parse(invalid)).toThrow();
+  });
+  it("prorates fixed salary by attendance days with exact HALF_UP math, rejects actual > expected, and copies standard base salary next month", () => {
+    let row = newPayrollRow("2026-11", "1", "21");
+    row = applyPayrollFixedSalary(row, "6000");
+    expect(payrollProratedFixed(row)).toBe(600000);
+    expect(payrollRowData(row, employees)).toMatchObject({
+      baseFixedSalaryCents: 600000,
+      expectedWorkDaysHundredths: 2100,
+      actualWorkDaysHundredths: 2100,
+      grossCents: 600000,
+    });
+    row = applyPayrollAttendance(row, { actualWorkDays: "20.5" });
+    expect(payrollProratedFixed(row)).toBe(585714);
+    const proratedData = payrollRowData(row, employees);
+    expect(proratedData).toMatchObject({
+      baseFixedSalaryCents: 600000,
+      expectedWorkDaysHundredths: 2100,
+      actualWorkDaysHundredths: 2050,
+      grossCents: 585714,
+    });
+    expect(payrollRowData(applyPayrollAttendance({ ...row, socialInsurance: "0" }, { actualWorkDays: "0" }), employees).grossCents).toBe(0);
+    expect(payrollRowData(applyPayrollAttendance(row, { expectedWorkDays: "21.75", actualWorkDays: "21.75" }), employees).grossCents).toBe(600000);
+    expect(() => payrollRowData(applyPayrollAttendance(row, { actualWorkDays: "21.5" }), employees)).toThrow("不能超过应出勤");
+    expect(() => payrollRowData(applyPayrollAttendance(row, { actualWorkDays: "" }), employees)).toThrow("同时填写");
+    expect(() => financeEntryInputSchema.parse({ ...proratedData, grossCents: 600000 })).toThrow("折算后固定工资");
+    const prevEntry: FinanceEntry = {
+      id: "prev-1",
+      version: 1,
+      data: proratedData,
+      workflow: { status: "confirmed", createdBy: 1, lastEditedBy: 1, createdAt: "2026-11-30T00:00:00Z", updatedAt: "2026-11-30T00:00:00Z" },
+    };
+    const [copied] = copyPreviousPayroll([prevEntry], 2026, "2026-12", [], "22");
+    expect(copied.gross).toBe("6000.00");
+    expect(copied.expectedWorkDays).toBe("22");
+    expect(copied.actualWorkDays).toBe("22");
+    expect(payrollRowData(copied, employees)).toMatchObject({
+      baseFixedSalaryCents: 600000,
+      expectedWorkDaysHundredths: 2200,
+      actualWorkDaysHundredths: 2200,
+      grossCents: 600000,
+    });
   });
 });

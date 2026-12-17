@@ -202,4 +202,22 @@ describe("financeMyPayroll", () => {
     const res = financeMyPayroll(makeState(), 999);
     expect(res.records).toEqual([]);
   });
+
+  it("exposes attendance days and standard base salary when recorded on payroll entry", () => {
+    const state = makeState();
+    const mark = state.entries.find(e => e.id === "pay-mark-2026-12")!;
+    mark.data.baseFixedSalaryCents = 600_000;
+    mark.data.expectedWorkDaysHundredths = 2100;
+    mark.data.actualWorkDaysHundredths = 2050;
+    mark.data.grossCents = 585_714 + 52_200;
+    mark.data.amountCents = mark.data.grossCents;
+    const res = financeMyPayroll(state, 12);
+    expect(res.records[0]).toMatchObject({
+      fixedCents: 585_714,
+      baseFixedCents: 600_000,
+      expectedWorkDaysHundredths: 2100,
+      actualWorkDaysHundredths: 2050,
+      commissionCents: 52_200,
+    });
+  });
 });

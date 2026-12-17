@@ -644,7 +644,15 @@ html:has(.fc-finance) {
 /* Payroll: one monthly employee sheet, with optional detail rows. */
 .fc-finance .fc-payroll-summary { margin-bottom: 10px; }
 .fc-finance .fc-payroll-entry-tools { margin-top: 10px; }
-.fc-finance .fc-payroll .fc-payroll-money { width: 104px; min-width: 86px; text-align: right; font-variant-numeric: tabular-nums; }
+.fc-finance .fc-payroll table[aria-label="月度工资表"] th,
+.fc-finance .fc-payroll table[aria-label="月度工资表"] td { padding-left: 8px; padding-right: 8px; }
+.fc-finance .fc-payroll .fc-payroll-money { width: 88px; min-width: 78px; text-align: right; font-variant-numeric: tabular-nums; }
+.fc-finance .fc-payroll .fc-payroll-fixed-cell { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.fc-finance .fc-payroll .fc-payroll-attendance { display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; }
+.fc-finance .fc-payroll .fc-payroll-days { width: 46px; min-width: 42px; padding: 2px 5px; text-align: right; font-variant-numeric: tabular-nums; }
+.fc-finance .fc-payroll .fc-payroll-days-sep { color: #94a3b8; font-size: 12px; }
+.fc-finance .fc-payroll .fc-payroll-days-tool { display: inline-flex; align-items: center; gap: 6px; color: #475569; font-size: 12px; }
+.fc-finance .fc-payroll .fc-payroll-default-days { width: 58px; min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
 .fc-finance .fc-payroll select[aria-label="工资员工"] { min-width: 116px; max-width: 190px; }
 .fc-finance .fc-payroll .fc-payroll-details td { padding: 12px; background: #f8fafc; white-space: normal; }
 .fc-finance .fc-payroll-details .fc-fields { max-width: 850px; }
@@ -662,7 +670,7 @@ html:has(.fc-finance) {
 .fc-finance .fc-payroll-cell-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 .fc-finance .fc-payroll-cell-link:disabled { opacity: .6; cursor: default; }
 .fc-finance .fc-payroll-source-state { font-size: 11px; line-height: 14px; white-space: nowrap; }
-.fc-finance .fc-payroll .fc-payroll-note { width: 160px; min-width: 120px; }
+.fc-finance .fc-payroll .fc-payroll-note { width: 124px; min-width: 100px; }
 .fc-finance .fc-payroll-note-cell { max-width: 220px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .fc-finance.fc-payroll-other-dialog { width: min(850px, calc(100vw - 32px)); max-width: 850px; }
 .fc-finance.fc-payroll-source-dialog { width: min(1100px, calc(100vw - 32px)); max-width: 1100px; }

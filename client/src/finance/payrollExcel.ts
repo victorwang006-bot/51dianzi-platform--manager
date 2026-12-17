@@ -1,11 +1,13 @@
 import * as XLSX from "xlsx";
-import { DEFAULT_PERSONAL_SOCIAL_INSURANCE_CENTS, financePayrollOtherItemSchema, financePayrollCommissionSourceSchema, type FinanceEmployee, type FinanceEntry, type FinancePayrollOtherItem, type FinancePayrollCommissionSource } from "@shared/financeEquity";
+import { DEFAULT_PERSONAL_SOCIAL_INSURANCE_CENTS, financePayrollOtherItemSchema, financePayrollCommissionSourceSchema, formatWorkDaysHundredths, parseWorkDaysToHundredths, type FinanceEmployee, type FinanceEntry, type FinancePayrollOtherItem, type FinancePayrollCommissionSource } from "@shared/financeEquity";
 import { centsInput, moneyInputToCents } from "./input";
 import { activePayroll, applyPayrollFixedSalary, newPayrollRow, payrollAnnual, payrollNet, payrollOtherTotal, payrollReimbursement, payrollTaxableOther, payrollRowData, payrollTotals, preservePayrollCommissionSourcePeriods, PAYROLL_MAX_BYTES, PAYROLL_MAX_ROWS, type PayrollRow } from "./payroll";
 
 // Keep the original fifteen columns in place. Headerless input always uses the old seven-column order.
-export const PAYROLL_HEADERS = ["月份", "员工", "员工编号", "应发工资（元）", "其中提成（元）", "个人社保（元）", "个人扣款（元）", "实发工资（元）", "公司承担费用（元）", "公司成本（元）", "公司实际支付（元）", "支付日期", "凭证", "说明", "状态", "其他（元）", "报销（元）", "额外工资（元）", "备注", "提成来源"] as const;
+export const PAYROLL_HEADERS = ["月份", "员工", "员工编号", "应发工资（元）", "其中提成（元）", "个人社保（元）", "个人扣款（元）", "实发工资（元）", "公司承担费用（元）", "公司成本（元）", "公司实际支付（元）", "支付日期", "凭证", "说明", "状态", "其他（元）", "报销（元）", "额外工资（元）", "备注", "提成来源", "应出勤（天）", "实际出勤（天）"] as const;
 const FIXED_SALARY_HEADER = "固定工资（元）";
+const EXPECTED_DAYS_HEADER = "应出勤（天）";
+const ACTUAL_DAYS_HEADER = "实际出勤（天）";
 const TEMPLATE_HEADERS = PAYROLL_HEADERS.map(header => header === "应发工资（元）" ? FIXED_SALARY_HEADER : header);
 const HISTORICAL_TAX_HEADER = "历史个税（元）";
 const IMPORT_HEADERS: readonly string[] = [...PAYROLL_HEADERS, "个税（元）", HISTORICAL_TAX_HEADER, FIXED_SALARY_HEADER];
@@ -17,6 +19,9 @@ const otherLabels = { reimbursement: "报销", bonus: "奖金", extra: "额外�
 const sourceLabels = { sales: "销售", procurement: "采购" } as const;
 const normalizeHeader = (value: string) => value.trim()
   .replace(/\(元\)/g, "（元）")
+  .replace(/\(天\)/g, "（天）")
+  .replace(/^(?:应出勤天数|应出勤)(?:（天）)?$/, EXPECTED_DAYS_HEADER)
+  .replace(/^(?:实际出勤天数|实出勤天数|实际出勤|实出勤)(?:（天）)?$/, ACTUAL_DAYS_HEADER)
   .replace(/^其他合计(?:（元）)?$/, "其他（元）")
   .replace(/^提成(?:（元）)?$/, "其中提成（元）")
   .replace(/^(固定工资|应发工资|其中提成|个税|历史个税|个人社保|个人扣款|实发工资|公司承担费用|公司成本|公司实际支付|其他|报销|额外工资)$/, "$1（元）");
@@ -43,6 +48,9 @@ const statusLabel = { draft: "草稿", review: "待复核", confirmed: "已确�
 const employeeName = (entry: FinanceEntry, employees: readonly FinanceEmployee[]) => employees.find(item => item.id === entry.data.beneficiaryId)?.name ?? String(entry.data.beneficiaryId ?? "");
 function recordCells(entry: FinanceEntry, employees: readonly FinanceEmployee[], includeTax = false): ExcelValue[] {
   const data = entry.data;
+  const fixedExportCents = data.baseFixedSalaryCents !== undefined
+    ? data.baseFixedSalaryCents
+    : (data.grossCents ?? 0) - (data.commissionCents ?? 0) - payrollTaxableOther(data.payrollOtherItems);
   return [data.period, employeeName(entry, employees), data.beneficiaryId ?? "",
     (data.grossCents ?? 0) / 100, (data.commissionCents ?? 0) / 100,
     data.personalSocialInsuranceCents !== undefined ? data.personalSocialInsuranceCents / 100 : "",
@@ -52,8 +60,10 @@ function recordCells(entry: FinanceEntry, employees: readonly FinanceEmployee[],
     data.payrollOtherItems !== undefined ? payrollReimbursement(data.payrollOtherItems) / 100 : "",
     data.payrollOtherItems !== undefined ? payrollTaxableOther(data.payrollOtherItems) / 100 : "",
     data.payrollNote, data.payrollCommissionSources !== undefined ? "关联" : "",
+    data.expectedWorkDaysHundredths !== undefined ? data.expectedWorkDaysHundredths / 100 : "",
+    data.actualWorkDaysHundredths !== undefined ? data.actualWorkDaysHundredths / 100 : "",
     ...(includeTax ? [(data.taxCents ?? 0) / 100] : []),
-    ((data.grossCents ?? 0) - (data.commissionCents ?? 0) - payrollTaxableOther(data.payrollOtherItems)) / 100];
+    fixedExportCents / 100];
 }
 function appendDetails(workbook: XLSX.WorkBook, entries: readonly FinanceEntry[], employees: readonly FinanceEmployee[]): void {
   const other: (string | number)[][] = []; const sources: (string | number)[][] = [];
@@ -177,6 +187,18 @@ function parseMatrix(matrix: unknown[][], employees: readonly FinanceEmployee[],
     delete row.fixedSalaryInput;
     const fixedValue = blank(value(FIXED_SALARY_HEADER)) ? undefined : String(value(FIXED_SALARY_HEADER));
     if (fixedValue !== undefined) decimalCell(value(FIXED_SALARY_HEADER), `${location}固定工资`);
+    const expectedDaysRaw = blank(value(EXPECTED_DAYS_HEADER)) ? undefined : String(value(EXPECTED_DAYS_HEADER));
+    const actualDaysRaw = blank(value(ACTUAL_DAYS_HEADER)) ? undefined : String(value(ACTUAL_DAYS_HEADER));
+    if (expectedDaysRaw !== undefined || actualDaysRaw !== undefined) {
+      if (expectedDaysRaw === undefined || actualDaysRaw === undefined) throw new Error(`${location}请同时填写应出勤（天）与实际出勤（天）`);
+      const expectedH = parseWorkDaysToHundredths(expectedDaysRaw, `${location}应出勤`);
+      if (expectedH < 1) throw new Error(`${location}应出勤天数须大于0`);
+      const actualH = parseWorkDaysToHundredths(actualDaysRaw, `${location}实际出勤`);
+      if (actualH > expectedH) throw new Error(`${location}实际出勤天数不能超过应出勤天数`);
+      if (fixedValue === undefined) throw new Error(`${location}使用出勤天数导入时请同时提供固定工资（元）`);
+      row.expectedWorkDays = formatWorkDaysHundredths(expectedH);
+      row.actualWorkDays = formatWorkDaysHundredths(actualH);
+    }
     const grossValue = blank(value("应发工资（元）")) && fixedValue !== undefined ? undefined : decimalCell(value("应发工资（元）"), `${location}${headers.includes(FIXED_SALARY_HEADER) ? "固定工资或应发工资" : "应发工资"}`);
     row.gross = grossValue ?? "";
     row.commission = decimalCell(value("其中提成（元）"), `${location}提成`, true);

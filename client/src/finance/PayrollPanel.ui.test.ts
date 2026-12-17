@@ -106,7 +106,7 @@ describe("PayrollPanel behavior", () => {
   });
   it("allows native Tab navigation through row inputs in payroll order", async () => {
     await render(); await month("12"); await click("新增员工工资"); const inputs = Array.from(host.querySelectorAll<HTMLInputElement>('[data-payroll-row] input'));
-    expect(inputs.map(input => input.getAttribute("aria-label"))).toEqual(["测试甲固定工资", "测试甲个人社保", "测试甲个人扣款", "测试甲工资备注"]);
+    expect(inputs.map(input => input.getAttribute("aria-label"))).toEqual(["测试甲固定工资", "测试甲实际出勤天数", "测试甲应出勤天数", "测试甲个人社保", "测试甲个人扣款", "测试甲工资备注"]);
     expect(host.querySelector('button[aria-label="测试甲提成来源"]')).not.toBeNull();
     const event = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }); inputs[0].focus(); inputs[0].dispatchEvent(event); expect(event.defaultPrevented).toBe(false); expect(inputs.every(input => input.tabIndex !== -1)).toBe(true);
   });
@@ -208,5 +208,35 @@ describe("Payroll extensions with React events", () => {
   it("translates source reason codes instead of exposing backend codes", async () => {
     props.workspace = workspace([entry("legacy", 1)]); const data = sources(); data.totalCents = 0; data.items[0] = { ...data.items[0], amountCents: null, ruleReady: false, reason: "missing_cost_evidence" }; data.items.push({ ...snapshot(0, 30), kind: "procurement", party: "供应商", paid: false, shipped: false, ruleReady: false, amountCents: null, policyVersion: null, reason: "procurement_policy_pending" }); sourceRpc.query.mockResolvedValue(data);
     await render(); await month("12"); await labeledClick("测试甲提成来源"); expect(document.body.textContent).toContain("缺少成本凭据"); expect(document.body.textContent).toContain("采购提成规则待设定"); expect(document.body.textContent).not.toContain("missing_cost_evidence"); expect(document.body.textContent).not.toContain("procurement_policy_pending");
+  });
+  it("supports attendance days prorating, default monthly expected days fill, and blocks actual > expected", async () => {
+    props.workspace = workspace([entry("draft", 1)]);
+    vi.mocked(props.send).mockResolvedValue(true);
+    await render(); await month("12");
+    await fill("本月应出勤天数", "21");
+    await click("填充全表");
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="测试甲应出勤天数"]')!.value).toBe("21");
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="测试甲实际出勤天数"]')!.value).toBe("21");
+    await fill("测试甲固定工资", "6000");
+    await fill("测试甲实际出勤天数", "22");
+    await click("批量保存", false);
+    expect(host.textContent).toContain("实际出勤天数不能超过应出勤天数");
+    expect(props.send).not.toHaveBeenCalled();
+    await fill("测试甲实际出勤天数", "20.5");
+    expect(host.textContent).toContain("折算 ¥5,857.14");
+    await click("批量保存", false);
+    expect(props.send).toHaveBeenCalledWith({
+      type: "payroll.save",
+      rows: [{
+        id: "draft",
+        data: expect.objectContaining({
+          baseFixedSalaryCents: 600000,
+          expectedWorkDaysHundredths: 2100,
+          actualWorkDaysHundredths: 2050,
+          grossCents: 595714,
+          commissionCents: 10000,
+        }),
+      }],
+    });
   });
 });

@@ -1,6 +1,7 @@
-import type {
-  FinanceMyPayroll,
-  FinanceMyPayrollRecord,
+import {
+  formatWorkDaysHundredths,
+  type FinanceMyPayroll,
+  type FinanceMyPayrollRecord,
 } from "@shared/financeEquity";
 import { trpc } from "@/lib/trpc";
 import { useQueryClient } from "@tanstack/react-query";
@@ -162,7 +163,12 @@ export function ProfilePayrollStrip({
             {record ? formatPayrollYuan(record.fixedCents, masked) : "…"}
           </strong>
           <small className="pc-kpi-sub">
-            {record ? `${month} · ${statusText}` : "读取中"}
+            {!record
+              ? "读取中"
+              : record.expectedWorkDaysHundredths !== undefined &&
+                  record.actualWorkDaysHundredths !== undefined
+                ? `出勤 ${formatWorkDaysHundredths(record.actualWorkDaysHundredths)}/${formatWorkDaysHundredths(record.expectedWorkDaysHundredths)}天 · ${statusText}`
+                : `${month} · ${statusText}`}
           </small>
         </div>
 

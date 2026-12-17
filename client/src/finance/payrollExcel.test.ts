@@ -131,7 +131,7 @@ describe("payroll Excel other details and commission snapshots", () => {
     expect(row.otherItems).toEqual(extendedOther); expect(row.note).toBe(entry.data.payrollNote); expect(row.commissionSources).toEqual(extendedSources);
     expect(payrollTotals([payrollRowData(row, employees)])).toEqual(payrollTotals([entry.data]));
     const monthly = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets["02月"], { header: 1 });
-    expect(monthly[0].slice(15)).toEqual(["其他（元）", "报销（元）", "额外工资（元）", "备注", "提成来源", "历史个税（元）", "固定工资（元）"]);
+    expect(monthly[0].slice(15)).toEqual(["其他（元）", "报销（元）", "额外工资（元）", "备注", "提成来源", "应出勤（天）", "实际出勤（天）", "历史个税（元）", "固定工资（元）"]);
     expect(monthly[1].slice(15, 18)).toEqual([(12031 + 1029 + 1) / 100, 12031 / 100, (1029 + 1) / 100]);
     expect(PAYROLL_SOURCE_HEADERS).toContain("提成月份");
     const detail = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets["其他明细"], { header: 1 });
@@ -237,5 +237,32 @@ describe("payroll Excel other details and commission snapshots", () => {
     book.Sheets["其他明细"] = XLSX.utils.aoa_to_sheet(data);
     expect(() => payrollParseWorkbook(book, employees, 2026, "2026-02")).toThrow("最多100项");
     expect(PAYROLL_SOURCE_HEADERS).toContain("政策版本");
+  });
+  it("round-trips attendance days and standard base salary through XLSX and rejects actual > expected", () => {
+    const entry = extendedEntry();
+    // base fixed 6000, 20.5/21 => prorated 5857.14; commission 100.00; taxable other 10.30 => gross 5967.44; employer 200; reimbursement 120.31 => amount 6287.75
+    entry.data = {
+      ...entry.data,
+      baseFixedSalaryCents: 600000,
+      expectedWorkDaysHundredths: 2100,
+      actualWorkDaysHundredths: 2050,
+      grossCents: 596744,
+      amountCents: 596744 + 20000 + 12031,
+    };
+    const book = payrollWorkbook([entry], employees, 2026, "02");
+    const [row] = payrollReadExcel(buffer(book), employees, 2026, "2026-02");
+    expect(row.expectedWorkDays).toBe("21");
+    expect(row.actualWorkDays).toBe("20.5");
+    const { sourceKey: _s1, ...actual } = payrollRowData(row, employees);
+    const { sourceKey: _s2, ...expected } = entry.data;
+    expect(actual).toEqual(expected);
+    expect(() => payrollPaste("员工\t固定工资\t应出勤\t实出勤\n测试甲\t6000\t21\t22", employees, 2026, "2026-02")).toThrow("不能超过应出勤");
+    const [pasted] = payrollPaste("员工\t固定工资\t应出勤\t实出勤\n测试甲\t6000\t21\t20.5", employees, 2026, "2026-02");
+    expect(payrollRowData(pasted, employees)).toMatchObject({
+      baseFixedSalaryCents: 600000,
+      expectedWorkDaysHundredths: 2100,
+      actualWorkDaysHundredths: 2050,
+      grossCents: 585714,
+    });
   });
 });
