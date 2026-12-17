@@ -369,30 +369,31 @@ async function main() {
 
   // Verify all 4 approved upgrade markers + retained existing features
   assert(listBuild.code.includes('i2-members-modal'), 'Missing large members modal in compiled list');
-  assert(listBuild.code.includes('拟定价（元）'), 'Missing plannedSalePrice header in compiled list');
+  assert(listBuild.code.includes('拟定价'), 'Missing plannedSalePrice header in compiled list');
   assert(listBuild.code.includes('输入价格'), 'Missing direct inline price input placeholder in compiled list');
   assert(listBuild.code.includes('填写备注'), 'Missing 3A direct inline note input placeholder in compiled list');
   assert(listBuild.code.includes('noteOnly'), 'Missing lightweight noteOnly save call in compiled list');
   assert(listBuild.code.includes('plannedSalePriceOnly'), 'Missing quick plannedSalePrice save in compiled list');
   assert(listBuild.code.includes('allowSinglePackageMember'), 'Missing single package member delete in compiled list');
   assert(listBuild.code.includes('序号'), 'Missing sequence column header in compiled list');
-  assert(listBuild.code.includes('逗号分隔多词如 0402,0603'), 'Missing updated multi-keyword filter placeholder without RK');
+  assert(listBuild.code.includes('筛选料号 / 品牌'), 'Missing concise filter placeholder without RK');
+  assert(listBuild.code.includes('实利 / 预期'), 'Missing standalone profit column header in compiled list');
   assert(listBuild.code.includes('i2-members-qty-cell'), 'Missing overflow-safe qty cell class in compiled list');
   assert(listBuild.code.includes('i2-detail-members-summary'), 'Missing streamlined detail summary strip in compiled list');
   assert(listBuild.code.includes('retainUnreadWhileVisible'), 'Missing whole-document acknowledge in compiled list');
   assert(listBuild.code.includes('min(1240px, 94vw)'), 'Missing large modal width prop in compiled list');
   assert(listBuild.css.includes('max-height: 85vh'), 'Missing large modal max-height CSS in compiled list');
-  assert(listBuild.css.includes('width: 42px'), 'Missing compact 42px sequence column CSS in compiled list');
-  assert(listBuild.css.includes('width: 32px'), 'Missing compact 32px checkbox column CSS in compiled list');
-  assert(listBuild.css.includes('width: 142px'), 'Missing expanded 142px qty column CSS in compiled list');
-  assert(listBuild.css.includes('width: 148px'), 'Missing compact 148px note column CSS in compiled list');
+  assert(listBuild.css.includes('width: 54px'), 'Missing 54px sequence column CSS in compiled list');
+  assert(listBuild.css.includes('width: 34px'), 'Missing 34px checkbox column CSS in compiled list');
+  assert(listBuild.css.includes('width: 230px'), 'Missing balanced 230px part column CSS in compiled list');
+  assert(listBuild.css.includes('width: 94px'), 'Missing 94px status/action column CSS in compiled list');
   assert(listBuild.css.includes('min-width: 960px'), 'Missing balanced table min-width CSS in compiled list');
   assert(listBuild.css.includes('flex: 0 1 auto'), 'Missing flush copy button alignment CSS in compiled list');
   assert(listBuild.css.includes('table-layout: fixed'), 'Missing fixed table layout CSS in compiled list');
   assert(listBuild.code.includes('i2-members-profit-bar'), 'Missing dual-profit KPI bar in compiled list');
   assert(listBuild.code.includes('batchDeletePackageMembers'), 'Missing batchDeletePackageMembers call in compiled list');
   assert(listBuild.code.includes('bundlePackageMembers'), 'Missing bundlePackageMembers call in compiled list');
-  assert(listBuild.code.includes('i2-list-profit-line'), 'Missing outer list profit lines in compiled list');
+  assert(listBuild.code.includes('i2-list-profit-pos'), 'Missing outer list profit styles in compiled list');
   assert(listBuild.css.includes('.i2-members-profit-bar'), 'Missing dual-profit KPI bar CSS in compiled list');
   assert(editorBuild.code.includes('plannedSalePrice'), 'Missing plannedSalePrice in compiled editor');
   assert(bulkBuild.code.includes('plannedSalePrice'), 'Missing plannedSalePrice in compiled bulk');

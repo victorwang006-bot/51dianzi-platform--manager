@@ -167,7 +167,7 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
     // 表头包含 明细号、拟定价（元）、备注（位于库房位置与状态之间）、操作
     const headers = Array.from(host.querySelectorAll("thead th")).map(th => th.textContent?.trim());
     expect(headers).toContain("序号");
-    expect(headers).toContain("拟定价（元）");
+    expect(headers).toContain("拟定价");
     expect(headers).toContain("备注");
     expect(headers).toContain("操作");
     expect(headers.indexOf("备注")).toBe(headers.indexOf("库房位置") + 1);
@@ -182,7 +182,7 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
 
     // 筛选框不再提示 RK
     const filterInput = host.querySelector<HTMLInputElement>('input[aria-label="筛选本单物料"]');
-    expect(filterInput?.placeholder).toContain("逗号分隔");
+    expect(filterInput?.placeholder).toBe("筛选料号 / 品牌");
     expect(filterInput?.placeholder).not.toContain("RK");
 
     // 计划/实到单元格带防溢出裁剪与悬停完整文本
@@ -428,7 +428,9 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
     expect(profitBar?.textContent).toContain("7,200.00");
     expect(profitBar?.textContent).toContain("72%");
     expect(profitBar?.textContent).toContain("+¥1,200.00");
-    expect(profitBar?.textContent).toContain("还有 2 行待定价");
+    expect(profitBar?.textContent).toContain("1 / 3");
+    expect(profitBar?.textContent).not.toContain("回车/Tab");
+    expect(profitBar?.textContent).not.toContain("删/并物料不变");
 
     // 2. 在第 2 行实时输入拟定价 0.01（50000 * 0.01 = 500），无需保存即刻重算预期利润 -> +1700.00
     const priceInput2 = host.querySelector<HTMLInputElement>('input[aria-label="拟定价 RK202612160102"]');

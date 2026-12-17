@@ -534,7 +534,7 @@ export function InboundLogicalDocumentMembers({
             type="search"
             className="i2-members-filter"
             aria-label="筛选本单物料"
-            placeholder="筛选料号/封装/品牌（逗号分隔多词如 0402,0603）"
+            placeholder="筛选料号 / 品牌"
             value={keyword}
             onChange={event => setKeyword(event.target.value)}
             onClick={event => event.stopPropagation()}
@@ -548,20 +548,15 @@ export function InboundLogicalDocumentMembers({
               className="i2-profit-card"
               title={
                 isPackageOrder
-                  ? "整单打包采购总成本（含采购费用）；删除或打包归并低值阻容感不影响此金额"
+                  ? "整单打包采购总成本（含采购费用）"
                   : "本单采购总成本（含采购费用）"
               }
             >
-              <div className="i2-profit-label">
-                {isPackageOrder ? "整包采购总成本" : "采购总成本"}
-              </div>
+              <div className="i2-profit-label">采购成本</div>
               <div className="i2-profit-main">
                 {profit.costTotalCents != null
                   ? formatYuanFromCents(profit.costTotalCents)
                   : costTotalText || "—"}
-              </div>
-              <div className="i2-profit-sub">
-                {isPackageOrder ? "整单打包价 · 删/并物料不变" : `共 ${formatMemberQty(profit.totalEffectiveQty)} 件`}
               </div>
             </div>
 
@@ -571,11 +566,12 @@ export function InboundLogicalDocumentMembers({
                   ? " is-positive"
                   : ""
               }`}
-              title="按关联业务订单真实出货成交额实时核算（未扣跨单分摊销售费用）"
+              title={`已实出 ${formatMemberQty(profit.totalShippedQty)} 件${profit.totalReservedQty > 0 ? `，预留待发 ${formatMemberQty(profit.totalReservedQty)} 件` : ""}`}
             >
               <div className="i2-profit-label">
-                真实已出货 · {formatMemberQty(profit.totalShippedQty)} 件
-                {profit.totalReservedQty > 0 ? `（锁单待发 ${formatMemberQty(profit.totalReservedQty)}）` : ""}
+                已出货
+                {profit.totalShippedQty > 0 ? ` · ${formatMemberQty(profit.totalShippedQty)} 件` : ""}
+                {profit.totalReservedQty > 0 ? ` · 预留 ${formatMemberQty(profit.totalReservedQty)}` : ""}
               </div>
               <div className="i2-profit-main">
                 {formatYuanFromCents(profit.realizedSalesCents)}
@@ -583,24 +579,25 @@ export function InboundLogicalDocumentMembers({
               <div className="i2-profit-sub">
                 {isPackageOrder ? (
                   profit.costTotalCents == null ? (
-                    "成本未知"
+                    "—"
                   ) : profit.isPaidBack ? (
                     <span className="i2-profit-pos">
-                      实赚 {formatSignedYuanFromCents(profit.realizedProfitCents)}（已回本 {profit.paybackRatePct ?? 100}%）
+                      实利 {formatSignedYuanFromCents(profit.realizedProfitCents)}
                     </span>
+                  ) : profit.totalShippedQty === 0 ? (
+                    <span className="i2-profit-accent">回本 0%</span>
                   ) : (
                     <>
-                      <span className="i2-profit-accent">已回本 {profit.paybackRatePct ?? 0}%</span>
-                      {" · "}距回本差 {formatYuanFromCents(profit.paybackGapCents)}
+                      <span className="i2-profit-accent">回本 {profit.paybackRatePct ?? 0}%</span>
+                      {" · "}差 {formatYuanFromCents(profit.paybackGapCents)}
                     </>
                   )
                 ) : profit.hasRealizedSales && profit.realizedProfitCents != null ? (
                   <span className={profit.realizedProfitCents >= 0n ? "i2-profit-pos" : "i2-profit-neg"}>
-                    已实现毛利 {formatSignedYuanFromCents(profit.realizedProfitCents)}
-                    {profit.realizedMarginPct != null ? `（${profit.realizedMarginPct}%）` : ""}
+                    实利 {formatSignedYuanFromCents(profit.realizedProfitCents)}
                   </span>
                 ) : (
-                  "暂无业务订单真实出货"
+                  "—"
                 )}
               </div>
             </div>
@@ -611,50 +608,28 @@ export function InboundLogicalDocumentMembers({
                   ? " is-positive"
                   : ""
               }`}
-              title="综合预期总利润 = 真实已出货销售额 + 剩余未出货数量 × 拟定价 - 采购总成本（已出货部分不重复按拟定价估算）"
+              title={`余货 ${formatMemberQty(profit.totalRemainingQty)} 件`}
             >
-              <div className="i2-profit-label">
-                剩余预期货值 · 余 {formatMemberQty(profit.totalRemainingQty)} 件
-              </div>
+              <div className="i2-profit-label">预期货值</div>
               <div className="i2-profit-main">
                 {formatYuanFromCents(profit.remainingExpectedValueCents)}
               </div>
               <div className="i2-profit-sub">
-                {profit.expectedProfitCents != null ? (
+                {profit.expectedProfitCents != null &&
+                (profit.pricedItemCount > 0 || profit.totalShippedQty > 0) ? (
                   <span className={profit.expectedProfitCents >= 0n ? "i2-profit-pos" : "i2-profit-neg"}>
-                    预期总利润 {formatSignedYuanFromCents(profit.expectedProfitCents)}
-                    {isPackageOrder && profit.expectedPaybackRatePct != null
-                      ? `（回本 ${profit.expectedPaybackRatePct}%）`
-                      : profit.expectedMarginPct != null
-                        ? `（毛利率 ${profit.expectedMarginPct}%）`
-                        : ""}
+                    预期利润 {formatSignedYuanFromCents(profit.expectedProfitCents)}
                   </span>
                 ) : (
-                  "填写拟定价后自动测算综合预期利润"
+                  "预期利润 —"
                 )}
               </div>
             </div>
 
             <div className={`i2-profit-card${profit.unpricedRemainingItemCount > 0 ? " is-warn" : ""}`}>
-              <div className="i2-profit-label">拟定价进度（回车/Tab 连续跳行）</div>
+              <div className="i2-profit-label">定价进度</div>
               <div className="i2-profit-main">
-                已定价 {profit.pricedItemCount} / {profit.activeItemCount} 行
-              </div>
-              <div className="i2-profit-sub">
-                {profit.unpricedRemainingItemCount > 0 ? (
-                  <button
-                    type="button"
-                    className="i2-profit-link"
-                    onClick={event => {
-                      event.stopPropagation();
-                      setQuickFilter(prev => (prev === "unpriced" ? "all" : "unpriced"));
-                    }}
-                  >
-                    还有 {profit.unpricedRemainingItemCount} 行待定价（点击筛选）
-                  </button>
-                ) : (
-                  <span className="i2-profit-pos">全部余货已完成拟定价</span>
-                )}
+                {profit.pricedItemCount} / {profit.activeItemCount}
               </div>
             </div>
           </div>
@@ -789,7 +764,7 @@ export function InboundLogicalDocumentMembers({
               <th className="i2-members-rk-head" title="本单物料序号（悬停查看或点击复制底层完整子单号）">序号</th>
               <th>料号 / 品牌</th>
               <th>DC</th>
-              <th className="inbound-numeric" title="预计出货价格，输入后回车或 Tab 自动保存并跳下一行，实时更新综合预期利润">拟定价（元）</th>
+              <th className="inbound-numeric" title="预计出货价格，回车或 Tab 自动保存并跳下一行">拟定价</th>
               <th className="inbound-numeric" title="计划入库 / 实到数量（有出货时次行显示已出货与剩余数量）">计划 / 实到</th>
               <th>库房位置</th>
               <th title="每条物料备注，直接输入后回车或失焦自动保存">备注</th>

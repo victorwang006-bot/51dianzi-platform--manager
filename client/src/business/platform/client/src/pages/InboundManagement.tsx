@@ -2161,7 +2161,6 @@ export default function InboundManagement() {
                       ["all", "全部"],
                       ["in_transit", "在途"],
                       ["received", "已入库"],
-                      ["unpriced", "待定价"],
                       ["cancelled", "已作废"],
                       ["sold", "已售"],
                     ] as const
@@ -2187,12 +2186,6 @@ export default function InboundManagement() {
                             allRowsQuery.data.filter((row: any) =>
                               status === "all"
                                 ? true
-                                : status === "unpriced"
-                                  ? Boolean(
-                                      row.documentHasUnpriced ??
-                                        computeInboundDocumentProfit(row)
-                                          .unpricedItemCount > 0,
-                                    )
                                 : status === "sold"
                                   ? documentHasSales(row)
                                   : row.status === status,
@@ -2478,15 +2471,16 @@ export default function InboundManagement() {
               <table ref={listTableRef} className="crm-table inbound-list-table min-w-[980px] table-fixed">
                 <colgroup>
                   {batchMode && <col className="w-[4%]" />}
-                  <col className={batchMode ? "w-[14%]" : "w-[15%]"} />
-                  <col className={batchMode ? "w-[18%]" : "w-[19%]"} />
+                  <col className={batchMode ? "w-[12%]" : "w-[13%]"} />
+                  <col className={batchMode ? "w-[13%]" : "w-[14%]"} />
+                  <col className="w-[9%]" />
                   <col className="w-[10%]" />
                   <col className="w-[11%]" />
+                  <col className="w-[7%]" />
+                  <col className={batchMode ? "w-[9%]" : "w-[10%]"} />
+                  <col className={batchMode ? "w-[11%]" : "w-[12%]"} />
                   <col className="w-[9%]" />
-                  <col className={batchMode ? "w-[12%]" : "w-[13%]"} />
-                  <col className={batchMode ? "w-[15%]" : "w-[16%]"} />
-                  <col className="w-[10%]" />
-                  <col className="w-[6%]" />
+                  <col className="w-[5%]" />
                 </colgroup>
                 <thead>
                   <tr>
@@ -2514,6 +2508,7 @@ export default function InboundManagement() {
                     <th>料号 / 品牌</th>
                     <th className="inbound-numeric">数量 / 单价</th>
                     <th className="inbound-numeric">采购总成本</th>
+                    <th className="inbound-numeric">实利 / 预期</th>
                     <th>货物状态</th>
                     <th>付款情况</th>
                     <th>供应商</th>
@@ -2585,14 +2580,6 @@ export default function InboundManagement() {
                           const activeMembers = documentActiveMembers(row);
                           const isMulti = members.length > 1;
                           const itemCount = activeMembers.length;
-                          const unpricedCount =
-                            row.status === "cancelled"
-                              ? 0
-                              : Number(
-                                  row.documentUnpricedItemCount ??
-                                    computeInboundDocumentProfit(row)
-                                      .unpricedItemCount,
-                                );
                           if (isMulti) {
                             return (
                               <div className="i2-multi-action-cell">
@@ -2610,14 +2597,6 @@ export default function InboundManagement() {
                                 >
                                   查看物料 ({itemCount})
                                 </button>
-                                {unpricedCount > 0 && (
-                                  <div
-                                    className="mt-0.5 text-[11px] font-medium text-amber-700"
-                                    title="该入库单还有未填写预计售价（拟定价）的余货物料"
-                                  >
-                                    待定价 {unpricedCount} 项
-                                  </div>
-                                )}
                                 {Boolean(row.priceMissing) && (
                                   <div className="mt-0.5 text-[11px] text-amber-700">
                                     未录价格
@@ -2661,19 +2640,10 @@ export default function InboundManagement() {
                             " 含税"
                           )}
                         </div>
-                        {documentMembers(row).length <= 1 && row.plannedSalePrice != null && (
-                          <div
-                            className="mt-0.5 text-[11px] tabular-nums text-[#185fa5]"
-                            title="预计出货拟定价，不参与采购成本核算"
-                          >
-                            拟定 {formatInboundPriceDisplay(row.plannedSalePrice)}
-                          </div>
-                        )}
                       </td>
                       <td className="inbound-numeric">
                         {(() => {
                           if (row.documentKey) {
-                            const profit = computeInboundDocumentProfit(row);
                             const feeCents = row.costs?.length
                               ? row.costs.reduce(
                                   (sum: bigint, cost: any) =>
@@ -2681,30 +2651,6 @@ export default function InboundManagement() {
                                   0n,
                                 )
                               : 0n;
-                            const showProfit = row.status !== "cancelled";
-                            const realizedText =
-                              profit.totalShippedQty > 0 && profit.realizedProfitCents != null
-                                ? profit.isPackage &&
-                                  profit.realizedProfitCents < 0n &&
-                                  profit.paybackRatePct != null
-                                  ? `回本 ${profit.paybackRatePct.toFixed(1)}%`
-                                  : `实利 ${formatSignedYuanFromCents(profit.realizedProfitCents)}`
-                                : null;
-                            const realizedClass =
-                              profit.realizedProfitCents != null &&
-                              profit.realizedProfitCents >= 0n
-                                ? "i2-list-profit-pos"
-                                : "i2-list-profit-warn";
-                            const expectedText =
-                              profit.expectedProfitCents != null &&
-                              (profit.pricedItemCount > 0 || profit.totalShippedQty > 0)
-                                ? `预期 ${formatSignedYuanFromCents(profit.expectedProfitCents)}`
-                                : null;
-                            const expectedClass =
-                              profit.expectedProfitCents != null &&
-                              profit.expectedProfitCents >= 0n
-                                ? "i2-list-profit-pos"
-                                : "i2-list-profit-neg";
                             return (
                               <div>
                                 <div className="font-semibold">
@@ -2714,28 +2660,6 @@ export default function InboundManagement() {
                                 </div>
                                 {feeCents > 0n ? (
                                   <small>含费用 {__i2_money(feeCents)}</small>
-                                ) : null}
-                                {showProfit && realizedText ? (
-                                  <div
-                                    className={`i2-list-profit-line ${realizedClass}`}
-                                    title={
-                                      profit.realizedProfitCents != null
-                                        ? `已实出 ${profit.totalShippedQty} pcs · 实收 ¥${__i2_fmt(profit.realizedSales)} · 真实已实现利润 ${formatSignedYuanFromCents(profit.realizedProfitCents)}`
-                                        : undefined
-                                    }
-                                  >
-                                    {realizedText}
-                                  </div>
-                                ) : null}
-                                {showProfit && expectedText ? (
-                                  <div
-                                    className={`i2-list-profit-line ${expectedClass}`}
-                                    title={
-                                      `综合预期收入 ¥${__i2_fmt(profit.totalExpectedSales)}（含已实出+余货拟定）`
-                                    }
-                                  >
-                                    {expectedText}
-                                  </div>
                                 ) : null}
                               </div>
                             );
@@ -2770,6 +2694,72 @@ export default function InboundManagement() {
                               {feeCents > 0n && (
                                 <div className="mt-0.5 text-[11px] text-muted-foreground">
                                   {"含费用 " + __i2_money(feeCents)}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </td>
+                      <td className="inbound-numeric">
+                        {(() => {
+                          if (row.status === "cancelled") {
+                            return <span className="text-slate-400">—</span>;
+                          }
+                          const profit = computeInboundDocumentProfit(row);
+                          const isPackageUnpaidBack =
+                            profit.isPackage &&
+                            profit.realizedProfitCents != null &&
+                            profit.realizedProfitCents < 0n &&
+                            profit.paybackRatePct != null;
+                          const realizedText =
+                            profit.totalShippedQty > 0 && profit.realizedProfitCents != null
+                              ? isPackageUnpaidBack
+                                ? `回本 ${profit.paybackRatePct!.toFixed(1)}%`
+                                : `实 ${formatSignedYuanFromCents(profit.realizedProfitCents)}`
+                              : null;
+                          const realizedClass = isPackageUnpaidBack
+                            ? "i2-list-profit-warn"
+                            : profit.realizedProfitCents != null &&
+                                profit.realizedProfitCents >= 0n
+                              ? "i2-list-profit-pos"
+                              : "i2-list-profit-neg";
+                          const isFullySoldOut =
+                            profit.totalShippedQty > 0 && profit.totalRemainingQty === 0;
+                          const sameAsRealized =
+                            Boolean(realizedText) &&
+                            !isPackageUnpaidBack &&
+                            profit.expectedProfitCents === profit.realizedProfitCents;
+                          const expectedText =
+                            !isFullySoldOut &&
+                            !sameAsRealized &&
+                            profit.expectedProfitCents != null &&
+                            (profit.pricedItemCount > 0 || profit.totalShippedQty > 0)
+                              ? `预 ${formatSignedYuanFromCents(profit.expectedProfitCents)}`
+                              : null;
+                          const expectedClass =
+                            profit.expectedProfitCents != null &&
+                            profit.expectedProfitCents >= 0n
+                              ? "i2-list-profit-pos"
+                              : "i2-list-profit-neg";
+                          if (!realizedText && !expectedText) {
+                            return <span className="text-slate-400">—</span>;
+                          }
+                          return (
+                            <div className="tabular-nums">
+                              {realizedText && (
+                                <div
+                                  className={`whitespace-nowrap ${realizedClass}`}
+                                  title={`已实出 ${fmtQty(profit.totalShippedQty)} · 实收 ¥${__i2_fmt(profit.realizedSales)}`}
+                                >
+                                  {realizedText}
+                                </div>
+                              )}
+                              {expectedText && (
+                                <div
+                                  className={`${realizedText ? "mt-0.5 text-[11px] " : ""}whitespace-nowrap ${expectedClass}`}
+                                  title={`综合预期收入 ¥${__i2_fmt(profit.totalExpectedSales)}`}
+                                >
+                                  {expectedText}
                                 </div>
                               )}
                             </div>
