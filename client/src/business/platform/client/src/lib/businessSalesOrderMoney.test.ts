@@ -80,4 +80,15 @@ describe("销售 v2 上线金额与校验", () => {
     expect(__sv2_error({ data: { code: "FORBIDDEN" } })).toContain("权限");
     expect(__sv2_error(new Error("NetworkError"))).toContain("勿重复新建");
   });
+  it("单价未填完或格式异常时，合计件数仍按合法整数实时累计", () => {
+    const f = {
+      ...form(),
+      lines: [
+        { partNumber: "PN1", qty: "200", price: "3..9" },
+        { partNumber: "PN2", qty: "50", price: "" },
+      ],
+      expenses: [{ title: "运费", amount: "12.5" }],
+    };
+    expect(__sv2_totals(f)).toEqual({ sales: null, expense: 12500000n, qty: 250 });
+  });
 });

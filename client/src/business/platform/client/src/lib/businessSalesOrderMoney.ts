@@ -231,19 +231,21 @@ export function __sv2_new(owner: any) {
   };
 }
 export function __sv2_totals(f: any) {
-  let sales = 0n,
-    expense = 0n,
+  let sales: bigint | null = 0n,
+    expense: bigint | null = 0n,
     qty = 0;
   for (const l of f.lines) {
-    if (!/^\d+$/.test(String(l.qty)) || !__sv2_PRICE.test(String(l.price)))
-      return { sales: null, expense: null, qty };
-    sales += __sv2_micro(l.price) * BigInt(l.qty);
-    qty += Number(l.qty);
+    const qtyOk = /^\d+$/.test(String(l.qty));
+    if (qtyOk) qty += Number(l.qty);
+    if (!qtyOk || !__sv2_PRICE.test(String(l.price))) sales = null;
+    else if (sales !== null) sales += __sv2_micro(l.price) * BigInt(l.qty);
   }
   for (const e of f.expenses) {
-    if (!__sv2_PRICE.test(String(e.amount)))
-      return { sales, expense: null, qty };
-    expense += __sv2_micro(e.amount);
+    if (!__sv2_PRICE.test(String(e.amount))) {
+      expense = null;
+      break;
+    }
+    if (expense !== null) expense += __sv2_micro(e.amount);
   }
   return { sales, expense, qty };
 }

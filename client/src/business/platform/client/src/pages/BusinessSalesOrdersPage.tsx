@@ -1472,6 +1472,17 @@ export function __sv2_Editor({
   };
   const payRequest = React.useRef<any>(null),
     shipRequest = React.useRef<any>(null);
+  const sumAllocQty = (allocs: any[]) => {
+    let sum = 0,
+      hasAny = false;
+    for (const a of allocs) {
+      if (/^\d+$/.test(String(a.qty ?? ""))) {
+        sum += Number(a.qty);
+        hasAny = true;
+      }
+    }
+    return hasAny ? String(sum) : "";
+  };
   const addLot = (lot: any) => {
     if (locked) return;
     const lotData = { ...lot, qty: "", consumedQty: 0 };
@@ -1495,6 +1506,7 @@ export function __sv2_Editor({
         setError("本行不能重复选择同一批次。");
         return;
       }
+      const nextAllocs = [...row.allocations, lotData];
       changeLine(picker, {
         ...(!row.allocations.length
           ? {
@@ -1504,7 +1516,8 @@ export function __sv2_Editor({
               dc: lot.dc,
             }
           : {}),
-        allocations: [...row.allocations, lotData],
+        allocations: nextAllocs,
+        ...(nextAllocs.length > 1 ? { qty: sumAllocQty(nextAllocs) } : {}),
       });
     } else
       change({
@@ -1906,7 +1919,7 @@ export function __sv2_Editor({
                         <tr>
                           <th>型号 / 入库单号</th>
                           <th className="__sv2_n">可售（件）</th>
-                          <th className="__sv2_n">已出（件）</th>
+                          {!isNew ? <th className="__sv2_n">已出（件）</th> : null}
                           <th className="__sv2_n">销售数量（件）</th>
                           <th className="__sv2_n">销售单价（元）</th>
                           <th className="__sv2_n">金额（元）</th>
@@ -2073,45 +2086,57 @@ export function __sv2_Editor({
                                               </span>
                                             ) : null}
                                             <small>余 {x.availableQty}</small>
-                                            <__sv2_Input
-                                              label={
-                                                "第" +
-                                                (k + 1) +
-                                                "行批次" +
-                                                (j + 1) +
-                                                "分配数量"
-                                              }
-                                              inputMode="numeric"
-                                              value={x.qty}
-                                              disabled={locked}
-                                              onChange={(v: any) =>
-                                                changeLine(k, {
-                                                  allocations:
-                                                    l.allocations.map(
-                                                      (y: any, n: any) =>
-                                                        n === j
-                                                          ? { ...y, qty: v }
-                                                          : y,
-                                                    ),
-                                                })
-                                              }
-                                            />
-                                            <button
-                                              type="button"
-                                              className="__sv2_link"
-                                              disabled={locked}
-                                              onClick={() =>
-                                                changeLine(k, {
-                                                  allocations:
-                                                    l.allocations.filter(
-                                                      (_: any, n: any) =>
-                                                        n !== j,
-                                                    ),
-                                                })
-                                              }
-                                            >
-                                              移除
-                                            </button>
+                                            {(l.allocations?.length ?? 0) > 1 ? (
+                                              <>
+                                                <__sv2_Input
+                                                  label={
+                                                    "第" +
+                                                    (k + 1) +
+                                                    "行批次" +
+                                                    (j + 1) +
+                                                    "分配数量"
+                                                  }
+                                                  inputMode="numeric"
+                                                  value={x.qty}
+                                                  disabled={locked}
+                                                  onChange={(v: any) => {
+                                                    const nextAllocs =
+                                                      l.allocations.map(
+                                                        (y: any, n: any) =>
+                                                          n === j
+                                                            ? { ...y, qty: v }
+                                                            : y,
+                                                      );
+                                                    changeLine(k, {
+                                                      allocations: nextAllocs,
+                                                      qty: sumAllocQty(
+                                                        nextAllocs,
+                                                      ),
+                                                    });
+                                                  }}
+                                                />
+                                                <button
+                                                  type="button"
+                                                  className="__sv2_link"
+                                                  disabled={locked}
+                                                  onClick={() => {
+                                                    const nextAllocs =
+                                                      l.allocations.filter(
+                                                        (_: any, n: any) =>
+                                                          n !== j,
+                                                      );
+                                                    changeLine(k, {
+                                                      allocations: nextAllocs,
+                                                      qty: sumAllocQty(
+                                                        nextAllocs,
+                                                      ),
+                                                    });
+                                                  }}
+                                                >
+                                                  移除
+                                                </button>
+                                              </>
+                                            ) : null}
                                           </>
                                         ) : null}
                                       </div>
@@ -2151,30 +2176,44 @@ export function __sv2_Editor({
                                     ? availableFor(l)
                                     : "—"}
                                 </td>
-                                <td className="__sv2_n __sv2_shipped">
-                                  <span className="__sv2_readonly_number" aria-label={"第" + (k + 1) + "行已出数量"}>
-                                    {Number(l.shippedQty ?? 0).toLocaleString("en-US")}
-                                  </span>
-                                </td>
+                                {!isNew ? (
+                                  <td className="__sv2_n __sv2_shipped">
+                                    <span className="__sv2_readonly_number" aria-label={"第" + (k + 1) + "行已出数量"}>
+                                      {Number(l.shippedQty ?? 0).toLocaleString("en-US")}
+                                    </span>
+                                  </td>
+                                ) : null}
                                 <td className="__sv2_n">
-                                  <__sv2_Input
-                                    label={"第" + (k + 1) + "行销售数量"}
-                                    inputMode="numeric"
-                                    value={l.qty}
-                                    disabled={locked}
-                                    onChange={(v: any) =>
-                                      changeLine(k, {
-                                        qty: v,
-                                        ...(isNew && l.allocations.length === 1
-                                          ? {
-                                              allocations: [
-                                                { ...l.allocations[0], qty: v },
-                                              ],
-                                            }
-                                          : {}),
-                                      })
-                                    }
-                                  />
+                                  {isNew &&
+                                  form.source === "company_stock" &&
+                                  (l.allocations?.length ?? 0) > 1 ? (
+                                    <span
+                                      className="__sv2_readonly_number"
+                                      aria-label={"第" + (k + 1) + "行销售数量"}
+                                      title="由左侧多批次数量自动合计"
+                                    >
+                                      {l.qty || "0"}
+                                    </span>
+                                  ) : (
+                                    <__sv2_Input
+                                      label={"第" + (k + 1) + "行销售数量"}
+                                      inputMode="numeric"
+                                      value={l.qty}
+                                      disabled={locked}
+                                      onChange={(v: any) =>
+                                        changeLine(k, {
+                                          qty: v,
+                                          ...(isNew && l.allocations.length === 1
+                                            ? {
+                                                allocations: [
+                                                  { ...l.allocations[0], qty: v },
+                                                ],
+                                              }
+                                            : {}),
+                                        })
+                                      }
+                                    />
+                                  )}
                                 </td>
                                 <td className="__sv2_n">
                                   <__sv2_Input
@@ -2222,7 +2261,7 @@ export function __sv2_Editor({
                           })
                         ) : (
                           <tr>
-                            <td colSpan={7} className="__sv2_muted">
+                            <td colSpan={isNew ? 6 : 7} className="__sv2_muted">
                               {form.source === "company_stock"
                                 ? "请先选择公司库存批次"
                                 : "请选择关联需求"}
@@ -2307,6 +2346,8 @@ export function __sv2_Editor({
                     利润以保存后为准
                   </small>
                 ) : null}
+                {!isNew ? (
+                  <>
                 <section className="aui-data-panel __sv2_card">
                   <div className="__sv2_heading __sv2_registration_heading">
                     <strong>收款</strong>
@@ -2655,6 +2696,8 @@ export function __sv2_Editor({
                     </div>
                   ) : null}
                 </section>
+                  </>
+                ) : null}
               </aside>
             </div>
           )}

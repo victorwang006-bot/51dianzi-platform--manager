@@ -3,7 +3,7 @@ import * as React from "react";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const runtime = vi.hoisted(() => ({ order: null as any, orders: null as any[] | null, enabled: true, create: vi.fn(), revise: vi.fn(), cancel: vi.fn(), fetch: vi.fn(), queries: [] as string[] }));
+const runtime = vi.hoisted(() => ({ order: null as any, orders: null as any[] | null, lots: [] as any[], enabled: true, create: vi.fn(), revise: vi.fn(), cancel: vi.fn(), fetch: vi.fn(), queries: [] as string[] }));
 vi.mock("../../../../api/business-auth", () => ({ useAuth: () => ({ user: { id: 7, name: "合成销售员" }, isAuthenticated: true, loading: false }) }));
 vi.mock("../components/companyStock/useCompanyStockSession", () => ({ useCompanyStockScope: () => ({ ready: runtime.enabled, identityKey: "synthetic-identity", storageScope: "synthetic-scope" }) }));
 vi.mock("../../../../BusinessScope", () => ({
@@ -17,7 +17,7 @@ vi.mock("../../../../../lib/adminNewInformation", () => ({ useAdminNewInformatio
 }), useAdminNewInformationRowContext: () => undefined }));
 vi.mock("../../../../api/business-trpc", () => {
   const query = (name: string) => ({
-    useQuery: (input: any, options: any = {}) => { runtime.queries.push(name); const listItems = runtime.orders ?? (runtime.order ? [runtime.order] : []); return { data: name === "list" ? { items: listItems, total: listItems.length } : name === "get" && input?.id ? runtime.order : { items: [], total: 0 }, isSuccess: true, isFetching: false, isError: false, refetch: vi.fn() }; },
+    useQuery: (input: any, options: any = {}) => { runtime.queries.push(name); const listItems = runtime.orders ?? (runtime.order ? [runtime.order] : []); return { data: name === "list" ? { items: listItems, total: listItems.length } : name === "companyStockCandidates" ? { items: runtime.lots, total: runtime.lots.length } : name === "get" && input?.id ? runtime.order : { items: [], total: 0 }, isSuccess: true, isFetching: false, isError: false, refetch: vi.fn() }; },
     useMutation: () => ({ mutateAsync: name === "createCompanyStock" ? runtime.create : name === "revise" ? runtime.revise : name === "cancel" ? runtime.cancel : vi.fn().mockResolvedValue({}), isPending: false }),
     fetch: runtime.fetch, invalidate: vi.fn(),
   });
@@ -35,7 +35,7 @@ function order() { return { id: 11, customerId: 1, customerName: "合成客户",
 let root: Root, host: HTMLDivElement;
 beforeEach(() => {
   Object.assign(globalThis, { React, IS_REACT_ACT_ENVIRONMENT: true, IntersectionObserver: class { constructor(_: any) {} observe() {} disconnect() {} } });
-  vi.clearAllMocks(); sessionStorage.clear(); runtime.order = order(); runtime.orders = null; runtime.enabled = true; runtime.queries = [];
+  vi.clearAllMocks(); sessionStorage.clear(); runtime.order = order(); runtime.orders = null; runtime.lots = []; runtime.enabled = true; runtime.queries = [];
   runtime.fetch.mockImplementation(async () => runtime.order); runtime.create.mockResolvedValue({ id: 11, orderNumber: "SYNTHETIC-11" }); runtime.revise.mockResolvedValue({}); runtime.cancel.mockResolvedValue({ id: 11, version: 2, status: "cancelled" });
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
@@ -65,12 +65,12 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
   });
   it("冻结创建网络失败后重试的 payload 与 requestId 完全一致", async () => {
     runtime.create.mockRejectedValueOnce(new Error("NetworkError")); await render(recovery()); await click("重试原请求");
-    expect(host.textContent).toContain("不要重复创建"); expect(button("关闭").disabled).toBe(true);
+    expect(host.textContent).toContain("勿重复新建"); expect(button("关闭").disabled).toBe(true);
     await click("重试原请求"); expect(runtime.create).toHaveBeenCalledTimes(2); expect(runtime.create.mock.calls[1][0]).toEqual(runtime.create.mock.calls[0][0]);
   });
   it("创建成功费用失败转编辑且保留费用；补录成功不再 create", async () => {
     runtime.revise.mockRejectedValueOnce({ data: { code: "BAD_REQUEST" }, message: '[{"path":["expenses"]}]' });
-    await render(recovery()); await click("重试原请求"); expect(runtime.create).toHaveBeenCalledOnce(); expect(host.textContent).toContain("订单已创建，但销售费用未保存"); expect(host.querySelector<HTMLInputElement>('[aria-label="费用第1行金额"]')!.value).toBe("1.2345");
+    await render(recovery()); await click("重试原请求"); expect(runtime.create).toHaveBeenCalledOnce(); expect(host.textContent).toContain("订单已创建，费用未保存，请补录"); expect(host.querySelector<HTMLInputElement>('[aria-label="费用第1行金额"]')!.value).toBe("1.2345");
     await click("保存修改"); await fill("修改原因", "补录创建费用"); await click("确认保存");
     expect(runtime.create).toHaveBeenCalledOnce(); expect(runtime.revise).toHaveBeenCalledTimes(2); expect(runtime.revise.mock.calls[1][0].expenses).toEqual([{ title: "运费", amount: "1.2345", note: "合成费用" }]);
   });
@@ -214,6 +214,55 @@ describe("业务订单 v2 实际入口组件（仅合成传输）", () => {
     expect(slipBtn?.textContent).toContain("RK202612140015");
     await act(async () => slipBtn!.click());
     expect(onInspectInbound).toHaveBeenCalledWith(502, "RK202612140015");
+  });
+  it("新建业务订单隐藏已出列与右侧收款出货卡片，单批次仅保留右侧数量框，多批次自动合计，保存后原地展示收款出货", async () => {
+    runtime.lots = [
+      { lotId: 101, partNumber: "PN", brand: "TI", pkg: "QFN", dc: "25+", availableQty: 500, inboundSlipNo: "RK202612170001", unitCost: "1.5" },
+      { lotId: 102, partNumber: "PN", brand: "TI", pkg: "QFN", dc: "25+", availableQty: 300, inboundSlipNo: "RK202612170002", unitCost: "1.6" },
+    ];
+    await render({ new: true });
+    expect([...host.querySelectorAll("th")].map(x => x.textContent)).not.toContain("已出（件）");
+    expect(button("收款")).toBeUndefined();
+    expect(button("出货")).toBeUndefined();
+    expect(host.querySelector(".__sv2_side")?.textContent).toContain("销售汇总");
+
+    await click("选择客户");
+    await click("录入");
+    await click("保存新客户");
+    await click("＋ 添加物料");
+    const lotBtns1 = [...host.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.includes("RK202612170001"));
+    await act(async () => lotBtns1[0].click());
+    expect(host.textContent).toContain("RK202612170001");
+    expect(host.querySelector('[aria-label="第1行批次1分配数量"]')).toBeNull();
+    expect(host.querySelectorAll(".__sv2_allocation button").length).toBe(0);
+
+    await fill("第1行销售数量", "200");
+    expect(host.querySelector(".__sv2_total")?.textContent).toContain("合计 200 件");
+
+    await click("＋ 加批次");
+    const lotBtns2 = [...host.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.includes("RK202612170002"));
+    await act(async () => lotBtns2[0].click());
+    expect(host.querySelector<HTMLInputElement>('[aria-label="第1行批次1分配数量"]')?.value).toBe("200");
+    expect(host.querySelector<HTMLInputElement>('[aria-label="第1行批次2分配数量"]')?.value).toBe("");
+    expect(host.querySelector('input[aria-label="第1行销售数量"]')).toBeNull();
+    expect(host.querySelector('[aria-label="第1行销售数量"]')?.textContent).toBe("200");
+    await fill("第1行批次2分配数量", "50");
+    expect(host.querySelector('[aria-label="第1行销售数量"]')?.textContent).toBe("250");
+    expect(host.querySelector(".__sv2_total")?.textContent).toContain("合计 250 件");
+
+    const removeBtns = [...host.querySelectorAll<HTMLButtonElement>(".__sv2_allocation button")].filter(b => b.textContent?.trim() === "移除");
+    expect(removeBtns.length).toBe(2);
+    await act(async () => removeBtns[1].click());
+    expect(host.querySelector('[aria-label="第1行批次1分配数量"]')).toBeNull();
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="第1行销售数量"]')?.value).toBe("200");
+
+    await fill("第1行销售单价", "3.9");
+    await click("保存订单");
+    expect(runtime.create).toHaveBeenCalledOnce();
+    expect(runtime.create.mock.calls[0][0].items[0]).toMatchObject({ qty: 200, agreedUnitPrice: "3.9", allocations: [{ lotId: 101, qty: 200 }] });
+    expect([...host.querySelectorAll("th")].map(x => x.textContent)).toContain("已出（件）");
+    expect(button("收款")).toBeDefined();
+    expect(button("出货")).toBeDefined();
   });
 
 });
