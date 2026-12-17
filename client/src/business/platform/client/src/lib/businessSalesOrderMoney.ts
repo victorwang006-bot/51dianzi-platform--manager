@@ -99,19 +99,33 @@ export function __sv2_known(o: any) {
     o?.profitBreakdown?.netProfit != null
   );
 }
+function __sv2_extractChineseMessage(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^[\[{]/.test(trimmed)) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const list = Array.isArray(parsed) ? parsed : [parsed];
+      for (const item of list) {
+        const msg = String(item?.message ?? "").trim();
+        if (msg && /[\u4e00-\u9fff]/.test(msg)) return msg;
+      }
+    } catch {}
+    return "";
+  }
+  return /[\u4e00-\u9fff]/.test(trimmed) ? trimmed : "";
+}
 export function __sv2_error(err: any) {
   const code = err?.data?.code ?? err?.shape?.data?.code ?? "",
-    raw = String(err?.message ?? "");
+    raw = String(err?.message ?? ""),
+    cn = __sv2_extractChineseMessage(raw);
   if (["FORBIDDEN", "UNAUTHORIZED"].includes(code) || /403|401/.test(raw))
-    return "登录或操作权限已变化，请重新登录并刷新订单。";
-  if (code === "NOT_FOUND") return "订单、客户或批次已不可访问，请刷新后重试。";
-  if (code === "CONFLICT")
-    return /[\u4e00-\u9fff]/.test(raw) && !/^\s*[\[{]/.test(raw)
-      ? raw
-      : "订单版本或库存已变化，请重新读取后核对。";
+    return "登录或权限已失效，请重新登录";
+  if (code === "NOT_FOUND") return cn || "客户或库存批次不存在，请刷新";
+  if (code === "CONFLICT") return cn || "订单或库存已变动，请刷新重试";
   if (code === "BAD_REQUEST" || /^\s*[\[{]/.test(raw) || /Zod|JSON/.test(raw))
-    return "提交内容不符合服务器校验，请检查数量、单价、费用名称、确认说明和日期。";
-  return "网络异常或服务暂不可用，结果尚未确认。请重试原请求，不要重复创建订单。";
+    return cn || "提交参数有误，请核对后重试";
+  return "网络异常，请重试（勿重复新建）";
 }
 export function __sv2_receiptKey(scope: any) {
   return "sv2-created-receipt:" + scope;
@@ -355,7 +369,7 @@ export function __sv2_validate(f: any, o: any) {
   if (!f.lines.length || f.lines.length > (o ? 200 : 100))
     errors.push("请选择1至" + (o ? 200 : 100) + "行物料");
   if (f.confirmationNote.length > 500)
-    errors.push("客户确认说明最多500字");
+    errors.push("确认说明最多500字");
   if (!o && f.source === "demand" && !f.demand) errors.push("请选择关联需求");
   let total = 0n;
   const requested = new Map();
@@ -367,34 +381,34 @@ export function __sv2_validate(f: any, o: any) {
       !Number.isSafeInteger(q) ||
       q > 999999999
     )
-      errors.push(name + "：数量须为1至999999999的整数");
+      errors.push(name + "：数量须为正整数");
     if (!__sv2_PRICE.test(String(l.price)))
-      errors.push(name + "：单价须为非负金额，最多4位小数");
+      errors.push(name + "：单价最多4位小数");
     else if (Number.isSafeInteger(q) && q > 0)
       total += __sv2_micro(l.price) * BigInt(q);
     if (!o && f.source === "company_stock") {
-      if (!l.allocations?.length) errors.push(name + "：请选择公司库存批次");
+      if (!l.allocations?.length) errors.push(name + "：请选择库存批次");
       let sum = 0;
       for (const x of l.allocations ?? []) {
         const n = Number(x.qty);
         if (!/^[1-9]\d*$/.test(String(x.qty)))
-          errors.push(name + "：批次分配须为正整数");
+          errors.push(name + "：批次数量须为正整数");
         sum += n;
         const used = (requested.get(x.lotId) ?? 0) + n;
         requested.set(x.lotId, used);
         if (x.availableQty != null && used > x.availableQty)
-          errors.push(name + "：超过批次可售 " + x.availableQty);
+          errors.push(name + "：超过可售数量 " + x.availableQty);
       }
-      if (sum !== q) errors.push(name + "：批次分配合计须等于销售数量");
+      if (sum !== q) errors.push(name + "：批次数量合计须等于销售数量");
     }
   }
   if (total > 999999999999999900n) errors.push("订单金额超出允许范围");
   if (f.expenses.length > 30) errors.push("销售费用最多30行");
   for (const [k, e] of f.expenses.entries()) {
     if (!e.title.trim() || e.title.length > 64)
-      errors.push("费用第" + (k + 1) + "行：请填写项目，最多64字");
+      errors.push("费用第" + (k + 1) + "行：请填名称（64字内）");
     if (!__sv2_PRICE.test(e.amount))
-      errors.push("费用第" + (k + 1) + "行：金额须为非负数，最多4位小数");
+      errors.push("费用第" + (k + 1) + "行：金额最多4位小数");
     if (e.note.length > 500) errors.push("费用备注最多500字");
   }
   return errors;

@@ -1267,8 +1267,7 @@ export function __sv2_Editor({
             __sv2_receipt(identity.storageScope, { id, expenses: frozen.expenses });
           }
           setError(
-            "订单已创建，但销售费用未保存，请打开订单补录。当前已转为该订单编辑态；" +
-              __sv2_error(err),
+            "订单已创建，费用未保存，请补录：" + __sv2_error(err),
           );
         }
       }
@@ -1287,7 +1286,7 @@ export function __sv2_Editor({
       return;
     }
     if (!isNew && !pending && !reason.trim()) {
-      setError("请填写修改原因（最多200字）");
+      setError("请填写修改原因（200字内）");
       return;
     }
     let operation = pending;
@@ -2617,7 +2616,7 @@ export function __sv2_Editor({
                                 )
                               ) {
                                 setError(
-                                  "请选择出货数量，须为正整数且不超过批次待出数量。",
+                                  "出货数量须为正整数且不超待出量",
                                 );
                                 return;
                               }
@@ -2625,7 +2624,7 @@ export function __sv2_Editor({
                                 ship.method === "express" &&
                                 (!ship.company.trim() || !ship.number.trim())
                               ) {
-                                setError("请填写快递公司和快递单号。");
+                                setError("请填写快递公司和单号");
                                 return;
                               }
                               shipRequest.current ??= {

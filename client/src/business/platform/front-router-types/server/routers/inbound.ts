@@ -1910,7 +1910,7 @@ export const inboundRouter = router({
       bundlePartNumber: z.string().trim().min(1).max(128),
       bundleBrand: optionalTrimmed(64),
       bundleQty: z.number().int().positive().max(MAX_INBOUND_QTY).default(1),
-      plannedSalePrice: z.number().min(0).max(MAX_INBOUND_UNIT_COST).nullable().optional(),
+      plannedSalePrice: z.number().positive().max(MAX_INBOUND_UNIT_COST),
       location: optionalTrimmed(64),
       note: optionalTrimmed(255),
       reason: inboundCancelReasonSchema.default("低价值物料打包归并清尾"),

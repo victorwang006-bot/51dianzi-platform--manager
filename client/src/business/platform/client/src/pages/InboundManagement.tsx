@@ -1183,21 +1183,25 @@ export default function InboundManagement() {
       reason,
     } = memberBundleState;
     if (!partNumber.trim()) {
-      setMemberBundleError("请输入打包后的清尾包名称/料号");
+      setMemberBundleError("请填写清尾包名称");
       return;
     }
     const parsedQty = Number(qty.trim());
     if (!Number.isInteger(parsedQty) || parsedQty < 1) {
-      setMemberBundleError("清尾包数量必须为大于等于 1 的整数");
+      setMemberBundleError("数量须为正整数");
+      return;
+    }
+    if (!plannedSalePrice.trim()) {
+      setMemberBundleError("请填写清尾价");
       return;
     }
     const parsedPlanned = parsePlannedSalePriceInput(plannedSalePrice);
-    if (!parsedPlanned.ok) {
-      setMemberBundleError(parsedPlanned.message);
+    if (!parsedPlanned.ok || parsedPlanned.value == null || parsedPlanned.value <= 0) {
+      setMemberBundleError("清尾价须大于 0");
       return;
     }
     if (reason.trim().length < 2) {
-      setMemberBundleError("请填写至少 2 个字的归并原因");
+      setMemberBundleError("请填写归并原因（至少2字）");
       return;
     }
     setMemberBundleSaving(true);
@@ -1221,13 +1225,13 @@ export default function InboundManagement() {
         );
       }
       toast.success(
-        `已将 ${res.bundledCount} 条物料打包归并为 ${res.bundleSlipNo}，整单打包总价与其余物料保持不变`,
-        { position: "bottom-right", duration: 3200 },
+        `已归并 ${res.bundledCount} 条物料为 ${res.bundleSlipNo}`,
+        { position: "bottom-right", duration: 2400 },
       );
       setMemberBundleState(null);
       await refreshAfterMemberAction();
     } catch (error: any) {
-      setMemberBundleError(error?.message || "打包归并清尾失败");
+      setMemberBundleError(error?.message || "归并失败，请重试");
     } finally {
       setMemberBundleSaving(false);
     }
@@ -3641,25 +3645,12 @@ export default function InboundManagement() {
               if (!memberBundleSaving) setMemberBundleState(null);
             }}
             width="580px"
-            label="一键打包归并清尾"
+            label="归并清尾包"
             overlayClassName="z-[60]"
           >
             <h3 className="text-[18px] font-semibold">
-              将 {memberBundleState.members.length} 条物料归并为 1 条清尾包
+              归并清尾包（{memberBundleState.members.length} 条）
             </h3>
-            <p className="mt-1 text-[12px] text-[#64748b] break-all">
-              将被归并：
-              {memberBundleState.members
-                .slice(0, 5)
-                .map((m) => `${m.partNumber}×${fmtQty(Number(m.actualQty ?? m.qty))}`)
-                .join("、")}
-              {memberBundleState.members.length > 5
-                ? ` 等 ${memberBundleState.members.length} 项`
-                : ""}
-            </p>
-            <div className="mt-3 rounded-lg bg-[#eff6ff] px-3.5 py-2.5 text-[12px] text-[#1e40af]">
-              归并后将在本单同一打包池内生成 1 条可出货清尾包，并自动作废原细碎明细；<strong>整单打包总价、采购费用、付款记录与其余高价值物料完全不受影响</strong>。后续可直接对清尾包建业务订单出货，成交额将自动计入整单回本与真实已实现利润。
-            </div>
             <div className="mt-3 grid grid-cols-2 gap-3">
               <Field label="清尾包名称 / 料号" required>
                 <input
@@ -3689,7 +3680,7 @@ export default function InboundManagement() {
                   placeholder="如：混合/阻容感"
                 />
               </Field>
-              <Field label="清尾包数量（套/包/盘）" required>
+              <Field label="清尾包数量" required>
                 <input
                   className="crm-input w-full"
                   type="number"
@@ -3704,10 +3695,11 @@ export default function InboundManagement() {
                   }
                 />
               </Field>
-              <Field label="拟定预计清尾售价（元/包）">
+              <Field label="清尾价（元/包）" required>
                 <input
                   className="crm-input w-full"
                   inputMode="decimal"
+                  required
                   disabled={memberBundleSaving}
                   value={memberBundleState.plannedSalePrice}
                   onChange={(event) =>
@@ -3717,7 +3709,7 @@ export default function InboundManagement() {
                         : prev,
                     )
                   }
-                  placeholder="如 150（选填）"
+                  placeholder="必填，如 150"
                 />
               </Field>
               <Field label="库房位置">
@@ -3749,7 +3741,7 @@ export default function InboundManagement() {
               </Field>
             </div>
             <div className="mt-3">
-              <Field label="补充备注（系统会自动附带原始物料清单摘要）">
+              <Field label="备注">
                 <input
                   className="crm-input w-full"
                   maxLength={255}
@@ -3760,7 +3752,7 @@ export default function InboundManagement() {
                       prev ? { ...prev, note: event.target.value } : prev,
                     )
                   }
-                  placeholder="选填，例如：打包给华强北清尾商"
+                  placeholder="选填"
                 />
               </Field>
             </div>
@@ -3787,13 +3779,14 @@ export default function InboundManagement() {
                 disabled={
                   memberBundleSaving ||
                   !memberBundleState.partNumber.trim() ||
+                  !memberBundleState.plannedSalePrice.trim() ||
                   memberBundleState.reason.trim().length < 2
                 }
                 onClick={() => void handleSubmitBundleMembers()}
               >
                 {memberBundleSaving
-                  ? "归并生成中…"
-                  : `确认归并生成清尾包`}
+                  ? "归并中…"
+                  : "确认归并"}
               </button>
             </div>
           </Modal>

@@ -36,15 +36,15 @@ describe("销售 v2 上线金额与校验", () => {
   });
   it("同批次跨物料重复占用按总量校验", () => {
     const f = form(); f.lines[1].allocations = [{ lotId: 1, qty: "3", availableQty: 3 }];
-    expect(__sv2_validate(f, null)).toContain("PN2：超过批次可售 3");
+    expect(__sv2_validate(f, null)).toContain("PN2：超过可售数量 3");
   });
-  it("批次合计必须等于销售数量", () => { const f = form(); f.lines[0].allocations[0].qty = "2"; expect(__sv2_validate(f, null)).toContain("PN：批次分配合计须等于销售数量"); });
+  it("批次合计必须等于销售数量", () => { const f = form(); f.lines[0].allocations[0].qty = "2"; expect(__sv2_validate(f, null)).toContain("PN：批次数量合计须等于销售数量"); });
   it("已有订单支持修改数量与单价，仅拦截非正整数与负数", () => {
     const f = { ...form(), lines: [{ partNumber: "PN", qty: "1", price: "1", shippedQty: 2 }], expenses: [] };
     expect(__sv2_validate(f, { paidAmount: "1", monthlyAmount: "1" })).toEqual([]);
     const bad = { ...form(), lines: [{ partNumber: "PN", qty: "0", price: "-1", shippedQty: 2 }], expenses: [] };
     const errors = __sv2_validate(bad, { paidAmount: "1", monthlyAmount: "1" });
-    expect(errors.some(e => e.includes("数量须为"))).toBe(true); expect(errors.some(e => e.includes("单价须为"))).toBe(true);
+    expect(errors.some(e => e.includes("数量须为"))).toBe(true); expect(errors.some(e => e.includes("单价最多4位小数"))).toBe(true);
   });
   it("超限金额与超长确认说明仍前置拒绝", () => {
     const f = { ...form(), confirmationNote: "确".repeat(501), lines: [{ qty: "999999999", price: "99999999999999.9999" }] };
@@ -74,8 +74,10 @@ describe("销售 v2 上线金额与校验", () => {
     expect(__sv2_editPreview(o, f)!.items[0].allocations).toEqual([{ lotId: 11, qty: 3 }]);
   });
   it("网络、权限、结构校验错误均为上线中文提示", () => {
-    expect(__sv2_error({ data: { code: "BAD_REQUEST" }, message: '[{"path":["expenses"]}]' })).toContain("服务器校验");
+    expect(__sv2_error({ data: { code: "BAD_REQUEST" }, message: '[{"path":["expenses"]}]' })).toBe("提交参数有误，请核对后重试");
+    expect(__sv2_error({ data: { code: "BAD_REQUEST" }, message: '[{"path":["dueDate"],"message":"交付日期无效"}]' })).toBe("交付日期无效");
+    expect(__sv2_error({ data: { code: "BAD_REQUEST" }, message: "请填写清尾价" })).toBe("请填写清尾价");
     expect(__sv2_error({ data: { code: "FORBIDDEN" } })).toContain("权限");
-    expect(__sv2_error(new Error("NetworkError"))).toContain("不要重复创建");
+    expect(__sv2_error(new Error("NetworkError"))).toContain("勿重复新建");
   });
 });
