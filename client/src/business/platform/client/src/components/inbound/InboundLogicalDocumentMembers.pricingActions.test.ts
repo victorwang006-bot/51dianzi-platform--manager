@@ -84,6 +84,7 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
   it("展开明细表渲染明细号、长料号省略+复制、行内拟定价快改，以及主行/非主行编辑与删除权限", async () => {
     const onSavePlannedSalePrice = vi.fn().mockResolvedValue(undefined);
     const onSaveNote = vi.fn().mockResolvedValue(undefined);
+    const onSaveLocation = vi.fn().mockResolvedValue(undefined);
     const onEditMember = vi.fn();
     const onDeleteMember = vi.fn();
     const longPart = "STM32H743VIT6-VERY-LONG-SPEC-DESCRIPTION-FOR-ABBREVIATION-TEST-2026";
@@ -158,6 +159,7 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
           costTotalText: "¥13,559.69",
           onSavePlannedSalePrice,
           onSaveNote,
+          onSaveLocation,
           onEditMember,
           onDeleteMember,
         }),
@@ -292,6 +294,42 @@ describe("采购入库：拟定价 + 操作列 + 方案3A明细号 + 方案4A长
     expect(escEvent.defaultPrevented).toBe(true);
     expect(noteInput2?.value).toBe("");
     expect(onSaveNote).toHaveBeenCalledTimes(1);
+
+    // 库房位置常驻行内直接输入：第 1 行回车保存并跳到第 2 行库房位置输入框
+    const locInput1 = host.querySelector<HTMLInputElement>('input[aria-label="库房位置 RK202612140029"]');
+    const locInput2 = host.querySelector<HTMLInputElement>('input[aria-label="库房位置 RK202612140030"]');
+    expect(locInput1?.value).toBe("A1");
+    expect(locInput2?.value).toBe("A2");
+    locInput1!.focus();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(locInput1, "华强北B区");
+      locInput1!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      locInput1!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onSaveLocation).toHaveBeenCalledTimes(1);
+    expect(onSaveLocation).toHaveBeenCalledWith(doc.items[0], "华强北B区");
+    expect(document.activeElement).toBe(locInput2);
+
+    // 已入库行清空库房位置时阻止提交并标红，按 Escape 恢复原值
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(locInput2, "   ");
+      locInput2!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      locInput2!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onSaveLocation).toHaveBeenCalledTimes(1);
+    expect(locInput2?.getAttribute("aria-invalid")).toBe("true");
+    const locEsc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(async () => {
+      locInput2!.dispatchEvent(locEsc);
+    });
+    expect(locEsc.defaultPrevented).toBe(true);
+    expect(locInput2?.value).toBe("A2");
   });
 
   it("只读模式（详情弹窗/个人中心）正确展示格式化拟定价与备注原文", async () => {

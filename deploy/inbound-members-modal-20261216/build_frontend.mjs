@@ -373,6 +373,8 @@ async function main() {
   assert(listBuild.code.includes('输入价格'), 'Missing direct inline price input placeholder in compiled list');
   assert(listBuild.code.includes('填写备注'), 'Missing 3A direct inline note input placeholder in compiled list');
   assert(listBuild.code.includes('noteOnly'), 'Missing lightweight noteOnly save call in compiled list');
+  assert(listBuild.code.includes('填写库房'), 'Missing direct inline location input placeholder in compiled list');
+  assert(listBuild.code.includes('locationOnly'), 'Missing lightweight locationOnly save call in compiled list');
   assert(listBuild.code.includes('plannedSalePriceOnly'), 'Missing quick plannedSalePrice save in compiled list');
   assert(listBuild.code.includes('allowSinglePackageMember'), 'Missing single package member delete in compiled list');
   assert(listBuild.code.includes('序号'), 'Missing sequence column header in compiled list');

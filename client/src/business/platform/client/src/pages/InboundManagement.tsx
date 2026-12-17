@@ -845,6 +845,23 @@ export default function InboundManagement() {
     [memberUpdateDetailsMutation, refreshAfterMemberAction],
   );
 
+  const handleSaveMemberLocation = useCallback(
+    async (member: any, location: string) => {
+      try {
+        await memberUpdateDetailsMutation.mutateAsync({
+          id: member.id,
+          location,
+          locationOnly: true,
+        });
+        await refreshAfterMemberAction();
+      } catch (error: any) {
+        toast.error(error?.message || "保存库房位置失败");
+        throw error;
+      }
+    },
+    [memberUpdateDetailsMutation, refreshAfterMemberAction],
+  );
+
   useEffect(() => {
     if (!membersModalDoc) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -3296,6 +3313,7 @@ export default function InboundManagement() {
               }
               onSavePlannedSalePrice={handleSaveMemberPlannedSalePrice}
               onSaveNote={handleSaveMemberNote}
+              onSaveLocation={handleSaveMemberLocation}
               onEditMember={handleOpenEditMember}
               onDeleteMember={handleOpenDeleteMember}
               onBatchDeleteMembers={handleOpenBatchDeleteMembers}

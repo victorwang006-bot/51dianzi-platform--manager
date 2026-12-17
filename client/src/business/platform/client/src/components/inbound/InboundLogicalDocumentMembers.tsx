@@ -85,6 +85,7 @@ export function InboundLogicalDocumentMembers({
   attachments = false,
   onSavePlannedSalePrice,
   onSaveNote,
+  onSaveLocation,
   onEditMember,
   onDeleteMember,
   onBatchDeleteMembers,
@@ -108,25 +109,34 @@ export function InboundLogicalDocumentMembers({
   const [priceFeedback, setPriceFeedback] = React.useState<Record<number, InlineCellFeedback>>({});
   const [noteDrafts, setNoteDrafts] = React.useState<Record<number, string>>({});
   const [noteFeedback, setNoteFeedback] = React.useState<Record<number, InlineCellFeedback>>({});
+  const [locationDrafts, setLocationDrafts] = React.useState<Record<number, string>>({});
+  const [locationFeedback, setLocationFeedback] = React.useState<Record<number, InlineCellFeedback>>({});
   const selectAllRef = React.useRef<HTMLInputElement | null>(null);
 
   const priceInputRefs = React.useRef<Record<number, HTMLInputElement | null>>({});
   const noteInputRefs = React.useRef<Record<number, HTMLInputElement | null>>({});
+  const locationInputRefs = React.useRef<Record<number, HTMLInputElement | null>>({});
   const priceSkipBlurRef = React.useRef<Record<number, boolean>>({});
   const noteSkipBlurRef = React.useRef<Record<number, boolean>>({});
+  const locationSkipBlurRef = React.useRef<Record<number, boolean>>({});
   const priceInFlightRef = React.useRef<Record<number, string>>({});
   const noteInFlightRef = React.useRef<Record<number, string>>({});
+  const locationInFlightRef = React.useRef<Record<number, string>>({});
   const priceSeqRef = React.useRef<Record<number, number>>({});
   const noteSeqRef = React.useRef<Record<number, number>>({});
+  const locationSeqRef = React.useRef<Record<number, number>>({});
   const priceTimersRef = React.useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const noteTimersRef = React.useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  const locationTimersRef = React.useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const lastServerPriceRef = React.useRef<Record<number, string>>({});
   const lastServerNoteRef = React.useRef<Record<number, string>>({});
+  const lastServerLocationRef = React.useRef<Record<number, string>>({});
 
   React.useEffect(() => {
     return () => {
       for (const timer of Object.values(priceTimersRef.current)) clearTimeout(timer);
       for (const timer of Object.values(noteTimersRef.current)) clearTimeout(timer);
+      for (const timer of Object.values(locationTimersRef.current)) clearTimeout(timer);
     };
   }, []);
 
@@ -134,10 +144,12 @@ export function InboundLogicalDocumentMembers({
   React.useEffect(() => {
     const priceToClear: number[] = [];
     const noteToClear: number[] = [];
+    const locationToClear: number[] = [];
     for (const member of allMembers) {
       const id = Number(member.id);
       const serverPrice = formatInboundPricePlain(member.plannedSalePrice);
       const serverNote = String(member.note ?? "");
+      const serverLocation = String(member.location ?? "");
       if (
         id in lastServerPriceRef.current &&
         lastServerPriceRef.current[id] !== serverPrice &&
@@ -152,8 +164,16 @@ export function InboundLogicalDocumentMembers({
       ) {
         noteToClear.push(id);
       }
+      if (
+        id in lastServerLocationRef.current &&
+        lastServerLocationRef.current[id] !== serverLocation &&
+        locationInputRefs.current[id] !== window.document.activeElement
+      ) {
+        locationToClear.push(id);
+      }
       lastServerPriceRef.current[id] = serverPrice;
       lastServerNoteRef.current[id] = serverNote;
+      lastServerLocationRef.current[id] = serverLocation;
     }
     if (priceToClear.length > 0) {
       setPriceDrafts(prev => {
@@ -173,6 +193,19 @@ export function InboundLogicalDocumentMembers({
         let changed = false;
         const next = { ...prev };
         for (const id of noteToClear) {
+          if (id in next) {
+            delete next[id];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
+    if (locationToClear.length > 0) {
+      setLocationDrafts(prev => {
+        let changed = false;
+        const next = { ...prev };
+        for (const id of locationToClear) {
           if (id in next) {
             delete next[id];
             changed = true;
@@ -486,6 +519,99 @@ export function InboundLogicalDocumentMembers({
     void saveNoteValue(member, raw);
   };
 
+  const saveLocationValue = async (member: any, rawLocation: string) => {
+    if (!onSaveLocation || member.status === "cancelled") return;
+    const id = Number(member.id);
+    const nextLoc = rawLocation.trim();
+    if (nextLoc.length > 64) {
+      setLocationFeedback(prev => ({
+        ...prev,
+        [id]: { status: "error", message: "库房位置最多 64 字" },
+      }));
+      return;
+    }
+    if (member.status === "received" && !nextLoc) {
+      setLocationFeedback(prev => ({
+        ...prev,
+        [id]: { status: "error", message: "已入库物料库房位置不能为空" },
+      }));
+      return;
+    }
+    const prevLoc = String(member.location ?? "").trim();
+    if (prevLoc === nextLoc && !(id in locationInFlightRef.current)) {
+      setLocationDrafts(prev => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setLocationFeedback(prev =>
+        prev[id]?.status === "error" ? { ...prev, [id]: { status: "idle" } } : prev,
+      );
+      return;
+    }
+    if (locationInFlightRef.current[id] === nextLoc) return;
+    const seq = (locationSeqRef.current[id] || 0) + 1;
+    locationSeqRef.current[id] = seq;
+    locationInFlightRef.current[id] = nextLoc;
+    setLocationDrafts(prev => ({ ...prev, [id]: nextLoc }));
+    setLocationFeedback(prev => ({ ...prev, [id]: { status: "saving" } }));
+    try {
+      await onSaveLocation(member, nextLoc);
+      if (locationSeqRef.current[id] === seq) {
+        delete locationInFlightRef.current[id];
+        flashCellSaved(id, setLocationFeedback, locationTimersRef);
+      }
+    } catch (error: any) {
+      if (locationSeqRef.current[id] === seq) {
+        delete locationInFlightRef.current[id];
+        setLocationFeedback(prev => ({
+          ...prev,
+          [id]: { status: "error", message: error?.message || "保存库房位置失败" },
+        }));
+      }
+    }
+  };
+
+  const commitLocationCellDirection = (member: any, rowIndex: number, step: -1 | 0 | 1) => {
+    if (!onSaveLocation || member.status === "cancelled") return;
+    const id = Number(member.id);
+    const raw = locationDrafts[id] ?? String(member.location ?? "");
+    const trimmed = raw.trim();
+    if (trimmed.length > 64) {
+      setLocationFeedback(prev => ({
+        ...prev,
+        [id]: { status: "error", message: "库房位置最多 64 字" },
+      }));
+      return;
+    }
+    if (member.status === "received" && !trimmed) {
+      setLocationFeedback(prev => ({
+        ...prev,
+        [id]: { status: "error", message: "已入库物料库房位置不能为空" },
+      }));
+      return;
+    }
+    if (step !== 0) {
+      locationSkipBlurRef.current[id] = true;
+      const candidates =
+        step > 0
+          ? visibleMembers.slice(rowIndex + 1)
+          : visibleMembers.slice(0, rowIndex).reverse();
+      const targetMember = candidates.find(item => item.status !== "cancelled");
+      if (targetMember) {
+        const target = locationInputRefs.current[Number(targetMember.id)];
+        if (target) {
+          target.focus();
+          target.select();
+        }
+      } else {
+        locationInputRefs.current[id]?.blur();
+      }
+    }
+    void saveLocationValue(member, raw);
+  };
+
   return (
     <div className={modalMode ? "inbound-document-members i2-members-in-modal" : "inbound-document-members"}>
       <div className="i2-members-head">
@@ -797,6 +923,8 @@ export function InboundLogicalDocumentMembers({
                 const priceCellState = priceFeedback[id] || { status: "idle" };
                 const noteValue = noteDrafts[id] ?? String(member.note ?? "");
                 const noteCellState = noteFeedback[id] || { status: "idle" };
+                const locationValue = locationDrafts[id] ?? String(member.location ?? "");
+                const locationCellState = locationFeedback[id] || { status: "idle" };
                 const isPrimaryPoolRow = isPackagePrimaryMember(member);
                 const deleteBlockedReason = isCancelled
                   ? "该明细已删除"
@@ -972,8 +1100,71 @@ export function InboundLogicalDocumentMembers({
                       </td>
                     );
                   })()}
-                  <td className="i2-members-truncate" title={member.location || "未填库房位置"}>
-                    {member.location || "未填库房位置"}
+                  <td className="i2-members-note-cell">
+                    {onSaveLocation && !isCancelled ? (
+                      <input
+                        ref={node => {
+                          locationInputRefs.current[id] = node;
+                        }}
+                        type="text"
+                        maxLength={64}
+                        className={`crm-input i2-members-inline-input i2-members-note-input${
+                          locationCellState.status !== "idle" ? ` is-${locationCellState.status}` : ""
+                        }`}
+                        aria-label={`库房位置 ${member.slipNo}`}
+                        aria-invalid={locationCellState.status === "error" || undefined}
+                        placeholder="填写库房"
+                        title={
+                          locationCellState.status === "error"
+                            ? locationCellState.message
+                            : locationCellState.status === "saving"
+                              ? "正在保存库房位置…"
+                              : locationValue || "填写库房位置"
+                        }
+                        value={locationValue}
+                        onClick={event => event.stopPropagation()}
+                        onChange={event => {
+                          const nextVal = event.target.value;
+                          setLocationDrafts(prev => ({ ...prev, [id]: nextVal }));
+                          if (locationCellState.status === "error" || locationCellState.status === "saved") {
+                            setLocationFeedback(prev => ({ ...prev, [id]: { status: "idle" } }));
+                          }
+                        }}
+                        onBlur={() => {
+                          if (locationSkipBlurRef.current[id]) {
+                            locationSkipBlurRef.current[id] = false;
+                            return;
+                          }
+                          commitLocationCellDirection(member, rowIndex, 0);
+                        }}
+                        onKeyDown={event => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            commitLocationCellDirection(member, rowIndex, 1);
+                          } else if (event.key === "Tab") {
+                            event.preventDefault();
+                            commitLocationCellDirection(member, rowIndex, event.shiftKey ? -1 : 1);
+                          } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            event.nativeEvent.stopImmediatePropagation?.();
+                            locationSkipBlurRef.current[id] = true;
+                            setLocationDrafts(prev => {
+                              if (!(id in prev)) return prev;
+                              const next = { ...prev };
+                              delete next[id];
+                              return next;
+                            });
+                            setLocationFeedback(prev => ({ ...prev, [id]: { status: "idle" } }));
+                            event.currentTarget.blur();
+                          }
+                        }}
+                      />
+                    ) : (
+                      <div className="i2-members-truncate" title={member.location || "未填库房位置"}>
+                        {member.location || "—"}
+                      </div>
+                    )}
                   </td>
                   <td className="i2-members-note-cell">
                     {onSaveNote && !isCancelled ? (

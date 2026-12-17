@@ -148,6 +148,8 @@ async function main() {
   assert(cjs.includes('plannedSalePriceOnly'), 'Missing plannedSalePriceOnly fast path in compiled backend runtime');
   assert(cjs.includes('noteOnly'), 'Missing noteOnly fast path in compiled backend runtime');
   assert(cjs.includes('updated_note'), 'Missing updated_note audit event in compiled backend runtime');
+  assert(cjs.includes('locationOnly'), 'Missing locationOnly fast path in compiled backend runtime');
+  assert(cjs.includes('updated_location'), 'Missing updated_location audit event in compiled backend runtime');
   assert(cjs.includes('allowSinglePackageMember'), 'Missing allowSinglePackageMember in compiled backend runtime');
   assert(cjs.includes('package_primary_migrated'), 'Missing package_primary_migrated primary transfer in compiled backend runtime');
   assert(cjs.includes('batchDeletePackageMembers'), 'Missing batchDeletePackageMembers in compiled backend runtime');
