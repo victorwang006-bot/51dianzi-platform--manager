@@ -16,12 +16,18 @@
 .mall-bulk > span { margin-right: auto; }
 .mall-notice { display: flex; align-items: center; gap: .75rem; margin: 0 0 .75rem; padding: .625rem .75rem; border: 1px solid #e2e6eb; border-radius: .375rem; background: #fff; color: #1f2937; overflow-wrap: anywhere; }
 .mall-notice code { display: block; font-size: .75rem; }
-.mall-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; border: 1px solid #e2e6eb; border-radius: .375rem; background: #fff; }
-.mall-main-table { width: 100%; min-width: 1120px; border-collapse: collapse; table-layout: fixed; font: inherit; }
-.mall-col-check { width: 2.5rem; }.mall-col-model { width: 13rem; }.mall-col-brand { width: 8rem; }.mall-col-pkg { width: 6.5rem; }.mall-col-dc { width: 6rem; }.mall-col-qty { width: 8rem; }.mall-col-price { width: 14rem; }.mall-col-lead { width: 7rem; }.mall-col-state { width: 6rem; }.mall-col-action { width: 4.5rem; }
-.mall-main-table th, .mall-preview-table th { height: 2.25rem; border-bottom: 1px solid #e2e6eb; padding: 0 .65rem; background: #fff; color: #667085; font-size: var(--admin-content-font-caption, .75rem); font-weight: 500; text-align: left; white-space: nowrap; }
-.mall-main-table td, .mall-preview-table td { box-sizing: border-box; border-bottom: 1px solid #e2e6eb; padding: .45rem .65rem; vertical-align: middle; color: #1f2937; }
+.mall-table-wrap { box-sizing: border-box; width: 100%; max-width: 100%; overflow-x: auto; border: 1px solid #e2e6eb; border-radius: .375rem; background: #fff; }
+.mall-main-table { width: 100%; min-width: 940px; border-collapse: collapse; table-layout: fixed; font: inherit; }
+.mall-main-table .mall-col-check { width: 3.2%; }.mall-main-table .mall-col-model { width: 14.8%; }.mall-main-table .mall-col-brand { width: 10.5%; }.mall-main-table .mall-col-pkg { width: 8%; }.mall-main-table .mall-col-dc { width: 6.5%; }.mall-main-table .mall-col-qty { width: 9.5%; }.mall-main-table .mall-col-price { width: 16.3%; }.mall-main-table .mall-col-lead { width: 9.5%; }.mall-main-table .mall-col-state { width: 6.5%; }.mall-main-table .mall-col-action { width: 15.2%; }
+@media (min-width: 1520px) { .mall-main-table .mall-col-check { width: 2.5%; }.mall-main-table .mall-col-model { width: 16.5%; }.mall-main-table .mall-col-brand { width: 11.5%; }.mall-main-table .mall-col-pkg { width: 8.5%; }.mall-main-table .mall-col-dc { width: 6.5%; }.mall-main-table .mall-col-qty { width: 9.5%; }.mall-main-table .mall-col-price { width: 17.5%; }.mall-main-table .mall-col-lead { width: 9.5%; }.mall-main-table .mall-col-state { width: 6%; }.mall-main-table .mall-col-action { width: 12%; } }
+.mall-main-table th, .mall-preview-table th { height: 2.25rem; border-bottom: 1px solid #e2e6eb; padding: 0 .45rem; background: #fff; color: #667085; font-size: var(--admin-content-font-caption, .75rem); font-weight: 500; text-align: left; white-space: nowrap; }
+.mall-main-table td, .mall-preview-table td { box-sizing: border-box; border-bottom: 1px solid #e2e6eb; padding: .45rem .45rem; vertical-align: middle; color: #1f2937; }
 .mall-main-table td { height: 3.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mall-main-table th:first-child, .mall-main-table td:first-child:not(.mall-empty) { padding-left: .45rem; padding-right: .25rem; text-align: center; overflow: visible; text-overflow: clip; }
+.mall-main-table th:first-child input[type="checkbox"], .mall-main-table td:first-child:not(.mall-empty) input[type="checkbox"] { margin: 0; }
+.mall-main-table .mall-action-cell { padding-right: .6rem; text-overflow: clip; }
+.mall-main-table .mall-action-cell .mall-ops { gap: 8px; }
+.mall-main-table .mall-ops .mall-op:not(.mall-op-del) { min-width: 40px; padding: 0 8px; }
 .mall-main-table tbody tr:last-child td, .mall-preview-table tbody tr:last-child td { border-bottom: 0; }
 .mall-main-table tbody tr:hover td { background: #fafbfc; }
 .mall-materials button.mall-model { display: block; width: 100%; height: auto; overflow: hidden; border: 0; padding: 0; background: transparent; color: var(--primary, #185fa5); font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
