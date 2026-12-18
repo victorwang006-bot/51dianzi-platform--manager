@@ -86,7 +86,7 @@ export default function OfficialMallInquiryReception() {
   }, []);
 
   const listQuery = trpc.officialMallInquiry.list.useQuery(
-    { status: "all", limit: 150 },
+    { status: "all", limit: 100 },
     {
       refetchInterval: 12_000,
       refetchOnWindowFocus: true,

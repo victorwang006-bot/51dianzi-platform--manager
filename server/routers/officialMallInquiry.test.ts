@@ -256,7 +256,9 @@ describe("officialMallInquiry router access gate & shared desk collaboration", (
       }
       if (procedure === "internalBusiness.officialMallInquiryList") {
         return {
-          desk: { enterpriseId: 100, merchantId: 30061, receptionUserId: 9001, brand: "51电子网" },
+          deskUserId: 9001,
+          total: 1,
+          unreadTotal: 2,
           rows: [
             {
               id: 701,
@@ -296,33 +298,47 @@ describe("officialMallInquiry router access gate & shared desk collaboration", (
       }
       if (procedure === "internalBusiness.officialMallInquirySend") {
         return {
-          messageId: 9901,
+          ok: true,
+          deduplicated: false,
           conversationId: 8801,
-          senderId: 9001,
-          content: "有现货，含税单价 8.5 元",
-          msgType: "text",
-          createdAt: "2026-12-18T09:00:00Z",
+          deskUserId: 9001,
+          message: {
+            id: 9901,
+            conversationId: 8801,
+            senderId: 9001,
+            clientMessageId: "om_2_test_1234",
+            msgType: "text",
+            content: "有现货，含税单价 8.5 元",
+            createdAt: "2026-12-18T09:00:00Z",
+            recalledAt: null,
+          },
         };
       }
       if (procedure === "internalBusiness.officialMallInquiryMessages") {
         return {
-          conversationId: 8801,
+          conversation: {
+            id: 8801,
+            otherUserId: 5001,
+            otherUserName: "李工",
+            otherUserAvatar: null,
+            lastMessageAt: "2026-12-18T09:00:00Z",
+            lastMessagePreview: "有现货，含税单价 8.5 元",
+            unreadCount: 0,
+            pinned: false,
+          },
           deskUserId: 9001,
-          buyerUserId: 5001,
-          buyerName: "李工",
           messages: [
             {
               id: 9901,
               conversationId: 8801,
               senderId: 9001,
-              senderName: "51电子网自营",
+              clientMessageId: "om_2_test_1234",
               content: "有现货，含税单价 8.5 元",
               msgType: "text",
               createdAt: "2026-12-18T09:00:00Z",
-              isFromDesk: true,
+              recalledAt: null,
             },
           ],
-          inquiries: [],
         };
       }
       return { ok: true };

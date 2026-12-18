@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { protectedProcedure, router } from "../_core/trpc";
@@ -27,19 +28,20 @@ export type OfficialMallInquiryInboxRow = {
   conversationId: number;
   inventoryId: number | null;
   sourceKind: string;
-  sourcePublicId: string | null;
-  receptionKind: string | null;
-  receptionBrand: string | null;
+  sourcePublicId: string;
   buyerId: number;
-  buyerName: string | null;
+  buyerEnterpriseId: number | null;
+  buyerName: string;
   buyerCompanyName: string | null;
-  buyerPhone: string | null;
+  buyerPhone?: string | null;
   partNumber: string;
-  brand: string | null;
-  quantity: number | null;
+  brand: string;
+  pkg: string;
+  quantity: number;
   requestedQty: number | null;
+  assigneeName: string;
   status: "open" | "replied" | "closed";
-  lastActivityAt: Date | string | null;
+  lastActivityAt: Date | string;
   createdAt: Date | string;
   sourceLabel: string;
   sourceFactoryName: string;
@@ -50,8 +52,10 @@ export type OfficialMallInquiryConversation = {
   otherUserId: number;
   otherUserName: string;
   otherUserAvatar: string | null;
+  buyerCompanyName?: string | null;
+  buyerEnterpriseId?: number | null;
   lastMessagePreview: string;
-  lastMessageAt: Date | string | null;
+  lastMessageAt: Date | string;
   unreadCount: number;
   pinned?: boolean;
 };
@@ -62,21 +66,18 @@ export type OfficialMallInquiryMessage = {
   senderId: number;
   senderName: string;
   content: string;
-  msgType: "text" | "image" | "inquiry" | "inventory_card" | "system";
+  msgType: string;
   createdAt: Date | string;
   isFromDesk: boolean;
   replyActor: OfficialMallInquiryReplyActor | null;
 };
 
 type UpstreamListResult = {
-  desk: {
-    enterpriseId: number;
-    merchantId: number;
-    receptionUserId: number;
-    brand: string;
-  };
   rows: OfficialMallInquiryInboxRow[];
   conversations: OfficialMallInquiryConversation[];
+  total: number;
+  unreadTotal: number;
+  deskUserId: number;
 };
 
 type UpstreamUnreadResult = {
@@ -84,22 +85,29 @@ type UpstreamUnreadResult = {
   conversations: number;
 };
 
-type UpstreamMessagesResult = {
+type UpstreamDeskMessage = {
+  id: number;
   conversationId: number;
+  senderId: number;
+  clientMessageId: string | null;
+  msgType: string;
+  content: string;
+  createdAt: Date | string;
+  recalledAt: Date | string | null;
+};
+
+type UpstreamMessagesResult = {
+  conversation: OfficialMallInquiryConversation;
   deskUserId: number;
-  buyerUserId: number;
-  buyerName: string;
-  messages: Array<Omit<OfficialMallInquiryMessage, "replyActor">>;
-  inquiries: OfficialMallInquiryInboxRow[];
+  messages: UpstreamDeskMessage[];
 };
 
 type UpstreamSendResult = {
-  messageId: number;
+  ok: true;
+  deduplicated: boolean;
   conversationId: number;
-  senderId: number;
-  content: string;
-  msgType: "text";
-  createdAt: Date | string;
+  deskUserId: number;
+  message: UpstreamDeskMessage;
 };
 
 function mapUpstreamError(error: unknown): never {
@@ -163,8 +171,8 @@ export function createOfficialMallInquiryRouter(deps: OfficialMallInquiryRouterD
     list: protectedProcedure
       .input(z.object({
         status: z.enum(["all", "open", "replied", "closed"]).optional(),
-        search: z.string().max(120).optional(),
-        limit: z.number().int().min(1).max(200).optional(),
+        page: z.number().int().min(1).max(1000).optional(),
+        limit: z.number().int().min(1).max(100).optional(),
       }).optional())
       .query(async ({ ctx, input }) => {
         const database = await deps.getDb();
@@ -174,7 +182,11 @@ export function createOfficialMallInquiryRouter(deps: OfficialMallInquiryRouterD
           const upstream = await deps.callUpstream<UpstreamListResult>(
             "internalBusiness.officialMallInquiryList",
             "query",
-            input ?? {},
+            {
+              status: input?.status ?? "all",
+              page: input?.page ?? 1,
+              pageSize: Math.min(100, input?.limit ?? 100),
+            },
           );
           const convIds = upstream.conversations.map(item => item.id);
           const claimsMap = await getOfficialMallClaimsByConversationIds(database, convIds);
@@ -184,7 +196,9 @@ export function createOfficialMallInquiryRouter(deps: OfficialMallInquiryRouterD
           });
           return {
             actor,
-            desk: upstream.desk,
+            deskUserId: upstream.deskUserId,
+            total: upstream.total,
+            unreadTotal: upstream.unreadTotal,
             rows: upstream.rows,
             conversations: upstream.conversations,
             claims,
@@ -197,6 +211,7 @@ export function createOfficialMallInquiryRouter(deps: OfficialMallInquiryRouterD
     messages: protectedProcedure
       .input(z.object({
         conversationId: z.number().int().positive(),
+        beforeId: z.number().int().positive().optional(),
         limit: z.number().int().min(1).max(100).optional(),
       }))
       .query(async ({ ctx, input }) => {
@@ -207,20 +222,39 @@ export function createOfficialMallInquiryRouter(deps: OfficialMallInquiryRouterD
           const upstream = await deps.callUpstream<UpstreamMessagesResult>(
             "internalBusiness.officialMallInquiryMessages",
             "query",
-            input,
+            {
+              conversationId: input.conversationId,
+              ...(input.beforeId ? { beforeId: input.beforeId } : {}),
+              limit: input.limit ?? 80,
+            },
           );
           const messageIds = upstream.messages.map(item => item.id);
           const [replyActors, claims] = await Promise.all([
             getOfficialMallReplyActorsByMessageIds(database, messageIds),
             getOfficialMallClaimsByConversationIds(database, [input.conversationId]),
           ]);
+          const buyerName = upstream.conversation.otherUserName || "采购客户";
           return {
-            ...upstream,
+            conversationId: upstream.conversation.id,
+            deskUserId: upstream.deskUserId,
+            buyerUserId: upstream.conversation.otherUserId,
+            buyerName,
+            conversation: upstream.conversation,
             claim: claims.get(input.conversationId) ?? null,
-            messages: upstream.messages.map(msg => ({
-              ...msg,
-              replyActor: replyActors.get(msg.id) ?? null,
-            })),
+            messages: upstream.messages.map<OfficialMallInquiryMessage>(msg => {
+              const isFromDesk = Number(msg.senderId) === Number(upstream.deskUserId);
+              return {
+                id: msg.id,
+                conversationId: msg.conversationId,
+                senderId: msg.senderId,
+                senderName: isFromDesk ? "51电子网自营" : buyerName,
+                content: msg.content,
+                msgType: msg.msgType,
+                createdAt: msg.createdAt,
+                isFromDesk,
+                replyActor: replyActors.get(msg.id) ?? null,
+              };
+            }),
           };
         } catch (error) {
           mapUpstreamError(error);
@@ -236,6 +270,7 @@ export function createOfficialMallInquiryRouter(deps: OfficialMallInquiryRouterD
         const database = await deps.getDb();
         if (!database) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "后台数据库暂不可用" });
         const actor = await requireOfficialMallInquiryActor(database, ctx);
+        const clientMessageId = `om_${actor.adminUserId}_${Date.now()}_${randomBytes(4).toString("hex")}`;
         try {
           const sent = await deps.callUpstream<UpstreamSendResult>(
             "internalBusiness.officialMallInquirySend",
@@ -243,15 +278,12 @@ export function createOfficialMallInquiryRouter(deps: OfficialMallInquiryRouterD
             {
               conversationId: input.conversationId,
               content: input.content,
-              adminActor: {
-                id: actor.adminUserId,
-                username: actor.username,
-                displayName: actor.displayName,
-              },
+              clientMessageId,
             },
           );
+          const messageId = Number(sent.message.id);
           await recordOfficialMallReplyActor(database, {
-            messageId: sent.messageId,
+            messageId,
             conversationId: input.conversationId,
             actor,
           });
@@ -263,14 +295,19 @@ export function createOfficialMallInquiryRouter(deps: OfficialMallInquiryRouterD
             { onlyIfUnclaimed: true },
           ).catch(() => null);
           return {
-            ...sent,
+            messageId,
+            conversationId: sent.conversationId,
+            senderId: sent.message.senderId,
+            content: sent.message.content,
+            msgType: sent.message.msgType,
+            createdAt: sent.message.createdAt,
             replyActor: {
-              messageId: sent.messageId,
+              messageId,
               conversationId: input.conversationId,
               adminUserId: actor.adminUserId,
               adminName: actor.displayName,
               adminUsername: actor.username,
-              createdAt: sent.createdAt,
+              createdAt: sent.message.createdAt,
             },
             claim,
           };
@@ -286,10 +323,10 @@ export function createOfficialMallInquiryRouter(deps: OfficialMallInquiryRouterD
         if (!database) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "后台数据库暂不可用" });
         await requireOfficialMallInquiryActor(database, ctx);
         try {
-          return await deps.callUpstream<{ ok: true }>(
+          return await deps.callUpstream<{ ok: true; conversationId: number }>(
             "internalBusiness.officialMallInquiryMarkRead",
             "mutation",
-            input,
+            { conversationId: input.conversationId },
           );
         } catch (error) {
           mapUpstreamError(error);
@@ -325,10 +362,10 @@ export function createOfficialMallInquiryRouter(deps: OfficialMallInquiryRouterD
         if (!database) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "后台数据库暂不可用" });
         await requireOfficialMallInquiryActor(database, ctx);
         try {
-          return await deps.callUpstream<{ ok: true; status: "open" | "replied" | "closed" }>(
+          return await deps.callUpstream<{ ok: true; inquiryId: number; status: "open" | "replied" | "closed" }>(
             "internalBusiness.officialMallInquiryUpdateStatus",
             "mutation",
-            input,
+            { inquiryId: input.inquiryId, status: input.status },
           );
         } catch (error) {
           mapUpstreamError(error);
