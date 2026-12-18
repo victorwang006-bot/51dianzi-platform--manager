@@ -752,3 +752,66 @@
   font-size: 11px;
   line-height: 16px;
 }
+
+/* BOM-aligned smart part-number extraction controls & reference hints */
+.ci-batch-smart-pn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  border: 1px solid #cfe0f5;
+  border-radius: 6px;
+  background: #f2f7fd;
+  color: #1e4e79;
+  font-size: 12px;
+  line-height: 18px;
+}
+.ci-batch-smart-pn-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ci-batch-pn-origin {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 15px;
+}
+.ci-batch-pn-origin > span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ci-batch-pn-restore {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #185fa5;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ci-batch-pn-restore:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.ci-batch-pn-restore:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.ci-batch-pn-origin-inline {
+  display: block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #64748b;
+}

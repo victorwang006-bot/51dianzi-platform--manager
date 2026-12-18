@@ -18,6 +18,10 @@ import {
   type Draft,
   type Payload,
 } from "./import";
+import {
+  detectPartNumberColumnFromGrid,
+  extractInventoryPartCandidate,
+} from "./partNumberExtractor";
 import { runBatch, type BatchEntry, type BatchReceipt } from "./queue";
 import { inventoryRequestId, type UploadBatchInput, type UploadBatchReceipt, type PersistentUploadBatch, type ManagedBatchEntry } from "./management";
 import { formulaCacheCandidate, type FormulaCandidate } from "../customers/customerUploadHistory";
@@ -297,6 +301,8 @@ function BatchUploadSession(props: Props) {
   const pageSize = 100;
   const [reviewedMapping, setReviewedMapping] = useState<(keyof Draft)[]>([]);
   const [blankBrand, setBlankBrand] = useState("");
+  const [smartExtractEnabled, setSmartExtractEnabled] = useState(true);
+  const [smartExtractSkippedRows, setSmartExtractSkippedRows] = useState<number[]>([]);
   const excludedReasons = useRef<Record<number, string>>({});
   const rowMetadata = useRef(new Map<number, unknown>(props.initialRows?.map(r => [r.row, r.metadata]) ?? []));
   const initialExportRows = useRef(new Map(props.initialRows?.map((row, index) => [index + 2, row]) ?? []));
@@ -422,9 +428,20 @@ function BatchUploadSession(props: Props) {
       if ((next[0] ?? []).filter(header => suggestMapping([header])[field.key] === 0).length > 1) suggested[field.key] = -1;
     });
     fields.forEach(field => { if (isFailureReasonHeader(next[0]?.[suggested[field.key]])) suggested[field.key] = -1; });
+    const ambiguousPartNumber =
+      (next[0] ?? []).filter(header => suggestMapping([header]).partNumber === 0).length > 1;
+    if (suggested.partNumber === -1 && !ambiguousPartNumber) {
+      const detectedPartColumn = detectPartNumberColumnFromGrid(
+        next,
+        new Set(fields.map(field => suggested[field.key]).filter(column => column >= 0)),
+        isFailureReasonHeader
+      );
+      if (detectedPartColumn >= 0) suggested.partNumber = detectedPartColumn;
+    }
     setMapping(suggested);
     setName(fileName);
     setExcluded([]); setEdits({}); setCurrencyConfirmed(false); excludedReasons.current = {};
+    setSmartExtractEnabled(true); setSmartExtractSkippedRows([]);
     setReviewPage(1); setResultPage(1); reviewOrder.current = []; rowCurrencyConfirmed.current.clear();
     setExclusionUndo([]); uploadSkippedRows.current = 0; setSkippedRows(0);
     initialExportRows.current.clear();
@@ -657,6 +674,37 @@ function BatchUploadSession(props: Props) {
   });
   const allRows = mappedRows.sort((a, b) => a.row - b.row).map(r => {
     let draft = edits[r.row] ?? r.draft;
+    const sourceNote = r.draft.note;
+    const rawPartNumber = r.draft.partNumber;
+    const hasPartFormula = Boolean(
+      mapping.partNumber >= 0 &&
+      formulaRows.current.get(r.row)?.some(candidate => candidate.column === mapping.partNumber)
+    );
+    const pnCandidate =
+      entryMode === "table" && !hasPartFormula && !r.draft.sourceIssue
+        ? extractInventoryPartCandidate(rawPartNumber)
+        : null;
+    const partExtraction =
+      pnCandidate && pnCandidate.extracted
+        ? {
+            original: rawPartNumber,
+            extracted: pnCandidate.partNumber,
+            alternates: pnCandidate.alternatePartNumbers,
+            brandHint: pnCandidate.brandHint,
+          }
+        : null;
+    if (
+      partExtraction &&
+      smartExtractEnabled &&
+      !smartExtractSkippedRows.includes(r.row) &&
+      !edits[r.row]
+    ) {
+      draft = {
+        ...draft,
+        partNumber: partExtraction.extracted,
+        note: draft.note.trim() ? draft.note : partExtraction.original,
+      };
+    }
     if (historyOptIn && !edits[r.row] && mapping.currency < 0) draft = { ...draft, currency: "" };
     const metadata = rowMetadata.current.get(r.row) as { issues?: { field: string; resolved: boolean; message?: string }[] } | undefined;
     const originalCurrency = mapping.currency < 0 ? "" : String(grid[r.row - 1]?.[mapping.currency] ?? "").trim();
@@ -682,7 +730,12 @@ function BatchUploadSession(props: Props) {
     });
     // Pending version issues are not good rows merely because optional DTO fields allow null.
     if (skipIssues) metadata?.issues?.filter(issue => !issue.resolved).forEach(issue => errors.push(issue.message || "问题待核对"));
-    return { ...r, draft, errors, currencyNeedsConfirmation };
+    const partExtractionApplied = Boolean(
+      partExtraction &&
+      draft.partNumber.trim() === partExtraction.extracted &&
+      draft.partNumber.trim() !== partExtraction.original
+    );
+    return { ...r, draft, errors, currencyNeedsConfirmation, partExtraction, partExtractionApplied, sourceNote };
   });
   const captureFailureExport = (): FailureExportSnapshot => ({
     ...(grid[0]?.length ? { header: [...grid[0]], mapping: { ...mapping } } : {}),
@@ -697,6 +750,93 @@ function BatchUploadSession(props: Props) {
     })),
   });
   const rows = allRows.filter(r => !excluded.includes(r.row));
+  const extractableRows = rows.filter(r => Boolean(r.partExtraction));
+  const appliedExtractRows = rows.filter(r => r.partExtractionApplied);
+  const brandHintRows = rows.filter(
+    r => Boolean(r.partExtraction?.brandHint) && !r.draft.brand.trim()
+  );
+  const restoreAllExtractedPartNumbers = () => {
+    if (modeLocked || !current()) return;
+    setSmartExtractEnabled(false);
+    setEdits(previous => {
+      const next = { ...previous };
+      for (const row of rows) {
+        if (!row.partExtraction || !next[row.row]) continue;
+        const currentDraft = next[row.row];
+        if (currentDraft.partNumber.trim() === row.partExtraction.extracted) {
+          next[row.row] = {
+            ...currentDraft,
+            partNumber: row.partExtraction.original,
+            note:
+              currentDraft.note === row.partExtraction.original && !row.sourceNote.trim()
+                ? ""
+                : currentDraft.note,
+          };
+        }
+      }
+      return next;
+    });
+  };
+  const reapplyAllExtractedPartNumbers = () => {
+    if (modeLocked || !current()) return;
+    setSmartExtractEnabled(true);
+    setSmartExtractSkippedRows([]);
+    setEdits(previous => {
+      const next = { ...previous };
+      for (const row of rows) {
+        if (!row.partExtraction || !next[row.row]) continue;
+        const currentDraft = next[row.row];
+        if (currentDraft.partNumber.trim() === row.partExtraction.original) {
+          next[row.row] = {
+            ...currentDraft,
+            partNumber: row.partExtraction.extracted,
+            note: currentDraft.note.trim() ? currentDraft.note : row.partExtraction.original,
+          };
+        }
+      }
+      return next;
+    });
+  };
+  const restoreSingleExtractedPartNumber = (row: (typeof rows)[number]) => {
+    if (modeLocked || !current() || !row.partExtraction) return;
+    const extraction = row.partExtraction;
+    setSmartExtractSkippedRows(previous =>
+      previous.includes(row.row) ? previous : [...previous, row.row]
+    );
+    setEdits(previous => {
+      const base = previous[row.row] ?? row.draft;
+      return {
+        ...previous,
+        [row.row]: {
+          ...base,
+          partNumber: extraction.original,
+          note:
+            base.note === extraction.original && !row.sourceNote.trim()
+              ? ""
+              : base.note,
+        },
+      };
+    });
+  };
+  const applyDetectedBrandHints = () => {
+    if (modeLocked || !current() || !brandHintRows.length) return;
+    brandHintRows.forEach(row => {
+      formulaReplaced.current.add(`${row.row}:brand`);
+      formulaConfirmed.current.delete(`${row.row}:brand`);
+    });
+    setEdits(previous => ({
+      ...previous,
+      ...Object.fromEntries(
+        brandHintRows.map(row => [
+          row.row,
+          {
+            ...(previous[row.row] ?? row.draft),
+            brand: row.partExtraction!.brandHint!,
+          },
+        ])
+      ),
+    }));
+  };
   const excludeRow = (row: number) => {
     if (skipIssues) {
       excludedReasons.current[row] = "用户移除";
@@ -739,6 +879,7 @@ function BatchUploadSession(props: Props) {
     formulaConfirmed.current.forEach(key => { if (key.endsWith(`:${field}`)) formulaConfirmed.current.delete(key); });
     formulaReplaced.current.forEach(key => { if (key.endsWith(`:${field}`)) formulaReplaced.current.delete(key); });
     if (customerMode) {
+      if (field === "partNumber") setSmartExtractSkippedRows([]);
       const remapped = new Map(mapGrid(grid, nextMapping, rawGrid).map(row => [row.row, row.draft]));
       setEdits(value => Object.fromEntries(Object.entries(value).map(([row, draft]) => {
         const source = remapped.get(Number(row));
@@ -747,11 +888,22 @@ function BatchUploadSession(props: Props) {
         if (field === "partNumber") {
           delete updated.sourceIssue;
           if (source.sourceIssue) updated.sourceIssue = source.sourceIssue;
+          const hasNewFormula =
+            column >= 0 &&
+            Boolean(formulaRows.current.get(Number(row))?.some(candidate => candidate.column === column));
+          if (smartExtractEnabled && column >= 0 && !source.sourceIssue && !hasNewFormula) {
+            const candidate = extractInventoryPartCandidate(source.partNumber);
+            if (candidate.extracted) {
+              updated.partNumber = candidate.partNumber;
+              if (!updated.note.trim()) updated.note = source.partNumber;
+            }
+          }
         }
         return [row, updated];
       })));
       if (field === "currency") { setCurrencyConfirmed(false); rowCurrencyConfirmed.current.clear(); }
     } else {
+      if (field === "partNumber") setSmartExtractSkippedRows([]);
       setEdits({}); setCurrencyConfirmed(false); rowCurrencyConfirmed.current.clear();
     }
     reviewOrder.current = []; setReviewPage(1);
@@ -769,6 +921,7 @@ function BatchUploadSession(props: Props) {
     serial.current += 1;
     setEntryMode(mode);
     setGrid([]); setRawGrid([]); setExcluded([]); setName(""); setError(""); setStep(1); setEdits({}); setCurrencyConfirmed(false); rowMetadata.current.clear();
+    setSmartExtractEnabled(true); setSmartExtractSkippedRows([]);
     setPendingSheets(null); formulaRows.current.clear(); formulaConfirmed.current.clear(); sourceDisplay.current.clear();
     uploadEvidence.current.clear();
     formulaReplaced.current.clear();
@@ -1152,6 +1305,20 @@ function BatchUploadSession(props: Props) {
         {field.key === "currency" ? <><option value="">请选择</option>{row.draft.currency && row.draft.currency !== "CNY" ? <option value={row.draft.currency}>{row.draft.currency}</option> : null}<option value="CNY">CNY</option></>
           : <>{!["true", "false", "unknown"].includes(row.draft.taxIncluded) ? <option value={row.draft.taxIncluded}>{row.draft.taxIncluded || "请选择"}</option> : null}<option value="unknown">待确认</option><option value="true">含税</option><option value="false">未税</option></>}
       </select> : <input className="ci-batch-cell-control" aria-label={label} aria-invalid={cellErrors.length > 0} disabled={modeLocked} value={row.draft[field.key]} onChange={event => change(event.target.value)} />}
+      {field.key === "partNumber" && row.partExtractionApplied && row.partExtraction ? (
+        <div className="ci-batch-pn-origin" title={row.partExtraction.original}>
+          <span>原文：{row.partExtraction.original}</span>
+          <button
+            type="button"
+            className="ci-batch-pn-restore"
+            aria-label={`还原第${row.row}行原型号文本`}
+            disabled={modeLocked}
+            onClick={() => restoreSingleExtractedPartNumber(row)}
+          >
+            还原
+          </button>
+        </div>
+      ) : null}
       {formula ? <label className="ci-field ci-batch-issue"><span>{formula.cell}：{formula.status === "cached" ? "公式已有缓存候选，可能过期" : `公式缓存${formula.status === "error" ? "错误" : "缺失"}，必须人工补值`}；不访问源外链、不计算公式。</span><span><input type="checkbox" aria-label={`确认第${row.row}行${field.label}公式候选`} disabled={modeLocked || (formula.status !== "cached" && !row.draft[field.key].trim())} checked={formulaConfirmed.current.has(`${row.row}:${field.key}`)} onChange={event => {
         if (modeLocked || !current()) return;
         const key = `${row.row}:${field.key}`;
@@ -1414,6 +1581,52 @@ function BatchUploadSession(props: Props) {
                 }}>撤销移除</Button>
               )}
             </div>
+            {entryMode === "table" && extractableRows.length > 0 ? (
+              <div className="ci-batch-smart-pn" data-testid="ci-batch-smart-pn">
+                <span>
+                  {appliedExtractRows.length > 0
+                    ? `智能料号识别：已从 ${appliedExtractRows.length} 条混写描述中提取料号，原文本已保留至空白备注，可直接核对或还原。`
+                    : `检测到 ${extractableRows.length} 条包含混写描述的料号，可一键智能提取。`}
+                </span>
+                <div className="ci-batch-smart-pn-actions">
+                  {brandHintRows.length > 0 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="ci-button"
+                      disabled={modeLocked}
+                      onClick={applyDetectedBrandHints}
+                    >
+                      同步填入识别到的品牌（{brandHintRows.length} 条）
+                    </Button>
+                  ) : null}
+                  {appliedExtractRows.length > 0 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="ci-button"
+                      disabled={modeLocked}
+                      onClick={restoreAllExtractedPartNumbers}
+                    >
+                      还原原始文本
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="ci-button"
+                      disabled={modeLocked}
+                      onClick={reapplyAllExtractedPartNumbers}
+                    >
+                      重新智能识别料号
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : null}
             {historyOptIn && customerMode && (currencyConfirmed || rows.some(row => row.currencyNeedsConfirmation || row.draft.currency.trim() !== "CNY")) ? <label className="ci-field">
               <span>币种</span>
               <select className="ci-batch-control" aria-label="明确确认本次核对币种为CNY" value={currencyConfirmed ? "CNY" : ""} onChange={event => {
@@ -1489,6 +1702,11 @@ function BatchUploadSession(props: Props) {
                       <td>
                         <strong>{r.draft.partNumber || "—"}</strong>
                         <small>{r.draft.brand || "—"}</small>
+                        {r.partExtractionApplied && r.partExtraction ? (
+                          <small className="ci-batch-pn-origin-inline" title={r.partExtraction.original}>
+                            原文：{r.partExtraction.original}
+                          </small>
+                        ) : null}
                       </td>
                       <td>{r.draft.qty || "待确认"}</td>
                       <td>{r.draft.price || (customerMode ? "未填写" : "面议")}{customerMode ? <small>{r.draft.currency || "币种未确认"}</small> : null}</td>
