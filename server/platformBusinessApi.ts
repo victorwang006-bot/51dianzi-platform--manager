@@ -312,6 +312,24 @@ async function callPlatformTrpc<T>(input: {
   return result;
 }
 
+export type OfficialMallInquiryInternalProcedure =
+  | "internalBusiness.officialMallInquiryList"
+  | "internalBusiness.officialMallInquiryUnread"
+  | "internalBusiness.officialMallInquiryMessages"
+  | "internalBusiness.officialMallInquirySend"
+  | "internalBusiness.officialMallInquiryMarkRead"
+  | "internalBusiness.officialMallInquiryUpdateStatus";
+
+/** Fixed server-to-server bridge for the shared 51自营询价接待 desk. */
+export async function callPlatformOfficialMallInquiry<T>(
+  procedure: OfficialMallInquiryInternalProcedure,
+  kind: "query" | "mutation",
+  payload?: unknown,
+  options?: PlatformBusinessCallOptions,
+): Promise<T> {
+  return callPlatformTrpc<T>({ procedure, kind, payload }, options);
+}
+
 export async function getPlatformBusinessContext(
   input: PlatformBusinessBinding,
   trustedBinding?: { staffUserId: number; adminAccountId: number; bindingVersion: number; officialInventoryPermissions?: OfficialInventoryPermissions },

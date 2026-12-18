@@ -30,10 +30,10 @@ function rowRecentAt(row: InquiryReceptionRow, conversation?: ReceptionConversat
 /** A label/model/message is not an identity. Factory IDs occupy separate namespaces;
  * an absent factory public ID must never fall back to an inventory sentinel. */
 export function receptionMaterialKey(row: InquiryReceptionRow): string {
-  const kind = row.sourceKind;
+  const kind: string | null | undefined = row.sourceKind;
   const publicId = typeof row.sourcePublicId === "string" ? row.sourcePublicId.trim() : "";
   let identity: [string, string | number];
-  if ((kind === "channel_material" || kind === "official_admin_inventory") && publicId) {
+  if ((kind === "channel_material" || kind === "official_admin_inventory" || kind === "official_mall") && publicId) {
     identity = [kind, publicId];
   } else if ((kind === "inventory" || kind == null) && positiveId(row.inventoryId)) {
     identity = ["inventory", row.inventoryId!];
@@ -44,7 +44,11 @@ export function receptionMaterialKey(row: InquiryReceptionRow): string {
 }
 
 export function receptionSourceSummary(row: InquiryReceptionRow): string {
-  const kind = row.sourceKind;
+  const kind: string | null | undefined = row.sourceKind;
+  if (kind === "official_mall") {
+    const id = typeof row.sourcePublicId === "string" ? row.sourcePublicId.trim() : "";
+    return `51电子网自营 · ${id || "自营物料"}`;
+  }
   if (kind === "channel_material" || kind === "official_admin_inventory") {
     const label = kind === "channel_material" ? "工厂渠道" : "官方工厂库存";
     const snapshot = row.sourceFactoryName || row.sourceLabel;

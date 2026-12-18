@@ -33,7 +33,7 @@ import {
   type AdminPermission,
   type AdminRole,
 } from "@shared/adminPermissions";
-import { Suspense, useEffect } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import {
   DEFAULT_ADMIN_PATH,
   createAdminLoginPath,
@@ -235,6 +235,16 @@ const OfficialMallRoute = () => (
   </PermissionGate>
 );
 
+const LazyInquiryReceptionWorkspace = lazy(
+  () => import("./business/InquiryReceptionWorkspace")
+);
+
+const InquiryReceptionRoute = () => (
+  <LazyScreen>
+    <LazyInquiryReceptionWorkspace />
+  </LazyScreen>
+);
+
 /**
  * Workbench availability is deliberately resolved only after the lazy page
  * asks the business BFF for the selected merchant's scope/binding/context.
@@ -333,7 +343,7 @@ function AppRoutes() {
         <Route path={"/workbench/outbound"} component={BusinessWorkbenchRoute} />
         <Route
           path={"/workbench/inquiries"}
-          component={BusinessWorkbenchRoute}
+          component={InquiryReceptionRoute}
         />
         <Route path={"/workbench/chat"} component={BusinessWorkbenchRoute} />
         <Route

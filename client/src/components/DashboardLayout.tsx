@@ -75,6 +75,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import {
   hasAdminChannelInventoryRead,
+  hasAdminOfficialMallInquiryAccess,
   hasNativeFinanceAccount,
 } from "./admin/adminWorkspaceNavigationModel";
 import {
@@ -487,6 +488,7 @@ function DashboardLayoutContent({ children }: DashboardLayoutContentProps) {
   });
   const workbenchCapabilities = businessNavigationState.workbenchCapabilities;
   const canManageProfile = user?.role === "admin";
+  const canAccessOfficialMallInquiry = hasAdminOfficialMallInquiryAccess(user);
   const accountRoleLabel =
     adminRoleLabels[(user as { adminRole?: string })?.adminRole ?? ""] ??
     "管理员";
@@ -518,6 +520,7 @@ function DashboardLayoutContent({ children }: DashboardLayoutContentProps) {
       return (
         (item.selfAccount === true && item.path === "/profile" && user?.role === "admin") ||
         (item.selfAccount === true && item.path === "/operations/finance" && hasNativeFinanceAccount(user)) ||
+        (item.path === "/workbench/inquiries" && canAccessOfficialMallInquiry) ||
         hasNativeAdminPermission ||
         hasWorkbenchPermission ||
         hasFallbackWorkbenchPermission
@@ -539,6 +542,13 @@ function DashboardLayoutContent({ children }: DashboardLayoutContentProps) {
     isError: unreadQuery.isError,
     data: unreadQuery.data,
   });
+  const officialMallUnreadQuery = trpc.officialMallInquiry.unreadCount.useQuery(undefined, {
+    enabled: canAccessOfficialMallInquiry,
+    refetchInterval: canAccessOfficialMallInquiry ? 15_000 : false,
+  });
+  const officialMallUnreadTotal = canAccessOfficialMallInquiry && !officialMallUnreadQuery.isError
+    ? Math.max(0, Number(officialMallUnreadQuery.data?.total ?? 0))
+    : 0;
   const canReadAnyNotifiedModule = [
     "merchants.read",
     "orders.read",
@@ -638,6 +648,20 @@ function DashboardLayoutContent({ children }: DashboardLayoutContentProps) {
   const newInformationCanRead = Object.values(newInformationModuleCanRead).some(Boolean);
   const renderBadge = (item: MenuItem, source?: SalesOrderSource) => {
     const module = adminNewInformationModuleForPath(item.path);
+    if (item.path === "/workbench/inquiries" && officialMallUnreadTotal > 0) {
+      return (
+        <span className="inline-flex items-center gap-1">
+          {module ? <AdminNewInformationMenuBadge module={module} source={source} /> : null}
+          <span
+            className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-medium text-white"
+            aria-label={`51自营询价 ${officialMallUnreadTotal} 条未读`}
+            title={`51自营询价 ${officialMallUnreadTotal} 条未读`}
+          >
+            {officialMallUnreadTotal > 99 ? "99+" : officialMallUnreadTotal}
+          </span>
+        </span>
+      );
+    }
     if (module) return <AdminNewInformationMenuBadge module={module} source={source ?? (item.path === "/orders" ? "platform" : undefined)} />;
     const count =
       item.path === "/messages"

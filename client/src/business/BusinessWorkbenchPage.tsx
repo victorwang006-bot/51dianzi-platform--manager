@@ -88,6 +88,8 @@ export type BusinessWorkbenchPageProps = {
   routeBase?: string;
   /** Internal observer shares the exact verified domain QueryClient with the page. */
   receptionObserver?: boolean;
+  /** Optional header bar rendered inside DashboardLayout above the workbench content. */
+  headerSlot?: ReactNode;
 };
 
 const OFFICIAL_ZHIJIE_MERCHANT_ID = 30061;
@@ -1355,6 +1357,7 @@ export default function BusinessWorkbenchPage(
 ) {
   return (
     <DashboardLayout>
+      {props.headerSlot}
       <BusinessWorkbenchContent {...props} />
     </DashboardLayout>
   );
