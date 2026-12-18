@@ -168,6 +168,10 @@ const modulePermissionGroups: { module: string; options: ModulePermissionOption[
     module: "运营数据",
     options: [{ label: "查看", value: "analytics.read" }],
   },
+  {
+    module: "51自营询价",
+    options: [{ label: "接待处理", value: "officialMall.inquiry.manage" }],
+  },
 ];
 
 const defaultNormalPermissions = getAdminRolePermissions("merchant_mgr")

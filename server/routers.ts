@@ -9,6 +9,7 @@ import { personalCenterService } from "./personalCenterService";
 import { officialChannelInventoryRouter } from "./routers/officialChannelInventory";
 import { officialChannelLegacyRouter } from "./routers/officialChannelLegacy";
 import { officialMallRouter, officialMallPublicRouter } from "./routers/officialMall";
+import { officialMallInquiryRouter } from "./routers/officialMallInquiry";
 import { archiveStaff, previewStaffArchive } from "./staffArchive";
 import { staffArchiveInput, staffArchivePreviewInput } from "./staffArchiveModel";
 import { COOKIE_NAME } from "@shared/const";
@@ -754,6 +755,7 @@ export const appRouter = router({
   officialChannelLegacy: officialChannelLegacyRouter,
   officialMall: officialMallRouter,
   officialMallPublic: officialMallPublicRouter,
+  officialMallInquiry: officialMallInquiryRouter,
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => {

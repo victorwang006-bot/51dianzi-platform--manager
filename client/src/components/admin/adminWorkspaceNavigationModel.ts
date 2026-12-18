@@ -27,6 +27,19 @@ export function hasAdminChannelInventoryRead(user: {
   );
 }
 
+/** Native auth projection for the 51自营询价接待 tab (super_admin + explicit whitelist). */
+export function hasAdminOfficialMallInquiryAccess(user: {
+  hasNativeAdminAccount?: unknown;
+  adminRole?: unknown;
+  permissions?: unknown;
+} | null | undefined): boolean {
+  return user?.hasNativeAdminAccount === true && hasAdminPermission(
+    user.adminRole as AdminRole | undefined,
+    "officialMall.inquiry.manage",
+    Array.isArray(user.permissions) ? user.permissions.filter((key): key is string => typeof key === "string") : undefined,
+  );
+}
+
 export type AdminWorkspaceId = "business" | "finance" | "operations" | "personal" | "organization";
 export type AdminWorkspaceNavigationItem = AdminWorkbenchNavigationItem;
 

@@ -37,6 +37,11 @@ export const ADMIN_PERMISSIONS = [
   "officialInventory.write",
   "officialInventory.publish",
   "officialInventory.note",
+  /**
+   * 51自营询价接待权限：仅 super_admin 默认拥有，普通后台员工须经显式白名单授予
+   * （如 ocean、victor）；绝不随任何普通角色默认下发，也不随商户 ERP 权限自动获得。
+   */
+  "officialMall.inquiry.manage",
   /** 官方团队配置是系统权限，只由真实 super_admin 在服务端认可，不能下放。 */
   "officialTeams.manage",
   /**
@@ -85,6 +90,7 @@ export const ASSIGNABLE_ADMIN_PERMISSIONS = [
   "officialInventory.write",
   "officialInventory.publish",
   "officialInventory.note",
+  "officialMall.inquiry.manage",
   "business.context.read",
   "business.inventory.read",
   "business.inventory.write",

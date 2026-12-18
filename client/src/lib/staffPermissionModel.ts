@@ -305,6 +305,10 @@ export const STAFF_ADMIN_PERMISSION_GROUPS: ReadonlyArray<{
   },
   { title: "订单管理", options: [{ key: "orders.read", label: "查看" }] },
   { title: "运营数据", options: [{ key: "analytics.read", label: "查看" }] },
+  {
+    title: "51自营询价",
+    options: [{ key: "officialMall.inquiry.manage", label: "接待处理" }],
+  },
 ];
 
 const STAFF_ADMIN_UI_PERMISSION_SET = new Set<AdminPermission>(
