@@ -3,7 +3,7 @@ import { customerFiltersRequireConfirmation, confirmCustomerFilters, pageMemoryC
 import { useCustomerCreateDraft, useCustomerCreateDraftIdentity } from "../hooks/useCustomerCreateDraft";
 import { useCustomerStars } from "../hooks/useCustomerStars";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRightLeft, ChevronDown, ChevronUp, ListChecks, Loader2, Plus, Star, X } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, ChevronUp, ListChecks, Loader2, Plus, Search, Star, X } from "lucide-react";
 import { useLocation, useSearch } from "wouter";
 import {
   CUSTOMER_GRADES,
@@ -208,14 +208,6 @@ export default function CustomerList() {
     () => contextQuery.data?.transferTargets ?? contextQuery.data?.members ?? [],
     [contextQuery.data],
   );
-  const currentScopeLabel = useMemo(() => {
-    if (appliedFilters.scope === "all") return "全企业";
-    if (appliedFilters.scope === "team") {
-      const team = readableTeams.find(item => String(item.teamId) === appliedFilters.teamId) ?? defaultTeam;
-      return team?.name ?? "当前团队";
-    }
-    return "我负责的客户";
-  }, [appliedFilters.scope, appliedFilters.teamId, readableTeams, defaultTeam]);
   const scopeMembers = (filters: FilterState) => filters.scope === "all" && canReadEnterprise
     ? contextQuery.data?.members ?? []
     : filters.scope === "team" && canReadTeam
@@ -799,49 +791,68 @@ export default function CustomerList() {
             >
               确定
             </Button>
-            {canReadTeam || canReadEnterprise ? (
-              <div className="customer-list-scope-group">
-                <span className="customer-list-scope-divider" aria-hidden="true" />
-                <Select
-                  value={appliedFilters.scope === "team" ? `team:${appliedFilters.teamId ?? ""}`
-                    : appliedFilters.scope === "all" ? "all" : defaultTeam ? `team:${defaultTeam.teamId}` : ""}
-                  onValueChange={value => value.startsWith("team:")
-                    ? changeScope("team", value.slice(5)) : value === "all" ? changeScope("all") : undefined}
-                >
-                  <SelectTrigger
-                    aria-label="客户范围"
-                    className="customer-list-control w-[156px] bg-white"
-                  >
-                    <SelectValue placeholder={canReadTeam ? "请选择客户范围" : "我负责的客户"} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {readableTeams.map(team => <SelectItem key={team.teamId} value={`team:${team.teamId}`}>{team.name}</SelectItem>)}
-                    {canReadEnterprise ? <SelectItem value="all">全企业</SelectItem> : null}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
           </div>
         ) : null
       }>
+          {canReadTeam || canReadEnterprise ? (
+            <Select
+              value={appliedFilters.scope === "team" ? `team:${appliedFilters.teamId ?? ""}`
+                : appliedFilters.scope === "all" ? "all" : defaultTeam ? `team:${defaultTeam.teamId}` : ""}
+              onValueChange={value => value.startsWith("team:")
+                ? changeScope("team", value.slice(5)) : value === "all" ? changeScope("all") : undefined}
+            >
+              <SelectTrigger
+                aria-label="客户范围"
+                className="customer-list-control customer-list-scope-select bg-white"
+              >
+                <SelectValue placeholder={canReadTeam ? "请选择客户范围" : "我负责的客户"} />
+              </SelectTrigger>
+              <SelectContent>
+                {readableTeams.map(team => <SelectItem key={team.teamId} value={`team:${team.teamId}`}>{team.name}</SelectItem>)}
+                {canReadEnterprise ? <SelectItem value="all">全企业</SelectItem> : null}
+              </SelectContent>
+            </Select>
+          ) : null}
           <div className="d51-compact-list-search-group customer-list-search-group">
-            <Input
-              placeholder="搜索客户名称、联系人或电话"
-              aria-label="搜索客户名称、联系人或电话"
-              value={draftFilters.keyword}
-              onChange={event => updateDraft("keyword", event.target.value)}
-              onKeyDown={event => {
-                if (event.key === "Enter") applyFilters();
-              }}
-              className="customer-list-control customer-list-search bg-white"
-            />
-            <button type="button" className="customer-list-star customer-list-star-filter"
-              aria-label="仅看重点客户" aria-pressed={appliedFilters.starredOnly === true}
-              title={appliedFilters.starredOnly === true ? "取消仅看重点客户筛选（保留其他条件）" : "仅看重点客户（叠加已应用条件，不提交筛选草稿）"}
-              onClick={toggleStarredOnly}>
-              <Star size={16} aria-hidden="true" />
-            </button>
+            <div className="customer-list-search-composite">
+              <Search className="customer-list-search-icon" size={14} aria-hidden="true" />
+              <Input
+                placeholder="搜索客户名称、联系人或电话"
+                aria-label="搜索客户名称、联系人或电话"
+                value={draftFilters.keyword}
+                onChange={event => updateDraft("keyword", event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === "Enter") applyFilters();
+                }}
+                className="customer-list-control customer-list-search bg-transparent"
+              />
+              {draftFilters.keyword ? (
+                <button
+                  type="button"
+                  className="customer-list-search-clear"
+                  aria-label="清空搜索关键词"
+                  title="清空关键词"
+                  onClick={() => updateDraft("keyword", "")}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                className="customer-list-control customer-list-search-submit"
+                onClick={applyFilters}
+              >
+                搜索
+              </Button>
+            </div>
           </div>
+          <button type="button" className="customer-list-star customer-list-star-filter"
+            aria-label="仅看重点客户" aria-pressed={appliedFilters.starredOnly === true}
+            title={appliedFilters.starredOnly === true ? "取消仅看重点客户筛选（保留其他条件）" : "仅看重点客户（叠加已应用条件，不提交筛选草稿）"}
+            onClick={toggleStarredOnly}>
+            <Star size={16} aria-hidden="true" />
+          </button>
           <Select
             value={draftFilters.grade || "all"}
             onValueChange={value =>
@@ -853,7 +864,7 @@ export default function CustomerList() {
           >
             <SelectTrigger
               aria-label="按客户等级筛选"
-              className="customer-list-control w-[126px] bg-white"
+              className="customer-list-control w-[102px] bg-white"
             >
               <SelectValue />
             </SelectTrigger>
@@ -872,7 +883,7 @@ export default function CustomerList() {
           >
             <SelectTrigger
               aria-label="按跟进状态筛选"
-              className="customer-list-control w-[140px] bg-white"
+              className="customer-list-control w-[108px] bg-white"
             >
               <SelectValue />
             </SelectTrigger>
@@ -882,58 +893,46 @@ export default function CustomerList() {
               <SelectItem value="overdue">已逾期</SelectItem>
             </SelectContent>
           </Select>
-          <div className="customer-list-filter-actions">
-            <label className="customer-list-unread-filter" title="打开客户详情后确认已读，列表浏览不会清除">
-              <input type="checkbox" aria-label="只看未读" aria-description="打开客户详情后确认已读，列表浏览不会清除"
-                checked={unreadOnly} onChange={event => { setUnreadOnly(event.target.checked); setPage(1); }} />
-              <span>只看未读</span>
-            </label>
-            <Button
-              type="button"
-              variant="outline"
-              className={toolbarActionClass}
-              onClick={applyFilters}
-            >
-              搜索
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className={toolbarActionClass}
-              title="重置筛选（含仅看重点客户），保留客户范围"
-              disabled={!canResetFilters}
-              onClick={resetFilters}
-            >
-              重置
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              aria-expanded={moreFiltersOpen}
-              aria-controls="customer-list-more-filters"
-              className="customer-list-control min-w-[110px] justify-between border-slate-300 bg-white px-3 text-slate-700 shadow-none hover:bg-slate-50 hover:text-slate-900"
-              onClick={() => setMoreFiltersOpen(open => !open)}
-            >
-              更多筛选
-              <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform ${moreFiltersOpen ? "rotate-180" : ""}`}
-              />
-            </Button>
-            {canReadTeam || canReadEnterprise ? (
-              !moreFiltersOpen ? (
-                <button
-                  type="button"
-                  className="customer-list-scope-chip"
-                  title="当前客户范围，点击展开「更多筛选」可切换"
-                  onClick={() => setMoreFiltersOpen(true)}
-                >
-                  范围：{currentScopeLabel}
-                </button>
-              ) : null
-            ) : (
-              <span className="customer-list-caption">我负责的客户</span>
-            )}
-          </div>
+          <label className="customer-list-unread-filter" title="打开客户详情后确认已读，列表浏览不会清除">
+            <input type="checkbox" aria-label="只看未读" aria-description="打开客户详情后确认已读，列表浏览不会清除"
+              checked={unreadOnly} onChange={event => { setUnreadOnly(event.target.checked); setPage(1); }} />
+            <span>只看未读</span>
+          </label>
+          <Button
+            type="button"
+            variant="outline"
+            aria-expanded={moreFiltersOpen}
+            aria-controls="customer-list-more-filters"
+            data-active-filters={
+              appliedFilters.stage || appliedFilters.assignedUserId || appliedFilters.updatedFrom || appliedFilters.updatedTo
+                ? "true"
+                : undefined
+            }
+            title={(() => {
+              const n = Number(Boolean(appliedFilters.stage)) + Number(Boolean(appliedFilters.assignedUserId)) + Number(Boolean(appliedFilters.updatedFrom || appliedFilters.updatedTo));
+              return n > 0 ? `更多筛选（已启用 ${n} 项筛选）` : undefined;
+            })()}
+            className="customer-list-control customer-list-more-btn justify-between border-slate-300 bg-white px-2.5 text-slate-700 shadow-none hover:bg-slate-50 hover:text-slate-900"
+            onClick={() => setMoreFiltersOpen(open => !open)}
+          >
+            更多筛选
+            <ChevronDown
+              className={`ml-1 h-3.5 w-3.5 transition-transform ${moreFiltersOpen ? "rotate-180" : ""}`}
+            />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="customer-list-control customer-list-reset-btn px-2 text-slate-600 shadow-none hover:bg-slate-100 hover:text-slate-900"
+            title="重置筛选（含仅看重点客户），保留客户范围"
+            disabled={!canResetFilters}
+            onClick={resetFilters}
+          >
+            重置
+          </Button>
+          {!(canReadTeam || canReadEnterprise) ? (
+            <span className="customer-list-caption">我负责的客户</span>
+          ) : null}
       </CompactListToolbar>
 
       {newInformationRows.query.isError && newInformationListReady ? <div role="alert" className="customer-list-error mb-2">

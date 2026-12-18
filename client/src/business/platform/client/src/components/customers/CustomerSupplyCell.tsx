@@ -13,10 +13,20 @@ export function CustomerSupplyCell({ summary, canWrite, archived, loading, faile
     : loading ? "正在核验供应库存权限" : needsIndustry ? "客户缺少合法所属行业，请先在客户档案补全资料"
     : !summary ? "供应库存权限尚未确认" : !canUpload ? summary.disabledReason || "当前账号没有上传权限" : undefined;
   const count = summary?.materialCount;
+  const hasCount = Number.isSafeInteger(count) && (count ?? -1) >= 0;
   return <div className="customer-list-supply-actions">
     <CustomerSupplyAction className="customer-list-supply-upload" disabledReason={reason} onClick={onUpload}>上传物料表</CustomerSupplyAction>
     {needsIndustry && onCompleteProfile ? <CustomerSupplyAction onClick={onCompleteProfile}>补全客户档案</CustomerSupplyAction> : null}
     {failed && onRetry ? <CustomerSupplyAction disabledReason={loading ? "正在重新读取供应库存权限" : undefined} onClick={onRetry}>重试供应库存</CustomerSupplyAction> : null}
-    {canView ? <CustomerSupplyAction className="customer-list-supply-view" onClick={() => onViewStock(channelId!)}>查看库存{Number.isSafeInteger(count) && (count ?? -1) >= 0 ? `（${count}）` : ""}</CustomerSupplyAction> : null}
+    {canView ? (
+      <CustomerSupplyAction
+        className="customer-list-supply-view"
+        title={hasCount ? `查看供应库存（共 ${count} 条）` : "查看供应库存"}
+        ariaLabel={hasCount ? `查看库存（${count}）` : "查看库存"}
+        onClick={() => onViewStock(channelId!)}
+      >
+        {hasCount ? String(count) : "查看"}
+      </CustomerSupplyAction>
+    ) : null}
   </div>;
 }

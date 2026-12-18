@@ -2514,7 +2514,7 @@
   flex: 1 1 0%;
   align-self: stretch;
   min-height: 0;
-  gap: 14px;
+  gap: 4px;
   padding: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -2527,8 +2527,8 @@
 }
 
 .admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-workspace-nav__workspace {
-  gap: 5px;
-  padding-inline: 1px;
+  gap: 4px;
+  padding-inline: 12px;
   font-size: 14px;
   font-weight: 400;
   line-height: 20px;
@@ -2536,6 +2536,22 @@
 
 .admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-workspace-nav__workspace[data-active="true"] {
   font-weight: 500;
+}
+
+.admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-workspace-nav__tabs--workspaces > .admin-workspace-nav__workspace[data-workspace-nav-target="sales-orders"] + .admin-workspace-nav__workspace {
+  margin-left: 14px;
+}
+
+.admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-workspace-nav__tabs--workspaces > .admin-workspace-nav__workspace[data-workspace-nav-target="sales-orders"] + .admin-workspace-nav__workspace::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 16px;
+  background: #e2e8f0;
+  pointer-events: none;
 }
 
 /* All three existing unread presentations stay inline in navigation only.
@@ -2630,19 +2646,22 @@
 
 @media (min-width: 1550px) {
   .admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-workspace-shell__header {
-    gap: 28px;
+    gap: 24px;
   }
   .admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-workspace-shell__header > .admin-workspace-nav__tabs--workspaces {
-    gap: 20px;
+    gap: 8px;
   }
 }
 
 @media (max-width: 1250px) {
   .admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-workspace-shell__header {
-    gap: 16px;
+    gap: 14px;
   }
   .admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-workspace-shell__header > .admin-workspace-nav__tabs--workspaces {
-    gap: 11px;
+    gap: 2px;
+  }
+  .admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-workspace-nav__workspace {
+    padding-inline: 9px;
   }
   .admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-workspace-shell__account > div {
     display: none;

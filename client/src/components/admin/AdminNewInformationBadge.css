@@ -73,20 +73,23 @@
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   white-space: nowrap;
 }
 .admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-new-information-nav-slot {
   position: static;
   display: inline-flex;
-  flex: 0 0 32px;
-  width: 32px;
+  flex: 0 0 auto;
+  width: auto;
   height: 18px;
   align-self: center;
   align-items: center;
   justify-content: flex-start;
   margin: 0;
   padding: 0;
+}
+.admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-new-information-nav-slot:empty {
+  display: none;
 }
 .admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-new-information-nav-slot > :is([data-admin-new-information="count"], [data-admin-new-information="update-status"])[data-placement="nav"] {
   position: static;

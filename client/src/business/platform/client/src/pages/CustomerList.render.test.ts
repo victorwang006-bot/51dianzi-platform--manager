@@ -168,7 +168,9 @@ describe("actual CustomerList supply layout and once-identity refresh", () => {
     expect(host.querySelectorAll('tbody input[type="checkbox"]')).toHaveLength(0);
     expect(Array.from(host.querySelectorAll("thead th")).map(cell => cell.textContent?.trim())).toEqual(["客户名称", "所属行业", "联系人 / 电话", "等级 / 阶段", "负责人", "供应库存", "需求录入", "操作"]);
     expect(rows[0].cells[2].textContent).toContain("合成较长联系人姓名完整保留"); expect(rows[0].cells[2].textContent).toContain("010-00000001 转 123456");
-    expect(rows[0].cells[5].textContent).toContain("查看库存（123456）"); expect(rows[1].cells[5].textContent).toContain("补全客户档案");
+    expect(rows[0].cells[5].querySelector(".customer-list-supply-view")?.textContent).toBe("123456");
+    expect(rows[0].cells[5].querySelector(".customer-list-supply-view")?.getAttribute("aria-label")).toBe("查看库存（123456）");
+    expect(rows[1].cells[5].textContent).toContain("补全客户档案");
     expect(rows[0].cells[6].className).toContain("customer-list-demand-column");
     expect(rows[0].cells[7].className).toContain("customer-list-actions-column");
     expect(star().getAttribute("aria-pressed")).toBe("true"); expect(star(802).getAttribute("aria-pressed")).toBe("false");
@@ -268,7 +270,7 @@ describe("actual CustomerList supply layout and once-identity refresh", () => {
   });
   it("keeps profile completion and exact authorized stock location clickable, and primary create button unchanged", async () => {
     await render(); await click(button("补全客户档案", tableRows()[1])); expect(runtime.navigate).toHaveBeenLastCalledWith("/customers/802?tab=company");
-    await click(button("查看库存（123456）", tableRows()[0])); expect(runtime.navigate).toHaveBeenLastCalledWith("/channel-inventory?supplyChannelId=411&supplyTab=materials");
+    await click(button("123456", tableRows()[0])); expect(runtime.navigate).toHaveBeenLastCalledWith("/channel-inventory?supplyChannelId=411&supplyTab=materials");
     const create = button("录入客户"); expect(create.className).toContain("customer-list-control"); expect(create.className).not.toContain("customer-list-text-action");
     await click(button("需求录入", tableRows()[0])); expect(host.querySelector('[data-testid="synthetic-demand-open"]')?.textContent).toBe(runtime.rows[0].name);
   });
@@ -283,7 +285,7 @@ describe("actual CustomerList supply layout and once-identity refresh", () => {
     runtime.rows = [row(804, { enterpriseId: 32, assignedUserId: 8, starUserId: 8 })];
     await render(); expect(old.aborted).toBe(true);
     await act(async () => { finish({ items: [{ customerId: 801, channelId: 999, materialCount: 999, canViewStock: true, canUpload: true }], canWrite: true }); });
-    expect(host.textContent).not.toContain("查看库存（999）"); expect(runtime.summary.mock.calls[1][0]).toMatchObject({ expectedEnterpriseId: 32, expectedActorUserId: 8 });
+    expect(host.querySelector(".customer-list-supply-view")).toBeNull(); expect(runtime.summary.mock.calls[1][0]).toMatchObject({ expectedEnterpriseId: 32, expectedActorUserId: 8 });
   });
   it("exposes authority read error retry even before a summary identity is available", async () => {
     runtime.enterpriseFailed = true; await render(); expect(runtime.summary).not.toHaveBeenCalled();
@@ -436,8 +438,9 @@ describe("pureUICustomerStars starred-only filter v22", () => {
   it("places the native grey/yellow toggle directly after search and intersects only the applied filters without submitting or clearing drafts", async () => {
     adminFilters(); await render();
     const group = host.querySelector(".customer-list-search-group")!;
-    expect(group.children[0].classList.contains("customer-list-search")).toBe(true);
-    expect(group.children[1]).toBe(filterStar()); expect(filterStar().getAttribute("type")).toBe("button");
+    expect(group.querySelector(".customer-list-search")).not.toBeNull();
+    expect(group.querySelector(".customer-list-search-submit")?.textContent).toBe("搜索");
+    expect(group.nextElementSibling).toBe(filterStar()); expect(filterStar().getAttribute("type")).toBe("button");
     expect(filterStar().getAttribute("aria-pressed")).toBe("false");
     await click(filterStar());
     expect(runtime.listInputs.at(-1)).toMatchObject({ keyword: "已应用", grade: "A", stage: "quoted", scope: "all", assignedUserId: 8,
@@ -524,9 +527,7 @@ describe("direct current-assignee focus stars", () => {
   it("shows A/B/C actual differing states and directly writes B with B revision, never self", async () => {
     leaderRows(); await render();
     expect(runtime.canManageAll).toBe(false);
-    expect(host.querySelector(".customer-list-scope-chip")?.textContent).toContain("合成团队");
-    await click(button("更多筛选"));
-    expect(host.querySelector('#customer-list-more-filters [aria-label="客户范围"]')?.textContent).toBe("合成团队");
+    expect(host.querySelector('.d51-compact-list-toolbar__filters [aria-label="客户范围"]')?.textContent).toBe("合成团队");
     expect([801, 802, 803].map(id => star(id).getAttribute("aria-pressed"))).toEqual(["true", "false", "true"]);
     expect(star(802).disabled).toBe(false);
     expect(runtime.listInputs.at(-1)).toMatchObject({ scope: "team", teamId: 173, starMode: "assignee", expectedEnterpriseId: 31, expectedActorUserId: 7 });
@@ -610,11 +611,10 @@ describe("authorized read-scope entry", () => {
     runtime.targets.push({ userId: 8, name: "员工B" });
     runtime.teams = [{ teamId: 173, name: "当前合成团队", members: runtime.targets }, { teamId: 284, name: "其他合成团队", members: [{ userId: 8, name: "员工B" }] }];
     await render(); expect(runtime.listInputs.at(-1)).toMatchObject({ scope: "team", teamId: 173 });
-    await click(button("更多筛选"));
     const oldScroll = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = vi.fn();
     try {
-      const control = host.querySelector<HTMLButtonElement>('#customer-list-more-filters [aria-label="客户范围"]')!;
+      const control = host.querySelector<HTMLButtonElement>('.d51-compact-list-toolbar__filters [aria-label="客户范围"]')!;
       await act(async () => { control.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
       const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(item => item.textContent?.includes("其他合成团队"))!;
       expect(option).toBeDefined(); expect(document.body.textContent).not.toContain("替员工标星");
@@ -663,7 +663,6 @@ describe("actual CustomerList updated-date filters", () => {
       expanded.querySelector('[aria-label="按客户阶段筛选"]'),
       expanded.querySelector('[aria-label="按负责人筛选"]'),
       dateGroup, button("确定", expanded),
-      expanded.querySelector('.customer-list-scope-group'),
     ]);
     expect(dateGroup.querySelector(".customer-list-caption")?.textContent).toBe("更新时间");
     expect(dateGroup.querySelectorAll('input[type="date"]')).toHaveLength(2);
@@ -969,12 +968,12 @@ describe("CustomerList transfer owner and Scheme A toolbar cleanup", () => {
 
     // 1. Archive filter removed; collapsed scope chip visible
     expect(host.querySelector('[aria-label="按归档状态筛选"]')).toBeNull();
-    const scopeChip = host.querySelector<HTMLButtonElement>(".customer-list-scope-chip")!;
-    expect(scopeChip.textContent).toContain("范围：合成团队");
-    await click(scopeChip);
-    const expanded = host.querySelector("#customer-list-more-filters")!;
-    expect(expanded.querySelector('[aria-label="客户范围"]')).not.toBeNull();
-    expect(expanded.lastElementChild).toBe(expanded.querySelector('.customer-list-scope-group'));
+    const scopeTrigger = host.querySelector<HTMLElement>('.d51-compact-list-toolbar__filters [aria-label="客户范围"]')!;
+    expect(scopeTrigger).not.toBeNull();
+    expect(scopeTrigger.textContent).toBe("合成团队");
+    const searchComposite = host.querySelector(".customer-list-search-composite")!;
+    expect(searchComposite.querySelector(".customer-list-search")).not.toBeNull();
+    expect(searchComposite.querySelector(".customer-list-search-submit")?.textContent).toBe("搜索");
 
     // 2. Default browse state: 8 columns, NO checkboxes rendered, batch toggle button visible
     expect(host.querySelectorAll("col")).toHaveLength(8);

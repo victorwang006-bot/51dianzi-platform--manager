@@ -190,13 +190,20 @@ describe("customer supply row and independent permissions", () => {
   it("renders lightweight upload and authorized linked stock buttons with legal count", () => {
     const onUpload = vi.fn(); const onViewStock = vi.fn();
     render(React.createElement(CustomerSupplyCell, { summary, canWrite: true, archived: false, loading: false, failed: false, onUpload, onViewStock }));
-    click(button("上传物料表")); click(button("查看库存（3）")); expect(onUpload).toHaveBeenCalledTimes(1); expect(onViewStock).toHaveBeenCalledWith(411);
+    click(button("上传物料表"));
+    const stockBtn = button("3");
+    expect(stockBtn.getAttribute("aria-label")).toBe("查看库存（3）");
+    expect(stockBtn.getAttribute("title")).toBe("查看供应库存（共 3 条）");
+    click(stockBtn); expect(onUpload).toHaveBeenCalledTimes(1); expect(onViewStock).toHaveBeenCalledWith(411);
   });
   it("fails closed on summary errors/archival and does not print an illegal count", () => {
     render(React.createElement(CustomerSupplyCell, { summary: { ...summary, materialCount: -1 }, canWrite: false, archived: true, loading: false, failed: false, onUpload: vi.fn(), onViewStock: vi.fn() }));
-    expect(button("上传物料表").getAttribute("aria-disabled")).toBe("true"); expect(button("查看库存")).toBeTruthy();
+    expect(button("上传物料表").getAttribute("aria-disabled")).toBe("true");
+    const fallbackBtn = button("查看");
+    expect(fallbackBtn.getAttribute("aria-label")).toBe("查看库存");
+    expect(document.body.textContent).not.toContain("-1");
     render(React.createElement(CustomerSupplyCell, { summary, canWrite: true, archived: false, loading: false, failed: true, onUpload: vi.fn(), onViewStock: vi.fn() }));
-    expect(button("上传物料表").getAttribute("aria-disabled")).toBe("true"); expect(document.body.textContent).not.toContain("查看库存");
+    expect(button("上传物料表").getAttribute("aria-disabled")).toBe("true"); expect(document.body.querySelector(".customer-list-supply-view")).toBeNull();
   });
   it("does not treat inventory source-read permission as write permission or vice versa", () => {
     function Authority() { const authority = useCustomerSupplyAuthority({ enterpriseId: 31, actorUserId: 7, canManageAll: false }, true); return React.createElement("p", null, `${authority.canWrite}:${authority.canRead}`); }
