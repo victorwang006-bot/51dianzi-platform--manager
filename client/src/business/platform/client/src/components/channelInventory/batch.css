@@ -815,3 +815,47 @@
   white-space: nowrap;
   color: #64748b;
 }
+
+/* BOM-style compact non-drag file picker */
+.customer-supply-methods {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.ci-batch-template-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+.ci-batch-file-picker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 20px;
+  border: 1px solid #dbe4f0;
+  border-radius: 8px;
+  background: #f8fbff;
+  text-align: center;
+}
+.ci-batch-picker-btn {
+  min-width: 176px;
+  height: 38px;
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.ci-batch-picker-hint {
+  margin: 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 18px;
+}
+.ci-batch-file > div {
+  flex: 1;
+  min-width: 0;
+}

@@ -65,10 +65,10 @@ afterEach(() => { act(() => root.unmount()); container.remove(); document.body.r
 describe("customer compact upload", () => {
   it("defaults to spreadsheet/manual entry, recognizes the standard sheet directly into preview and never invokes parsing", async () => {
     render();
-    expect(document.querySelector(".ci-batch-steps")?.textContent).toBe("1选文件2核对物料3上传结果");
+    expect(document.querySelector(".ci-batch-steps")).toBeNull();
+    expect(document.querySelector(".ci-batch-drop")).toBeNull();
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
-    expect(button("选择库存表格").closest(".ci-batch-footer")).not.toBeNull();
-    expect(document.querySelectorAll(".ci-batch-footer .ci-primary")).toHaveLength(1);
+    expect(button("选择库存表格").closest(".ci-batch-file-picker")).not.toBeNull();
     expect(button("手动录入")).toBeTruthy(); expect(parse).not.toHaveBeenCalled();
     expect(isCollapsed(button("提交原文件人工整理"))).toBe(true);
     await upload([["型号", "品牌", "数量", "报价", "币种"], ["ONE", "TI", "4,000", "0.125", "人民币"]]);
@@ -94,8 +94,17 @@ describe("customer compact upload", () => {
     expect(create.mock.calls[0][2]).toBe(81); expect(parse).not.toHaveBeenCalled();
   });
 
-  it.each(["no-column", "blank", "USD", "unknown"])("requires explicit CNY selection for %s and never converts the original price", async currency => {
-    render(); await upload(currency === "no-column" ? [["型号", "品牌", "报价"], ["ONE", "TI", "12.345"]] : [["型号", "品牌", "报价", "币种"], ["ONE", "TI", "12.345", currency === "blank" ? "" : currency]]);
+  it.each(["no-column", "blank"])("defaults missing or blank currency (%s) to CNY without extra manual selection", async currency => {
+    render(); await upload(currency === "no-column" ? [["型号", "品牌", "报价"], ["ONE", "TI", "12.345"]] : [["型号", "品牌", "报价", "币种"], ["ONE", "TI", "12.345", ""]]);
+    expect(document.querySelector('[aria-label="明确确认本次核对币种为CNY"]')).toBeNull();
+    expect(button("导入1条").disabled).toBe(false);
+    click(button("导入1条")); await settle();
+    expect(confirmation().confirmedDrafts[0].draft).toMatchObject({ currency: "CNY", price: "12.345" });
+    expect(create.mock.calls[0][0]).toMatchObject({ currency: "CNY", price: "12.345" });
+  });
+
+  it.each(["USD", "unknown"])("requires explicit CNY selection for foreign/unknown currency (%s) and never converts the original price", async currency => {
+    render(); await upload([["型号", "品牌", "报价", "币种"], ["ONE", "TI", "12.345", currency]]);
     const control = required(document.querySelector<HTMLSelectElement>('[aria-label="明确确认本次核对币种为CNY"]'));
     expect(control.tagName).toBe("SELECT"); expect(control.value).toBe(""); expect(button("导入0条").disabled).toBe(true);
     expect(control.closest("label")?.querySelector("span")?.textContent).toBe("币种");
@@ -148,7 +157,6 @@ describe("customer compact upload", () => {
     persistOriginal.mockResolvedValue({ sessionData: { history: { historyId: 91 } }, rows: [{ row: 2, metadata: metadata(2, [issue]) }] });
     const details = vi.fn(() => React.createElement("p", { "data-testid": "global-source-scope" }, "原全局问题及非首表范围仍需确认"));
     render({ customerSourceReady: false, customerSourceDisabledReason: "请解决全局问题：原全表范围待明确", renderConfirmationDetails: details }); await upload([["型号", "品牌"], ["ONE", "TI"]]);
-    select("明确确认本次核对币种为CNY", "CNY");
     expect(document.querySelector('[data-testid="global-source-scope"]')).not.toBeNull(); expect(button("导入0条").disabled).toBe(true);
     expect(document.querySelector('[role="status"]')?.textContent).toContain("请解决全局问题：原全表范围待明确"); expect(document.body.textContent).toContain("来源或其他问题尚未填写核实依据");
     input("核对问题source-2", "已核实原表文本"); expect(button("导入1条").disabled).toBe(true); expect(createCustomer).not.toHaveBeenCalled();
@@ -189,7 +197,7 @@ describe("customer compact upload", () => {
     Object.defineProperty(file, "arrayBuffer", { configurable: true, value: vi.fn().mockRejectedValueOnce(new Error("local read failed")).mockResolvedValue(bytes) });
     await uploadFile(file);
     expect(document.querySelector(".ci-batch-file-error")?.textContent).toContain("表格读取未完成");
-    expect(button("重试原文件").closest(".ci-batch-footer")).not.toBeNull();
+    expect(button("重试原文件").closest(".ci-batch-file-picker")).not.toBeNull();
     click(button("重试原文件")); await settle();
     expect(persistOriginal).toHaveBeenCalledTimes(1); expect(button("导入1条").disabled).toBe(false);
   });
@@ -205,7 +213,7 @@ describe("customer compact upload", () => {
     expect(document.querySelector(".ci-batch-retry-file strong")?.textContent).toBe(file.name);
     expect(isCollapsed(button("提交原文件人工整理"))).toBe(true);
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
-    expect(document.querySelectorAll(".ci-batch-footer .ci-primary")).toHaveLength(1);
+    expect(button("重试原文件").closest(".ci-batch-file-picker")).not.toBeNull();
     expect(createCustomer).not.toHaveBeenCalled(); expect(create).not.toHaveBeenCalled();
     click(button("重试原文件")); await settle();
     expect(persistOriginal.mock.calls.map(call => call[0])).toEqual([file, file]);
@@ -216,7 +224,7 @@ describe("customer compact upload", () => {
   it("keeps file-selection errors visible and does not call persistence for invalid files", async () => {
     render(); await uploadFile(new File(["bad"], "wrong.pdf"));
     expect(document.querySelector(".ci-batch-file-selection [role=alert]")?.textContent).toContain("文件格式不符合要求");
-    expect(button("选择库存表格").closest(".ci-batch-footer")).not.toBeNull();
+    expect(button("选择库存表格").closest(".ci-batch-file-picker")).not.toBeNull();
     expect(persistOriginal).not.toHaveBeenCalled(); expect(create).not.toHaveBeenCalled();
   });
 
@@ -322,8 +330,8 @@ describe("customer compact upload", () => {
     select("表头匹配币种", "4"); expect(button("导入0条").disabled).toBe(true);
     expect(document.querySelector<HTMLSelectElement>('[aria-label="明确确认本次核对币种为CNY"]')?.value).toBe("");
     expect(document.querySelector<HTMLInputElement>('[aria-label="核对第2行报价（CNY）"]')?.value).toBe("25.678");
-    select("明确确认本次核对币种为CNY", "CNY"); select("表头匹配币种", "-1"); expect(button("导入0条").disabled).toBe(true);
-    select("明确确认本次核对币种为CNY", "CNY"); click(button("导入1条")); await settle();
+    select("明确确认本次核对币种为CNY", "CNY"); select("表头匹配币种", "-1"); expect(button("导入1条").disabled).toBe(false);
+    click(button("导入1条")); await settle();
     expect(confirmation().confirmedDrafts[0].draft).toMatchObject({ partNumber: "MANUAL-PART", price: "25.678", currency: "CNY" });
   });
 

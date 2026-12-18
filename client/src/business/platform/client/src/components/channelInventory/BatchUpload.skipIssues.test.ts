@@ -119,7 +119,18 @@ describe("customer spreadsheet explicit problem skipping", () => {
     expect(create.mock.calls.every(call => call[0].partNumber === "PART-2")).toBe(true); expect(window.prompt).not.toHaveBeenCalled();
   });
 
-  it.each(["", "USD", "unknown"])("skips %s currency without defaulting or changing price on that row", async currency => {
+  it("defaults blank currency to CNY while keeping exact price", async () => {
+    const source = [row(2), row(3)]; persistOriginal.mockResolvedValue({ sessionData: {}, rows: source.map(item => ({ row: item.row, metadata: item.metadata })) });
+    render(); await upload([["型号", "品牌", "报价", "币种"], ["GOOD", "TI", "1.125", "CNY"], ["BLANK", "TI", "12.345", ""]]);
+    expect(button("导入2条").disabled).toBe(false); click(button("导入2条")); await settle();
+    expect(confirmation().confirmedDrafts.map(item => item.draft)).toMatchObject([
+      { partNumber: "GOOD", currency: "CNY", price: "1.125" },
+      { partNumber: "BLANK", currency: "CNY", price: "12.345" },
+    ]);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["USD", "unknown"])("skips %s currency without defaulting or changing price on that row", async currency => {
     const source = [row(2), row(3)]; persistOriginal.mockResolvedValue({ sessionData: {}, rows: source.map(item => ({ row: item.row, metadata: item.metadata })) });
     render(); await upload([["型号", "品牌", "报价", "币种"], ["GOOD", "TI", "1.125", "CNY"], ["BAD", "TI", "12.345", currency]]);
     expect(button("导入1条").disabled).toBe(false); click(button("导入1条")); await settle();

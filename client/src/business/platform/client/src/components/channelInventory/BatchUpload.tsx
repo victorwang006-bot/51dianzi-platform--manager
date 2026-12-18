@@ -280,7 +280,6 @@ function BatchUploadSession(props: Props) {
   const [fileStage, setFileStage] = useState<"original" | "table" | null>(null);
   const [fileErrorStage, setFileErrorStage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [dragging, setDragging] = useState(false);
   const [excluded, setExcluded] = useState<number[]>([]);
   const [exclusionUndo, setExclusionUndo] = useState<number[][]>([]);
   const uploadSkippedRows = useRef(initial.saved?.skippedRows ?? initial.preparation?.skippedRows ?? 0);
@@ -454,10 +453,14 @@ function BatchUploadSession(props: Props) {
     setStep(customerMode ? 3 : 2);
     latest.current.onDirtyChange(true);
   };
-  const applySheetScope = async (selection: number[], pending = pendingSheets) => {
-    if (!pending || loading || running.current || !current()) return;
-    const token = ++serial.current;
-    setLoading(true); setError("");
+  const applySheetScope = async (
+    selection: number[],
+    pending = pendingSheets,
+    nestedToken?: number
+  ) => {
+    if (!pending || (nestedToken === undefined && loading) || running.current || !current()) return;
+    const token = nestedToken ?? ++serial.current;
+    if (nestedToken === undefined) { setLoading(true); setError(""); }
     try {
       const sheets = pending.sheets.filter(sheet => selection.includes(sheet.sheetIndex));
       if (!sheets.length || sheets.length !== new Set(selection).size) throw new Error("请明确选择至少一张工作表。");
@@ -519,7 +522,7 @@ function BatchUploadSession(props: Props) {
       uploadEvidence.current = exportEvidence;
       setPendingSheets(null); setRetryFile(null);
     } catch (e) { if (current() && token === serial.current) setError(e instanceof Error ? e.message : "工作表范围读取失败，请重试。"); }
-    finally { if (current() && token === serial.current) setLoading(false); }
+    finally { if (nestedToken === undefined && current() && token === serial.current) setLoading(false); }
   };
   const selectFile = async (file: File, retry = false) => {
     const token = ++serial.current;
@@ -587,7 +590,15 @@ function BatchUploadSession(props: Props) {
       if (!sheetName) throw new Error("表格没有可读取的工作表。");
       if (latest.current.multiSheet) {
         const sheets = workbook.SheetNames.map(readSheet);
-        if (current() && token === serial.current) { setPendingSheets({ file, sheets }); setSelectedSheets([]); latest.current.onDirtyChange(true); }
+        if (sheets.length === 1) {
+          await applySheetScope([sheets[0].sheetIndex], { file, sheets }, token);
+          return;
+        }
+        if (current() && token === serial.current) {
+          setPendingSheets({ file, sheets });
+          setSelectedSheets([]);
+          latest.current.onDirtyChange(true);
+        }
         return;
       }
       const sheet = workbook.Sheets[sheetName];
@@ -705,11 +716,14 @@ function BatchUploadSession(props: Props) {
         note: draft.note.trim() ? draft.note : partExtraction.original,
       };
     }
-    if (historyOptIn && !edits[r.row] && mapping.currency < 0) draft = { ...draft, currency: "" };
+    if (historyOptIn && !customerMode && !edits[r.row] && mapping.currency < 0) draft = { ...draft, currency: "" };
     const metadata = rowMetadata.current.get(r.row) as { issues?: { field: string; resolved: boolean; message?: string }[] } | undefined;
     const originalCurrency = mapping.currency < 0 ? "" : String(grid[r.row - 1]?.[mapping.currency] ?? "").trim();
-    const currencyNeedsConfirmation = customerMode && historyOptIn && (!originalCurrency || r.draft.currency !== "CNY" || Boolean(metadata?.issues?.some(issue => issue.field === "currency" && !issue.resolved)));
-    if (customerMode && historyOptIn && !edits[r.row] && !originalCurrency) draft = { ...draft, currency: "" };
+    const currencyNeedsConfirmation =
+      customerMode &&
+      historyOptIn &&
+      (Boolean(originalCurrency && r.draft.currency !== "CNY") ||
+        Boolean(metadata?.issues?.some(issue => issue.field === "currency" && !issue.resolved)));
     if (currencyConfirmed && !customerMode) draft = { ...draft, currency: "CNY" };
     // Optional fields can normalize blank into CNY/unknown. A missing/error
     // formula is not an ordinary blank: do not treat those defaults as a value.
@@ -884,7 +898,7 @@ function BatchUploadSession(props: Props) {
       setEdits(value => Object.fromEntries(Object.entries(value).map(([row, draft]) => {
         const source = remapped.get(Number(row));
         if (!source) return [row, draft];
-        const updated = { ...draft, [field]: field === "currency" && column < 0 ? "" : source[field] };
+        const updated = { ...draft, [field]: source[field] };
         if (field === "partNumber") {
           delete updated.sourceIssue;
           if (source.sourceIssue) updated.sourceIssue = source.sourceIssue;
@@ -1342,23 +1356,43 @@ function BatchUploadSession(props: Props) {
             paddingRight: "4px",
           }}
         >
+          {entryMode === "table" ? (
+            <input
+              hidden
+              ref={fileInput}
+              type="file"
+              aria-label="上传库存表格"
+              accept=".xlsx,.xls,.csv"
+              onChange={e => {
+                const file = e.target.files?.[0];
+                if (file) void selectFile(file);
+                e.target.value = "";
+              }}
+            />
+          ) : null}
           {props.renderSingleEntry ? <div className="customer-supply-methods">
             <div role="group" aria-label="客户物料上传方式" className="customer-supply-method-controls">
               <Button type="button" variant="outline" className={`ci-button${entryMode === "table" ? " ci-primary" : ""}`} aria-pressed={entryMode === "table"} disabled={modeLocked} onClick={() => changeMode("table")}>表格上传</Button>
               <Button type="button" variant="outline" className={`ci-button${entryMode === "single" ? " ci-primary" : ""}`} aria-pressed={entryMode === "single"} disabled={modeLocked} onClick={() => changeMode("single")}>{customerMode ? "手动录入" : "单条上传"}</Button>
               {!customerMode && props.renderParseEntry ? <Button type="button" variant="outline" className={`ci-button${entryMode === "parse" ? " ci-primary" : ""}`} aria-pressed={entryMode === "parse"} disabled={modeLocked} onClick={() => changeMode("parse")}>解析上传</Button> : null}
             </div>
+            {customerMode && entryMode === "table" ? (
+              <button
+                className="ci-inline-link ci-batch-template-inline"
+                type="button"
+                onClick={() => void download()}
+              >
+                <Icon kind="file" size={14} />
+                下载空白Excel模板
+              </button>
+            ) : null}
             {modeLocked ? <p className="ci-dialog-note">请先完成或恢复原批次。</p> : null}
           </div> : null}
-          {customerMode && props.renderParseEntry ? <details className="ci-batch-note" open={entryMode === "parse" || (step === 3 && mapping.partNumber < 0)}>
-            <summary>其他方式</summary><p>无法识别表格时，可提交原文件供人工整理；不会自动调用解析。</p>
-            <Button type="button" variant="outline" className="ci-button" disabled={modeLocked} onClick={() => changeMode("parse")}>提交原文件人工整理</Button>
-          </details> : null}
           {entryMode === "parse" && props.renderParseEntry ? props.renderParseEntry({ onDirtyChange: dirty => { setParseDirty(dirty); props.onDirtyChange(dirty); }, onBusyChange: setParseBusy }) : null}
-          {entryMode !== "parse" ? <div className={`ci-batch-steps${customerMode ? " ci-batch-three-step" : ""}`} style={{ padding: "0" }} aria-label={customerMode ? "上传进度：选文件、核对物料、上传结果" : undefined}>
-            {(customerMode ? [entryMode === "single" ? "填写物料" : "选文件", "核对物料", "上传结果"] : entryMode === "single" ? ["填写物料", "预览确认"] : ["选文件", "匹配字段", "确认上传"]).map((label, i) => (
-              <span key={label} aria-current={customerMode && step === [1, 3, 4][i] ? "step" : undefined} className={step >= (customerMode ? [1, 3, 4][i] : entryMode === "single" && i === 1 ? 3 : i + 1) ? "is-active" : ""}>
-                <b>{step > (customerMode ? [1, 3, 4][i] : entryMode === "single" && i === 1 ? 3 : i + 1) ? "✓" : i + 1}</b>
+          {entryMode !== "parse" && !customerMode ? <div className="ci-batch-steps" style={{ padding: "0" }}>
+            {(entryMode === "single" ? ["填写物料", "预览确认"] : ["选文件", "匹配字段", "确认上传"]).map((label, i) => (
+              <span key={label} className={step >= (entryMode === "single" && i === 1 ? 3 : i + 1) ? "is-active" : ""}>
+                <b>{step > (entryMode === "single" && i === 1 ? 3 : i + 1) ? "✓" : i + 1}</b>
                 {label}
               </span>
             ))}
@@ -1431,52 +1465,23 @@ function BatchUploadSession(props: Props) {
           {step === 1 && entryMode === "table" && (
           <>
             <section className={customerMode ? "ci-batch-file-selection" : undefined} aria-label="选择库存文件">
-            <div
-              className={`ci-batch-drop ${dragging ? "is-dragging" : ""}`}
-              style={{ minHeight: customerMode ? "124px" : "160px", padding: "10px 12px", gap: "5px" }}
-              aria-busy={loading}
-              onDragOver={e => {
-                e.preventDefault();
-                if (!saved && !savedPreparation && !restoreBlocked) setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={e => {
-                e.preventDefault();
-                setDragging(false);
-                const file = e.dataTransfer.files[0];
-                if (file && !loading && !saved && !savedPreparation && !restoreBlocked) void selectFile(file);
-              }}
-            >
-              <Icon kind="upload" size={24} />
-              <strong>
-                {loading
-                  ? fileStage === "original" ? "正在保存并核验原文件…" : "正在读取表格…"
-                  : customerMode ? "拖拽库存表格到这里" : "拖拽库存表格到这里，或选择文件"}
-              </strong>
-              {customerMode ? <p>{loading ? "请勿重复提交，完成后自动进入核对。" : "或点击底部“选择库存表格”"}</p> : null}
-              <input
-                hidden
-                ref={fileInput}
-                type="file"
-                aria-label="上传库存表格"
-                accept=".xlsx,.xls,.csv"
-                onChange={e => {
-                  const file = e.target.files?.[0];
-                  if (file) void selectFile(file);
-                  e.target.value = "";
-                }}
-              />
-              {!customerMode ?
+            <div className="ci-batch-file-picker" aria-busy={loading}>
               <Button
                 type="button"
-                className="ci-button ci-primary"
+                className="ci-button ci-primary ci-batch-picker-btn"
                 disabled={loading || !!saved || !!savedPreparation || restoreBlocked}
-                onClick={() => fileInput.current?.click()}
+                onClick={() => customerMode && retryFile ? void selectFile(retryFile, true) : fileInput.current?.click()}
               >
-                <Icon kind="upload" size={15} />
-                选择库存表格
-              </Button> : null}
-              {customerMode ? <small>Excel / CSV · 5MB以内 · 每批最多1000行</small> : null}
+                <Icon kind="upload" size={16} />
+                {loading
+                  ? fileStage === "original" ? "正在保存并核验原文件…" : "正在读取表格…"
+                  : customerMode && retryFile ? "重试原文件" : "选择库存表格"}
+              </Button>
+              <p className="ci-batch-picker-hint">
+                {loading
+                  ? "完成后自动进入核对，请勿重复操作"
+                  : "支持 .xlsx / .xls / .csv，自动识别表头与混写料号，默认按 CNY 导入"}
+              </p>
             </div>
             {customerMode && retryFile ? <div className="ci-batch-file ci-batch-retry-file"><Icon kind="file" /><div><strong>{retryFile.name}</strong><p>保留原文件和请求号，重试不会另起未知批次。</p></div><button type="button" className="ci-inline-link" onClick={downloadOriginalFile}>下载原文件</button></div> : null}
             {customerMode && error ? <div className="ci-error ci-batch-file-error" role="alert"><strong>{fileErrorStage || "暂无法继续上传"}</strong><p>{error}</p></div> : null}
@@ -1488,20 +1493,29 @@ function BatchUploadSession(props: Props) {
             </section> : null}
             {!customerMode && retryFile ? <><Button type="button" className="ci-button" disabled={loading} onClick={() => void selectFile(retryFile, true)}>按原文件重试保存／读取</Button>
               <button type="button" className="ci-inline-link" onClick={downloadOriginalFile}>下载原文件：{retryFile.name}</button></> : null}
-            <button
-              className="ci-batch-template"
-              type="button"
-              onClick={() => void download()}
-            >
-              <Icon kind="file" size={15} />
-              下载空白Excel模板
-            </button>
+            {(!customerMode || !props.renderSingleEntry) ? (
+              <button
+                className="ci-batch-template"
+                type="button"
+                onClick={() => void download()}
+              >
+                <Icon kind="file" size={15} />
+                下载空白Excel模板
+              </button>
+            ) : null}
             <details className="ci-batch-note">
               <summary>填写说明</summary>
               <p>
                 .xlsx/.xls/.csv，5MB内，最多1000条；首行为表头，{props.multiSheet ? "明确选择工作表范围，可合并全部工作表。" : "仅读首张工作表。"}
               </p>
             </details>
+            {customerMode && props.renderParseEntry ? (
+              <details className="ci-batch-note">
+                <summary>其他方式</summary>
+                <p>无法识别表格时，可提交原文件供人工整理；不会自动调用解析。</p>
+                <Button type="button" variant="outline" className="ci-button" disabled={modeLocked} onClick={() => changeMode("parse")}>提交原文件人工整理</Button>
+              </details>
+            ) : null}
           </>
         )}
         {step === 2 && (
@@ -1557,9 +1571,20 @@ function BatchUploadSession(props: Props) {
           <>
             {customerMode ? <div className="ci-batch-toolbar"><strong>核对库存</strong><Button type="button" variant="outline" size="sm" className="ci-button" disabled={exporting || !exportRows.length} onClick={() => void exportFailures()}>{exporting ? "正在导出…" : "导出失败记录"}</Button></div> : null}
             {customerMode && entryMode === "table" ? <>
-              <div className="ci-batch-file"><Icon kind="file" /><div><strong>{name}</strong></div></div>
+              <div className="ci-batch-file">
+                <Icon kind="file" />
+                <div><strong>{name}</strong></div>
+                <Button type="button" variant="outline" size="sm" className="ci-button" disabled={modeLocked} onClick={() => fileInput.current?.click()}>重新选文件</Button>
+              </div>
               {formulaRows.current.size ? <p className="ci-dialog-note" role="note">预览使用源文件已有公式缓存作为待人工确认候选，缓存可能过期；不访问外部工作簿、不计算公式。缓存缺失或错误必须人工补值。重复品牌表头须明确选择对应原列（例如第6列 F），不会自动猜品牌；原文件及行哈希不变。</p> : null}
               {mappingNeedsReview.length ? <section aria-label="需要调整的列匹配"><p className="ci-error">以下列无法识别或存在歧义，请调整匹配；缺品牌也可批量补齐空白。</p>{renderMapping(mappingNeedsReview)}</section> : null}
+              {props.renderParseEntry && mapping.partNumber < 0 ? (
+                <details className="ci-batch-note" open>
+                  <summary>其他方式</summary>
+                  <p>无法识别表格时，可提交原文件供人工整理；不会自动调用解析。</p>
+                  <Button type="button" variant="outline" className="ci-button" disabled={modeLocked} onClick={() => changeMode("parse")}>提交原文件人工整理</Button>
+                </details>
+              ) : null}
               <p className="ci-batch-header-hint" id="ci-customer-header-hint">自动识别仅供参考，可直接使用表头下拉框调整原表列。调整只重读该字段（覆盖该字段编辑），其他编辑保留；原文件不变。</p>
               <details className="ci-batch-note"><summary>调整列匹配</summary>{renderMapping(fields.filter(field => !mappingNeedsReview.some(item => item.key === field.key)))}<p>未匹配列不会导入。同一原表列不能重复匹配；调整币种列后须重新确认币种。</p></details>
               {mappingErrors.length ? <div className="ci-error" role="alert">{mappingErrors.join("；")}</div> : null}
@@ -1829,7 +1854,6 @@ function BatchUploadSession(props: Props) {
             borderTop: "1px solid #e8edf3",
           }}
         >
-          {customerMode && step === 1 && entryMode === "table" ? <p className="ci-batch-footer-status" role="status">{loading ? fileStage === "original" ? "保存／核验原文件中…" : "读取表格中…" : retryFile ? "请沿用原文件重试" : "选好文件后自动进入核对"}</p> : null}
           {step > 1 && !hasQueue && (!customerMode || (!preparing && !busy)) && (
             <Button
               type="button"
@@ -1858,7 +1882,6 @@ function BatchUploadSession(props: Props) {
                 ? "完成"
                 : "取消"}
           </Button>
-          {customerMode && step === 1 && entryMode === "table" ? <Button type="button" className="ci-button ci-primary" disabled={loading || !!saved || !!savedPreparation || restoreBlocked} onClick={() => retryFile ? void selectFile(retryFile, true) : fileInput.current?.click()}><Icon kind="upload" size={15} />{loading ? "处理中…" : retryFile ? "重试原文件" : "选择库存表格"}</Button> : null}
           {step === 2 && (
             <Button
               type="button"

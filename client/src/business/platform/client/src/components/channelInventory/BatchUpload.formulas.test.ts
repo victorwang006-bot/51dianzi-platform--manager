@@ -193,7 +193,6 @@ it("normalizes CSV's synthetic Sheet1 name to the archival CSV source before sel
   render({ multiSheet: true, onSheetScopeSelected: scopeSelected });
   await upload(file);
   expect(document.body.textContent).toContain("CSV");
-  click(button("合并全部 1 张工作表")); await settle();
   expect(scopeSelected).toHaveBeenCalledWith({ sheets: [{ sheetIndex: 0, sheetName: "CSV" }] });
   expect(document.body.textContent).toContain("CSV-PART");
   expect(document.body.textContent).not.toContain("缺少服务端原行证据");
