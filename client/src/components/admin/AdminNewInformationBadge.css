@@ -76,6 +76,7 @@
   gap: 4px;
   white-space: nowrap;
 }
+/* Compact header: the slot takes space only when a real count is shown; no fixed reservation. */
 .admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-new-information-nav-slot {
   position: static;
   display: inline-flex;
@@ -116,3 +117,8 @@
   line-height: 16px;
 }
 /* notification-nav-20261122 END */
+
+.admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-new-information-nav-slot:empty,
+.admin-workspace-shell[data-admin-layout="top-two-level-v1"] .admin-new-information-nav-slot:not(:has(> [data-admin-new-information])) {
+  display: none;
+}
